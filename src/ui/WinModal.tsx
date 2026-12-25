@@ -7,6 +7,7 @@ interface WinModalProps {
   hasNextLevel: boolean;
   onReplay: () => void;
   onNextLevel: () => void;
+  onOpenLevelSelect?: () => void;
 }
 
 export function WinModal({
@@ -15,6 +16,7 @@ export function WinModal({
   hasNextLevel,
   onReplay,
   onNextLevel,
+  onOpenLevelSelect,
 }: WinModalProps) {
   const stars = calcStars(moves, level.parMoves);
 
@@ -32,6 +34,11 @@ export function WinModal({
           {level.subtitle ?? level.id}
         </p>
         <h2 className="mt-1 text-2xl font-semibold text-[#2B303A]">{level.name} · 通关</h2>
+        {!hasNextLevel && (
+          <p className="mt-1.5 text-xs font-medium text-[#8C5A2B]">
+            全十关已通关 · 光影圆满
+          </p>
+        )}
 
         <div className="my-4 flex items-center justify-center gap-2" aria-label={`获得 ${stars} 星`}>
           {[1, 2, 3].map((idx) => (
@@ -66,7 +73,7 @@ export function WinModal({
           >
             重玩本关
           </button>
-          {hasNextLevel && (
+          {hasNextLevel ? (
             <button
               type="button"
               onClick={onNextLevel}
@@ -74,6 +81,16 @@ export function WinModal({
             >
               下一关
             </button>
+          ) : (
+            onOpenLevelSelect && (
+              <button
+                type="button"
+                onClick={onOpenLevelSelect}
+                className="flex-1 cursor-pointer touch-manipulation rounded-xl bg-[#C86D51] px-4 py-2.5 text-sm font-medium text-white shadow-xs active:scale-95"
+              >
+                返回选关
+              </button>
+            )
           )}
         </div>
       </div>

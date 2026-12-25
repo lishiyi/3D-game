@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { LEVELS } from '../levels';
 import { useGameStore } from '../store/useGameStore';
 import { WinModal } from './WinModal';
@@ -10,6 +10,18 @@ const DIR_LABELS: Record<string, string> = {
   S: '南',
   W: '西',
 };
+
+const LEVEL_CHAPTERS: ReadonlyArray<{
+  id: string;
+  label: string;
+  title: string;
+  startIdx: number;
+  endIdx: number;
+}> = [
+  { id: 'chapter-1', label: '第一章', title: '初窥光影', startIdx: 0, endIdx: 2 },
+  { id: 'chapter-2', label: '第二章', title: '分流浮升', startIdx: 3, endIdx: 6 },
+  { id: 'chapter-3', label: '第三章', title: '枯山纵深', startIdx: 7, endIdx: 9 },
+];
 
 function canShowDebug2DEntry(): boolean {
   if (import.meta.env.DEV) return true;
@@ -47,8 +59,15 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
   const dismissToast = useGameStore((s) => s.dismissToast);
 
   const [levelDrawerOpen, setLevelDrawerOpen] = useState(false);
+  const activeLevelBtnRef = useRef<HTMLButtonElement | null>(null);
   const { currentVersion, availableVersion, manualStatus, checkNow, applyUpdate } =
     useAppUpdate();
+
+  // Auto-scroll active level into view when opening the 10-level drawer
+  useEffect(() => {
+    if (!levelDrawerOpen) return;
+    activeLevelBtnRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [levelDrawerOpen, level.id]);
 
   // Auto-dismiss reject toast after 1.8s
   useEffect(() => {
@@ -88,6 +107,8 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
   const hasNextLevel = currentIdx >= 0 && currentIdx < LEVELS.length - 1;
   const nextLevelId = hasNextLevel ? LEVELS[currentIdx + 1]!.id : null;
   const isUnsolvable = solverResult.status === 'unsolvable' && !state.isWon;
+  const totalEarnedStars = LEVELS.reduce((sum, lvl) => sum + (completedStars[lvl.id] ?? 0), 0);
+  const totalMaxStars = LEVELS.length * 3;
 
   const hintMessage = hintStep
     ? hintStep.type === 'rotatePrism'
@@ -288,21 +309,29 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
         </nav>
       </div>
 
-      {/* Compact Level Picker Modal Sheet */}
+      {/* Compact 10-Level Chapter Picker Modal Sheet */}
       {levelDrawerOpen && (
         <div
-          className="pointer-events-auto fixed inset-0 z-30 flex items-end justify-center bg-[#2B303A]/45 p-3 backdrop-blur-xs sm:items-center"
+          className="pointer-events-auto fixed inset-0 z-50 flex items-end justify-center bg-[#2B303A]/45 p-3 backdrop-blur-xs sm:items-center"
           onClick={() => setLevelDrawerOpen(false)}
           role="dialog"
           aria-modal="true"
           aria-label="选择关卡"
         >
           <div
-            className="safe-bottom w-full max-w-sm rounded-2xl border border-[#D8CFC2] bg-[#F8F5EE] p-4 shadow-xl"
+            className="safe-bottom flex max-h-[85dvh] w-full max-w-sm flex-col rounded-2xl border border-[#D8CFC2] bg-[#F8F5EE] p-4 shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-base font-semibold text-[#2B303A]">棱镜枯山水 · 选关</h2>
+            <div className="mb-3 flex shrink-0 items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <h2 className="text-base font-semibold text-[#2B303A]">棱镜枯山水 · 选关</h2>
+                <span
+                  data-testid="drawer-total-stars"
+                  className="rounded-full bg-[#EDE8DF] px-2 py-0.5 text-xs font-semibold text-[#8C5A2B]"
+                >
+                  ★ {totalEarnedStars} / {totalMaxStars}
+                </span>
+              </div>
               <button
                 type="button"
                 onClick={() => setLevelDrawerOpen(false)}
@@ -312,48 +341,67 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
               </button>
             </div>
 
-            <div className="space-y-2">
-              {LEVELS.map((lvl, idx) => {
-                const earned = completedStars[lvl.id] ?? 0;
-                const active = lvl.id === level.id;
+            <div className="min-h-0 max-h-[60dvh] flex-1 space-y-3 overflow-y-auto overscroll-contain pr-0.5">
+              {LEVEL_CHAPTERS.map((chapter) => {
+                const chapterLevels = LEVELS.slice(chapter.startIdx, chapter.endIdx + 1);
+                if (chapterLevels.length === 0) return null;
                 return (
-                  <button
-                    key={lvl.id}
-                    type="button"
-                    onClick={() => {
-                      loadLevel(lvl.id);
-                      setLevelDrawerOpen(false);
-                    }}
-                    className={`flex w-full items-center justify-between rounded-xl border px-3.5 py-2.5 text-left transition active:scale-[0.98] ${
-                      active
-                        ? 'border-[#C86D51] bg-[#FFF8F5]'
-                        : 'border-[#D8CFC2] bg-white'
-                    }`}
-                  >
-                    <div>
-                      <div className="text-sm font-semibold text-[#2B303A]">
-                        0{idx + 1} · {lvl.name}
-                      </div>
-                      <div className="text-[11px] text-[#6B645A]">
-                        {lvl.subtitle ?? lvl.id} · 三星 ≤ {lvl.parMoves} 步
-                      </div>
+                  <section key={chapter.id} aria-label={`${chapter.label} ${chapter.title}`}>
+                    <div className="mb-1.5 flex items-center gap-1.5 px-1 text-[11px] font-semibold tracking-wide text-[#8C5A2B]">
+                      <span>{chapter.label}</span>
+                      <span className="text-[#C7BEB0]">·</span>
+                      <span className="text-[#6B645A]">{chapter.title}</span>
                     </div>
-                    <div className="flex gap-0.5 text-base">
-                      {[1, 2, 3].map((s) => (
-                        <span
-                          key={s}
-                          className={s <= earned ? 'text-[#E6A938]' : 'text-[#D8CFC2]'}
-                        >
-                          ★
-                        </span>
-                      ))}
+                    <div className="space-y-1.5">
+                      {chapterLevels.map((lvl, localIdx) => {
+                        const globalIdx = chapter.startIdx + localIdx;
+                        const levelNum = String(globalIdx + 1).padStart(2, '0');
+                        const earned = completedStars[lvl.id] ?? 0;
+                        const active = lvl.id === level.id;
+                        return (
+                          <button
+                            key={lvl.id}
+                            ref={active ? activeLevelBtnRef : undefined}
+                            type="button"
+                            data-testid={`level-option-${lvl.id}`}
+                            onClick={() => {
+                              loadLevel(lvl.id);
+                              setLevelDrawerOpen(false);
+                            }}
+                            className={`flex w-full items-center justify-between rounded-xl border px-3.5 py-2.5 text-left transition active:scale-[0.98] ${
+                              active
+                                ? 'border-[#C86D51] bg-[#FFF8F5]'
+                                : 'border-[#D8CFC2] bg-white'
+                            }`}
+                          >
+                            <div>
+                              <div className="text-sm font-semibold text-[#2B303A]">
+                                {levelNum} · {lvl.name}
+                              </div>
+                              <div className="text-[11px] text-[#6B645A]">
+                                {lvl.subtitle ?? lvl.id} · 三星 ≤ {lvl.parMoves} 步
+                              </div>
+                            </div>
+                            <div className="flex gap-0.5 text-base">
+                              {[1, 2, 3].map((s) => (
+                                <span
+                                  key={s}
+                                  className={s <= earned ? 'text-[#E6A938]' : 'text-[#D8CFC2]'}
+                                >
+                                  ★
+                                </span>
+                              ))}
+                            </div>
+                          </button>
+                        );
+                      })}
                     </div>
-                  </button>
+                  </section>
                 );
               })}
             </div>
 
-            <div className="mt-3 space-y-2 border-t border-[#E3DDD1] pt-2.5 text-[11px] text-[#6B645A]">
+            <div className="mt-3 shrink-0 space-y-2 border-t border-[#E3DDD1] pt-2.5 text-[11px] text-[#6B645A]">
               <div className="flex items-center justify-between">
                 <span>单指拖动旋转 · 双指缩放 · 轻点交互</span>
                 {showDebug2DEntry && (
@@ -409,6 +457,7 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
           onNextLevel={() => {
             if (nextLevelId) loadLevel(nextLevelId);
           }}
+          onOpenLevelSelect={() => setLevelDrawerOpen(true)}
         />
       )}
     </div>

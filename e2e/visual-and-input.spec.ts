@@ -92,9 +92,11 @@ test.beforeAll(() => {
   fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 });
 
-test('Case 1: deterministic full-level screenshots (L01-L05 initial & won) with pixel validation', async ({
+test('Case 1: deterministic full-level screenshots (L01-L10 initial, active & won) with pixel validation', async ({
   page,
 }) => {
+  test.setTimeout(120_000);
+
   const errors: string[] = [];
   page.on('console', (msg) => {
     if (msg.type() === 'error') errors.push(`console.error: ${msg.text()}`);
@@ -112,6 +114,11 @@ test('Case 1: deterministic full-level screenshots (L01-L05 initial & won) with 
     { id: 'level03', preset: 'iso-se', expectedMoves: 3 },
     { id: 'level04', preset: 'iso-se', expectedMoves: 2 },
     { id: 'level05', preset: 'iso-se', expectedMoves: 2 },
+    { id: 'level06', preset: 'iso-se', expectedMoves: 4 },
+    { id: 'level07', preset: 'iso-se', expectedMoves: 5 },
+    { id: 'level08', preset: 'iso-se', expectedMoves: 4 },
+    { id: 'level09', preset: 'iso-se', expectedMoves: 5 },
+    { id: 'level10', preset: 'iso-se', expectedMoves: 7 },
   ];
 
   for (const lvl of levels) {
@@ -140,7 +147,7 @@ test('Case 1: deterministic full-level screenshots (L01-L05 initial & won) with 
     });
 
     // Step through solver deterministically until won
-    for (let guard = 0; guard < 12; guard += 1) {
+    for (let guard = 0; guard < 16; guard += 1) {
       const state = await page.evaluate(() => window.__GAME_DEBUG__!.getState());
       if (state.isWon) break;
 
@@ -168,6 +175,14 @@ test('Case 1: deterministic full-level screenshots (L01-L05 initial & won) with 
     expect(finalState.isWon).toBe(true);
     expect(finalState.isIdle).toBe(true);
     expect(finalState.moves).toBe(lvl.expectedMoves);
+
+    if (lvl.id === 'level10') {
+      const winDialog = page.getByRole('dialog', { name: '通关结算' });
+      await expect(winDialog).toBeVisible();
+      await expect(winDialog).toContainText('全十关已通关');
+      await expect(winDialog.getByRole('button', { name: '返回选关' })).toBeVisible();
+      await expect(winDialog.getByRole('button', { name: '下一关' })).toHaveCount(0);
+    }
 
     const wonAudit = await auditCanvasPixels(page);
     expect(wonAudit.isAllBlack).toBe(false);
@@ -387,6 +402,46 @@ test('Case 4: level persistence + new version.json shows update capsule without 
     window.localStorage.getItem('helio-terrarium:current-level'),
   );
   expect(untouchedStored).toBe('level03');
+
+  expect(errors).toEqual([]);
+});
+
+test('Case 5: 10-level chapter drawer shows total stars, 2-digit numbering (10 · 枯山幻境), and switches to L10', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(`console.error: ${msg.text()}`);
+  });
+  page.on('pageerror', (err) => {
+    errors.push(`pageerror: ${err.message}`);
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/', { waitUntil: 'networkidle' });
+
+  await page.getByRole('button', { name: '选关' }).click();
+  const levelDialog = page.getByRole('dialog', { name: '选择关卡' });
+  await expect(levelDialog).toBeVisible();
+
+  // Verify total star counter and all 3 chapter headings
+  const totalStars = levelDialog.getByTestId('drawer-total-stars');
+  await expect(totalStars).toHaveText(/^★ \d+ \/ 30$/);
+  await expect(levelDialog).toContainText('第一章');
+  await expect(levelDialog).toContainText('第二章');
+  await expect(levelDialog).toContainText('第三章');
+
+  // Verify two-digit numbering fix: "10 · 枯山幻境" and never "010"
+  const l10Option = levelDialog.getByTestId('level-option-level10');
+  await l10Option.scrollIntoViewIfNeeded();
+  await expect(l10Option).toContainText('10 · 枯山幻境');
+  await expect(levelDialog).not.toContainText('010');
+
+  // Click L10 and confirm level title renders properly
+  await l10Option.click();
+  await expect(levelDialog).toBeHidden();
+  await expect(page.getByRole('heading', { name: '枯山幻境' })).toBeVisible();
+  await expect(page.getByTestId('hud-moves')).toHaveText('0');
 
   expect(errors).toEqual([]);
 });

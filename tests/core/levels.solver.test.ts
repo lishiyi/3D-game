@@ -201,4 +201,219 @@ describe('levels & solver gate', () => {
       }
     });
   });
+
+  describe('L06 Shadow on Light (block sustains lightBridge, blocks downstream shadowBridge, dead-end corner)', () => {
+    const l06 = LEVELS.find((l) => l.id === 'level06')!;
+
+    it('keeps lightBridge(3,0,2) active under block b1 while condensing shadowBridge(6,0,2)', () => {
+      let state = initState(l06);
+
+      // 1. Rotate p1 -> NE(0) to light lightBridge(3,0,2) and dissolve shadowBridge(6,0,2)
+      let res = applyAction(l06, state, { type: 'rotatePrism', prismId: 'p1' });
+      expect(res.ok).toBe(true);
+      if (!res.ok) return;
+      state = res.state;
+      expect(res.world.activeBridges.has(coordKey([3, 0, 2]))).toBe(true);
+      expect(res.world.activeBridges.has(coordKey([6, 0, 2]))).toBe(false);
+
+      // 2-4. Push b1 W, W, N onto active lightBridge(3,0,2)
+      for (const dir of ['W', 'W', 'N'] as const) {
+        res = applyAction(l06, state, { type: 'pushBlock', blockId: 'b1', dir });
+        expect(res.ok).toBe(true);
+        if (!res.ok) return;
+        state = res.state;
+      }
+
+      expect(state.blocks[0]?.pos).toEqual([3, 1, 2]);
+      const world = deriveWorld(l06, state);
+      // Light-first keeps (3,1,2) lit so lightBridge stays solid, while blocking downstream (6,1,2)
+      expect(world.litCoords.has(coordKey([3, 1, 2]))).toBe(true);
+      expect(world.litCoords.has(coordKey([6, 1, 2]))).toBe(false);
+      expect(world.activeBridges.has(coordKey([3, 0, 2]))).toBe(true);
+      expect(world.activeBridges.has(coordKey([6, 0, 2]))).toBe(true);
+
+      const win = applyAction(l06, state, { type: 'move', target: l06.goal });
+      expect(win.ok).toBe(true);
+      if (win.ok) {
+        expect(win.state.isWon).toBe(true);
+        expect(win.state.moves).toBe(4);
+        expect(calcStars(win.state.moves, l06.parMoves)).toBe(3);
+      }
+    });
+
+    it('detects east-corner dead-end push in L06 as status "unsolvable"', () => {
+      const rot = applyAction(l06, initState(l06), { type: 'rotatePrism', prismId: 'p1' });
+      expect(rot.ok).toBe(true);
+      if (!rot.ok) return;
+
+      // Push b1 East to (6,1,3) — trapped against eastern drop and virtual shadowBridge
+      const deadEast = applyAction(l06, rot.state, {
+        type: 'pushBlock',
+        blockId: 'b1',
+        dir: 'E',
+      });
+      expect(deadEast.ok).toBe(true);
+      if (!deadEast.ok) return;
+      expect(deadEast.state.blocks[0]?.pos).toEqual([6, 1, 3]);
+      expect(solveFromState(l06, deadEast.state).status).toBe('unsolvable');
+    });
+  });
+
+  describe('L07 Forked Garden (T-splitter fork & mandatory block interception)', () => {
+    const l07 = LEVELS.find((l) => l.id === 'level07')!;
+
+    it('requires crossing lightBridge(3,0,4) and blocking p1 branch at (5,1,0) to condense shadowBridge(6,0,0)', () => {
+      let state = initState(l07);
+
+      // Initially lightBridge(3,0,4) is dark so goal is unreachable
+      expect(applyAction(l07, state, { type: 'move', target: l07.goal }).ok).toBe(false);
+
+      // 1. Rotate p0 -> feeds unreachable island splitter s1 -> lights L1(3,0,4) AND dissolves S1(6,0,0)
+      let res = applyAction(l07, state, { type: 'rotatePrism', prismId: 'p0' });
+      expect(res.ok).toBe(true);
+      if (!res.ok) return;
+      state = res.state;
+      expect(res.world.activeBridges.has(coordKey([3, 0, 4]))).toBe(true);
+      expect(res.world.activeBridges.has(coordKey([6, 0, 0]))).toBe(false);
+
+      // Dead-end check: pushing b1 South onto rim (6,1,4) makes level unsolvable
+      const deadSouth = applyAction(l07, state, { type: 'pushBlock', blockId: 'b1', dir: 'S' });
+      expect(deadSouth.ok).toBe(true);
+      if (deadSouth.ok) {
+        expect(solveFromState(l07, deadSouth.state).status).toBe('unsolvable');
+      }
+
+      // 2-5. Push b1 W, N, N, N to (5,1,0)
+      for (const dir of ['W', 'N', 'N', 'N'] as const) {
+        res = applyAction(l07, state, { type: 'pushBlock', blockId: 'b1', dir });
+        expect(res.ok).toBe(true);
+        if (!res.ok) return;
+        state = res.state;
+      }
+      expect(state.blocks[0]?.pos).toEqual([5, 1, 0]);
+      const world = deriveWorld(l07, state);
+      expect(world.activeBridges.has(coordKey([3, 0, 4]))).toBe(true);
+      expect(world.activeBridges.has(coordKey([6, 0, 0]))).toBe(true);
+
+      const win = applyAction(l07, state, { type: 'move', target: l07.goal });
+      expect(win.ok).toBe(true);
+      if (win.ok) {
+        expect(win.state.isWon).toBe(true);
+        expect(win.state.moves).toBe(5);
+      }
+    });
+  });
+
+  describe('L08 Stone Elevator & L09 Pillar of Shadow (lightLift vertical carry + pillar occlusion)', () => {
+    const l08 = LEVELS.find((l) => l.id === 'level08')!;
+    const l09 = LEVELS.find((l) => l.id === 'level09')!;
+
+    it('L08 elevates b1 on lightLift(2,0,2) to y=2 to block upper emitter e2 and condense upper shadowBridge(4,1,4)', () => {
+      let state = initState(l08);
+      // Push b1 North onto low lift (2,1,2)
+      let res = applyAction(l08, state, { type: 'pushBlock', blockId: 'b1', dir: 'N' });
+      expect(res.ok).toBe(true);
+      if (!res.ok) return;
+      state = res.state;
+      expect(state.blocks[0]?.pos).toEqual([2, 1, 2]);
+
+      // Rotate p1 -> lift rises carrying b1 to (2,2,2)
+      res = applyAction(l08, state, { type: 'rotatePrism', prismId: 'p1' });
+      expect(res.ok).toBe(true);
+      if (!res.ok) return;
+      state = res.state;
+      expect(state.liftStates[coordKey([2, 0, 2])]).toBe(true);
+      expect(state.blocks[0]?.pos).toEqual([2, 2, 2]);
+
+      // Climb stair and push b1 East twice into y=2 beam at (4,2,2)
+      for (const dir of ['E', 'E'] as const) {
+        res = applyAction(l08, state, { type: 'pushBlock', blockId: 'b1', dir });
+        expect(res.ok).toBe(true);
+        if (!res.ok) return;
+        state = res.state;
+      }
+      expect(state.blocks[0]?.pos).toEqual([4, 2, 2]);
+      expect(deriveWorld(l08, state).activeBridges.has(coordKey([4, 1, 4]))).toBe(true);
+
+      const win = applyAction(l08, state, { type: 'move', target: l08.goal });
+      expect(win.ok).toBe(true);
+      if (win.ok) {
+        expect(win.state.isWon).toBe(true);
+        expect(win.state.moves).toBe(4);
+      }
+    });
+
+    it('L09 uses raised lightLift(3,0,2) both to lift b1 to y=2 and to shield lower shadowBridge(7,0,2) via its pillar', () => {
+      let state = initState(l09);
+
+      // Push b1 N, W onto low lift (3,1,2)
+      for (const dir of ['N', 'W'] as const) {
+        const res = applyAction(l09, state, { type: 'pushBlock', blockId: 'b1', dir });
+        expect(res.ok).toBe(true);
+        if (!res.ok) return;
+        state = res.state;
+      }
+      expect(state.blocks[0]?.pos).toEqual([3, 1, 2]);
+
+      // Rotate p1 -> lift rises to y=2 carrying b1, and its pillar at (3,1,2) blocks y=1 beam to protect shadowBridge(7,0,2)
+      let res = applyAction(l09, state, { type: 'rotatePrism', prismId: 'p1' });
+      expect(res.ok).toBe(true);
+      if (!res.ok) return;
+      state = res.state;
+      expect(state.liftStates[coordKey([3, 0, 2])]).toBe(true);
+      expect(state.blocks[0]?.pos).toEqual([3, 2, 2]);
+      expect(res.world.litCoords.has(coordKey([3, 1, 2]))).toBe(true);
+      expect(res.world.litCoords.has(coordKey([7, 1, 2]))).toBe(false);
+      expect(res.world.activeBridges.has(coordKey([7, 0, 2]))).toBe(true);
+      expect(res.world.activeBridges.has(coordKey([5, 1, 0]))).toBe(false);
+
+      // Push b1 North twice at y=2 to (3,2,0) to condense upper shadowBridge(5,1,0)
+      for (const dir of ['N', 'N'] as const) {
+        res = applyAction(l09, state, { type: 'pushBlock', blockId: 'b1', dir });
+        expect(res.ok).toBe(true);
+        if (!res.ok) return;
+        state = res.state;
+      }
+      expect(state.blocks[0]?.pos).toEqual([3, 2, 0]);
+      const world = deriveWorld(l09, state);
+      // Both upper and lower shadow bridges are active simultaneously
+      expect(world.activeBridges.has(coordKey([5, 1, 0]))).toBe(true);
+      expect(world.activeBridges.has(coordKey([7, 0, 2]))).toBe(true);
+
+      const win = applyAction(l09, state, { type: 'move', target: l09.goal });
+      expect(win.ok).toBe(true);
+      if (win.ok) {
+        expect(win.state.isWon).toBe(true);
+        expect(win.state.moves).toBe(5);
+      }
+    });
+  });
+
+  describe('L10 Helio-Sanctuary (all-mechanism finale verification)', () => {
+    const l10 = LEVELS.find((l) => l.id === 'level10')!;
+
+    it('unites splitter, prism, block, lightLift, lightBridge, shadowBridge, and stair in 7 optimal moves', () => {
+      const solved = solveLevel(l10);
+      expect(solved.status).toBe('solvable');
+      expect(solved.minInteractions).toBe(7);
+      const steps = solved.steps!;
+
+      // Optimal solution must use splitter rotation, prism rotation, and block pushes
+      expect(steps.some((s) => s.type === 'rotateSplitter' && s.splitterId === 's1')).toBe(true);
+      expect(steps.some((s) => s.type === 'rotatePrism' && s.prismId === 'p1')).toBe(true);
+      expect(steps.filter((s) => s.type === 'pushBlock').length).toBeGreaterThanOrEqual(5);
+
+      const replay = replaySolution(l10, initState(l10), steps);
+      expect(replay.ok).toBe(true);
+      if (!replay.ok) return;
+      expect(replay.finalState.isWon).toBe(true);
+      expect(replay.finalState.moves).toBe(7);
+      expect(replay.finalState.liftStates[coordKey([5, 0, 1])]).toBe(true);
+      expect(replay.finalState.blocks[0]?.pos).toEqual([4, 2, 0]);
+      const finalWorld = deriveWorld(l10, replay.finalState);
+      expect(finalWorld.activeBridges.has(coordKey([2, 0, 5]))).toBe(true);
+      expect(finalWorld.activeBridges.has(coordKey([1, 1, 0]))).toBe(true);
+      expect(calcStars(replay.finalState.moves, l10.parMoves)).toBe(3);
+    });
+  });
 });

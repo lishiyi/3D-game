@@ -45,4 +45,6 @@ npm run test:e2e
 
 - [x] **Phase 1A**：纯 TS 光学与推箱核心引擎、宏动作 BFS 自动验关、2D 调试视图与关卡编辑器、L01–L03 教学关。
 - [x] **Phase 1B**：R3F 3D 正交箱庭渲染、iOS 拇指 HUD 与主屏幕适配、`version.json` 轻量更新检测、首屏包体预算校验、Playwright SwiftShader E2E 与 GitHub Actions 全自动门禁部署。
-- [ ] **Phase 2（规划中）**：扩展光学/箱庭交互机制（分光、滤色、机关门等）与 10 关主线战役。
+- [x] **Phase 2A**：T 型分光镜与光感升降台核心机制、Web Worker 异步后台求解、L04–L05 新机制教学关。
+- [x] **Phase 2B**：L06–L10 五个高阶创意关卡（完整 10 关主线战役）、三章节选关抽屉与总星数统计、全量 10 关 Vitest 与 Playwright E2E 门禁。
+- [ ] **Phase 3（规划中）**：枯山水氛围精修、Web Audio 五声音阶合成与 `vite-plugin-pwa` 离线支持。
