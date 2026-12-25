@@ -25,22 +25,10 @@ npm run typecheck && npm run lint && npm run test -- --reporter=dot && npm run b
 
 ## 3. First-Load JS Gzip Bundle Budget Check
 
-Verify the built JS assets stay within the active phase budget (`< 100 KB` gzip in Phase 1A; `< 280 KB` gzip in Phase 1B) and `WinModal` is not split into a lazy chunk:
+Verify true first-load JS chunks referenced by `dist/index.html` (excluding lazy-loaded chunks such as `Debug2DView`) stay within the active phase budget (`< 100 KB` gzip in Phase 1A; `<= 300 KB` gzip in Phase 1B+) and `WinModal` is not split into a lazy chunk:
 
 ```bash
-node -e '
-const fs = require("node:fs");
-const zlib = require("node:zlib");
-const dir = "dist/assets";
-const jsFiles = fs.readdirSync(dir).filter((f) => f.endsWith(".js"));
-let totalGzip = 0;
-for (const f of jsFiles) {
-  const gz = zlib.gzipSync(fs.readFileSync(`${dir}/${f}`)).length;
-  totalGzip += gz;
-  console.log(`${f}: ${(gz / 1024).toFixed(2)} KB gzip`);
-}
-console.log(`TOTAL JS: ${(totalGzip / 1024).toFixed(2)} KB gzip`);
-'
+npm run check:bundle
 ```
 
 ## 4. Auto-Commit, Push & GitHub Pages Confirmation (Mandatory)

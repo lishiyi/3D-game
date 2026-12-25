@@ -16,7 +16,7 @@
 | :--- | :--- |
 | **前端与 3D 栈** | `Vite + React + TypeScript + Tailwind CSS + Three.js + @react-three/fiber + @react-three/drei + Zustand + Vitest + Playwright` |
 | **静态部署与精简构建** | GitHub Pages 纯静态托管（无后端、无 `COOP/COEP` 响应头），Vite 配置 `base: './'` 相对路径加载；**Phase 1 不手写 Service Worker**（零外部资产阶段依赖 Vite 哈希文件名即可，辅以 `vite:preloadError` 捕获发版后旧页加载旧 chunk 404 并一键刷新）；离线缓存后置至 Phase 3 使用 `vite-plugin-pwa` 并强制加项目名缓存前缀（如 `helio-terrarium-`）防同账号 GitHub Pages 源污染 |
-| **首屏包体预算** | 限制**首屏实际加载 JS 的 gzip 总量**（而非仅拆包掩盖主入口大小）：Phase 1A `< 100 KB gzip`，Phase 1B（含 Three/R3F）`< 280 KB gzip`；仅对开发态面板（`Debug2DView` / `DebugPanel`）按需懒加载，`WinModal` 等小组件直接打包不拆分 |
+| **首屏包体预算** | 限制**首屏实际加载 JS 的 gzip 总量**（按 `dist/index.html` 引用的首屏 chunk 统计，排除懒加载 chunk）：Phase 1A `< 100 KB gzip`，Phase 1B（含 Three/R3F）`<= 300 KB gzip`（原 280 KB，因 React 19 + R3F + 精简 `three-slim` 真实首屏约 278 KB，上调至 300 KB 为 Phase 2 保留余量）；仅对开发态面板（`Debug2DView` / `DebugPanel`）按需懒加载，`WinModal` 等小组件直接打包不拆分 |
 | **iOS 主屏幕模式适配** | 配置 `manifest.webmanifest`（`display: standalone`）、`apple-mobile-web-app-capable`、`viewport-fit=cover` 与 `apple-touch-icon`；HUD 适配 `env(safe-area-inset-*)` 避开灵动岛与底部 Home 条；画布禁用橡皮筋回弹、双击放大与长按弹窗（`touch-action: none`、`-webkit-user-select: none`、`-webkit-touch-callout: none`）；WebGL `dpr` 锁定 `[1, 2]` 兼顾清晰度与 iOS 散热 |
 | **架构解耦原则** | `src/core/` 为 **100% 纯 TypeScript 逻辑层**（严禁引入 Three.js / React / DOM API）；`src/scene/` 与 `src/ui/` 仅消费状态并执行平滑插值动画 |
 | **无重型物理引擎** | 全离散 3D 整数网格状态机 + 渲染层 Lerp / Spring 插值，零穿模、零 WASM 体积负担 |
@@ -345,7 +345,7 @@ interface GameDebugBridge {
 ### Phase 1B：iOS 主屏幕 3D 微缩表现、真实触控与 Playwright 验收
 **目标**：在已验证稳定的内核上交付精致可玩的 iOS 主屏幕 3D 微缩箱庭，默认进入 3D 视图（`Debug2DView` 退入 `?debug=1` 懒加载）。
 
-* **3D 表现与可读性**：接入 R3F + Drei 自适应视口正交镜头、`dpr={[1, 2]}`、低对比柔和光影、全部 Phase 1 程序化几何体、**深琥珀描边受光光斑**、**深色虚线描边虚态桥**与双层光柱；首屏 JS 总量 `< 280 KB gzip`。
+* **3D 表现与可读性**：接入 R3F 自适应视口正交镜头、`dpr={[1, 2]}`、低对比柔和光影、全部 Phase 1 程序化几何体、**深琥珀描边受光光斑**、**深色虚线描边虚态桥**与双层光柱；真实首屏 JS 总量 `<= 300 KB gzip`（`npm run check:bundle`）。
 * **iOS 主屏幕与触控打磨**：完善安全区适配、底部单手拇指 HUD、`touch-action: none` 防误触、`< 8px` 点击/拖拽区分、双指缩放、射线拾取防遮挡与顶面法线过滤、动画期快进吸附、防割桥站位选择与多向推石箭标。
 * **确定性自动化验收（DoD）**：接入 `window.__GAME_DEBUG__` 与 `?testMode=1`（冻结时钟 + 锁定 `dpr=1`）；Playwright + SwiftShader 跑通：① 3 关初始态与通关态零抖动截图；② **至少 1 条真实指针/触摸操作（含拖拽转视角 + 点击通关 L01）的 E2E 测试**；iPhone Safari “添加到主屏幕”真机实测流畅无切边。
 

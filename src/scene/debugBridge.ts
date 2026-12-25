@@ -38,7 +38,19 @@ interface ViewportProjectionContext {
 
 let projectionCtx: ViewportProjectionContext | null = null;
 
+export function isDebugBridgeEnabled(): boolean {
+  if (import.meta.env.DEV) return true;
+  if (typeof window === 'undefined') return false;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('debug') === '1' || params.get('testMode') === '1';
+  } catch {
+    return false;
+  }
+}
+
 export function registerProjectionContext(ctx: ViewportProjectionContext | null): void {
+  if (ctx !== null && !isDebugBridgeEnabled()) return;
   projectionCtx = ctx;
 }
 
@@ -122,7 +134,7 @@ function createDebugBridge(): GameDebugBridge {
 }
 
 export function installDebugBridge(): () => void {
-  if (typeof window === 'undefined') return () => {};
+  if (typeof window === 'undefined' || !isDebugBridgeEnabled()) return () => {};
   const bridge = createDebugBridge();
   window.__GAME_DEBUG__ = bridge;
   return () => {

@@ -252,3 +252,129 @@ test('Case 2: iOS 390x844 real pointer drag (>20px) + real screen clicks solve L
 
   expect(errors).toEqual([]);
 });
+
+test('Case 3: production default route hides 2D debug entry and window.__GAME_DEBUG__', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(`console.error: ${msg.text()}`);
+  });
+  page.on('pageerror', (err) => {
+    errors.push(`pageerror: ${err.message}`);
+  });
+
+  await page.goto('/', { waitUntil: 'networkidle' });
+
+  // Debug bridge must remain undefined on default production access
+  const debugBridgeType = await page.evaluate(() => typeof window.__GAME_DEBUG__);
+  expect(debugBridgeType).toBe('undefined');
+
+  // 2D debug link must not be rendered on the HUD or inside the level picker drawer
+  await expect(page.getByText('2D 调试')).toHaveCount(0);
+
+  await page.getByRole('button', { name: '选关' }).click();
+  const levelDialog = page.getByRole('dialog', { name: '选择关卡' });
+  await expect(levelDialog).toBeVisible();
+  await expect(page.getByText('2D 调试')).toHaveCount(0);
+
+  await levelDialog.getByRole('button', { name: '关闭' }).click();
+  await expect(levelDialog).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test('Case 4: level persistence + new version.json shows update capsule without auto-reload', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(`console.error: ${msg.text()}`);
+  });
+  page.on('pageerror', (err) => {
+    errors.push(`pageerror: ${err.message}`);
+  });
+
+  await page.goto('/', { waitUntil: 'networkidle' });
+
+  // 1. Switch to level03 via level picker and confirm moves === 0 & localStorage persisted
+  await page.getByRole('button', { name: '选关' }).click();
+  const levelDialog = page.getByRole('dialog', { name: '选择关卡' });
+  await expect(levelDialog).toBeVisible();
+  await levelDialog.getByRole('button', { name: /光影流转/ }).click();
+  await expect(levelDialog).toBeHidden();
+
+  await expect(page.getByRole('heading', { name: '光影流转' })).toBeVisible();
+  await expect(page.getByTestId('hud-moves')).toHaveText('0');
+  const storedLevel = await page.evaluate(() =>
+    window.localStorage.getItem('helio-terrarium:current-level'),
+  );
+  expect(storedLevel).toBe('level03');
+
+  // 2. Mock a newer version.json, reload so app restores level03 (moves === 0) and runs update check
+  await page.route('**/version.json*', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ version: 'e2e-next-999', builtAt: '2026-12-25T00:00:00.000Z' }),
+    });
+  });
+
+  await page.reload({ waitUntil: 'networkidle' });
+
+  let unexpectedReloads = 0;
+  const onFrameNav = () => {
+    unexpectedReloads += 1;
+  };
+  page.on('framenavigated', onFrameNav);
+
+  // Update capsule must appear while staying on level03 without auto-reloading
+  const updateBanner = page.getByTestId('update-available-banner');
+  await expect(updateBanner).toBeVisible();
+  await expect(updateBanner).toContainText('发现新版本');
+  await expect(updateBanner).toContainText('点击更新');
+  await page.waitForTimeout(500);
+
+  expect(unexpectedReloads).toBe(0);
+  await expect(page.getByRole('heading', { name: '光影流转' })).toBeVisible();
+  await expect(page.getByTestId('hud-moves')).toHaveText('0');
+
+  // 3. Clicking the capsule triggers cache-busted reload and preserves level03
+  page.off('framenavigated', onFrameNav);
+  let sawCacheBustRequest = false;
+  page.on('request', (req) => {
+    if (req.url().includes('_v=e2e-next-999')) {
+      sawCacheBustRequest = true;
+    }
+  });
+
+  await Promise.all([
+    page.waitForNavigation({ waitUntil: 'networkidle' }),
+    updateBanner.click(),
+  ]);
+  expect(sawCacheBustRequest).toBe(true);
+  await expect(page.getByRole('heading', { name: '光影流转' })).toBeVisible();
+  expect(page.url()).not.toContain('_v=');
+
+  // 4. Verify invalid stored level falls back to level01, and ?testMode=1 ignores localStorage
+  await page.unroute('**/version.json*');
+  await page.evaluate(() => {
+    window.localStorage.setItem('helio-terrarium:current-level', 'invalid-level');
+  });
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect(page.getByRole('heading', { name: '初光' })).toBeVisible();
+
+  await page.evaluate(() => {
+    window.localStorage.setItem('helio-terrarium:current-level', 'level03');
+  });
+  await page.goto('/?testMode=1', { waitUntil: 'networkidle' });
+  await waitForBridgeReady(page);
+  const testModeState = await page.evaluate(() => window.__GAME_DEBUG__!.getState());
+  expect(testModeState.levelId).toBe('level01');
+  const untouchedStored = await page.evaluate(() =>
+    window.localStorage.getItem('helio-terrarium:current-level'),
+  );
+  expect(untouchedStored).toBe('level03');
+
+  expect(errors).toEqual([]);
+});
+

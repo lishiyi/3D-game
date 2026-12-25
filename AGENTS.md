@@ -29,13 +29,13 @@
 - **No hardcoded tunable numbers in tests**: Import `MAX_FIXED_POINT_ROUNDS`, `TWO_STAR_MARGIN`, and `DEFAULT_MAX_VISITED_STATES` from `src/core/types.ts`.
 - **Pure core boundary**: Never import React, Zustand, Three.js, or access DOM globals (`window`, `document`, `localStorage`) inside `src/core/`.
 - **Deterministic tests**: Seed/mock RNG and clocks; E2E uses `?testMode=1` (frozen ambient clock `t=0`, `dpr=1`) and `window.__GAME_DEBUG__.waitForIdle()`.
-- **Bundle & caching budget**: Keep first-load JS gzip `< 280 KB` in Phase 1B and never lazy-load `WinModal` (avoid heavy `@react-three/drei` imports on first load). Phase 1 relies on Vite asset hashes + `vite:preloadError`; offline PWA (`vite-plugin-pwa` with `helio-terrarium-`) is deferred to Phase 3.
+- **Bundle & caching budget**: Keep true first-load JS gzip `<= 300 KB` in Phase 1B+ (`npm run check:bundle`, excluding lazy chunks) and never lazy-load `WinModal` (avoid heavy `@react-three/drei` imports on first load). Phase 1 relies on Vite asset hashes + `vite:preloadError`; offline PWA (`vite-plugin-pwa` with `helio-terrarium-`) is deferred to Phase 3.
 
 ## 4. Verification Ladder (Auto-Push & Deploy)
 1. **Sync before edits & push**: Run `git pull --rebase` before starting edits and again before pushing.
 2. **Batch fast local checks**: Run in one shell call before committing:
-   `npm run typecheck && npm run lint && npm run test -- --reporter=dot && npm run build`
-   Then verify first-load JS gzip `< 280 KB` (`verify-and-ship`) and run `npm run test:e2e`.
+   `npm run typecheck && npm run lint && npm run test -- --reporter=dot && npm run build && npm run check:bundle`
+   Then run `npm run test:e2e`.
 3. **Auto-commit, push & verify Pages (Mandatory)**: After local checks pass, automatically commit and push all completed changes to `main` without asking, then run `gh run watch --exit-status` and confirm `.github/workflows/deploy.yml` and the GitHub Pages deployment succeed.
 
 ## 5. Self-Maintenance

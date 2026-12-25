@@ -94,18 +94,27 @@ export function dirToRotationY(dir: Dir): number {
   }
 }
 
+const ISO_POLAR_COS = 1 / Math.sqrt(3);
+const ISO_POLAR_SIN = Math.sqrt(2 / 3);
+
 export function getBoardMetrics(gridSize: [number, number, number]): {
   center: THREE.Vector3;
   radius: number;
+  maxHorizHalf: number;
+  maxVertHalf: number;
 } {
   const [gx, gy, gz] = gridSize;
   const center = new THREE.Vector3((gx - 1) / 2, Math.max(0.5, gy * 0.42), (gz - 1) / 2);
-  // Bounding radius includes subtle pedestal overhang and perimeter decorations
-  const hx = gx / 2 + 0.85;
-  const hy = gy / 2 + 0.9;
-  const hz = gz / 2 + 0.85;
+  // Horizontal half-extents match the outer basalt bezel (gx + 1.15, gz + 1.15) with small margin
+  const hx = gx / 2 + 0.6;
+  const hy = gy / 2 + 0.65;
+  const hz = gz / 2 + 0.6;
+  // Worst-case projected half-width across any 360-degree azimuth rotation (camera right has Y=0)
+  const maxHorizHalf = Math.hypot(hx, hz);
+  // Worst-case projected half-height at isometric elevation across any azimuth
+  const maxVertHalf = ISO_POLAR_COS * maxHorizHalf + ISO_POLAR_SIN * hy;
   const radius = Math.sqrt(hx * hx + hy * hy + hz * hz);
-  return { center, radius };
+  return { center, radius, maxHorizHalf, maxVertHalf };
 }
 
 export function computeAdaptiveZoom(
@@ -113,14 +122,21 @@ export function computeAdaptiveZoom(
   width: number,
   height: number,
 ): number {
-  const { radius } = getBoardMetrics(gridSize);
+  const { maxHorizHalf, maxVertHalf } = getBoardMetrics(gridSize);
   const safeW = Math.max(240, width);
   const safeH = Math.max(240, height);
-  const aspect = safeW / safeH;
-  // Prioritize portrait iOS (390x844) narrow width so full diorama stays unclipped with comfortable HUD room
-  const marginFactor = aspect < 0.72 ? 0.9 : 0.84;
-  const minSide = Math.min(safeW, safeH);
-  return (minSide * marginFactor) / (2 * radius);
+  const isPortrait = safeW < safeH;
+
+  // In narrow portrait viewports (e.g. 390x844), fill ~87-89% width across 360deg rotation
+  // while reserving top HUD + bottom thumb-bar safe vertical clearance
+  const horizFill = isPortrait ? 0.89 : 0.84;
+  const usableVert = isPortrait
+    ? Math.min(safeH * 0.72, Math.max(180, safeH - 220))
+    : Math.min(safeH * 0.78, Math.max(180, safeH - 160));
+
+  const zoomByWidth = (safeW * horizFill) / (2 * maxHorizHalf);
+  const zoomByHeight = usableVert / (2 * maxVertHalf);
+  return Math.min(zoomByWidth, zoomByHeight);
 }
 
 export function isStairAt(level: LevelDefinition, pos: Coord3D): boolean {

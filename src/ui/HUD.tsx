@@ -11,7 +11,21 @@ const DIR_LABELS: Record<string, string> = {
   W: '西',
 };
 
-export function HUD() {
+function canShowDebug2DEntry(): boolean {
+  if (import.meta.env.DEV) return true;
+  if (typeof window === 'undefined') return false;
+  try {
+    return new URLSearchParams(window.location.search).get('debug') === '1';
+  } catch {
+    return false;
+  }
+}
+
+export interface HUDProps {
+  showDebug2DEntry?: boolean;
+}
+
+export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
   const level = useGameStore((s) => s.level);
   const state = useGameStore((s) => s.state);
   const isIdle = useGameStore((s) => s.isIdle);
@@ -123,9 +137,10 @@ export function HUD() {
             <button
               type="button"
               onClick={applyUpdate}
+              data-testid="update-available-banner"
               className="pointer-events-auto cursor-pointer touch-manipulation rounded-full border border-[#C86D51]/45 bg-[#F8F5EE]/95 px-3.5 py-1.5 text-xs font-medium text-[#8C5A2B] shadow-sm backdrop-blur-sm transition active:scale-95"
             >
-              发现新版本 · <span className="font-semibold text-[#C86D51]">立即更新</span>
+              发现新版本 · <span className="font-semibold text-[#C86D51]">点击更新</span>
             </button>
           </div>
         )}
@@ -338,18 +353,29 @@ export function HUD() {
             <div className="mt-3 space-y-2 border-t border-[#E3DDD1] pt-2.5 text-[11px] text-[#6B645A]">
               <div className="flex items-center justify-between">
                 <span>单指拖动旋转 · 双指缩放 · 轻点交互</span>
-                <a
-                  href="?debug=1"
-                  className="font-medium text-[#8C5A2B] underline underline-offset-2"
-                >
-                  2D 调试
-                </a>
+                {showDebug2DEntry && (
+                  <a
+                    href="?debug=1"
+                    className="font-medium text-[#8C5A2B] underline underline-offset-2"
+                  >
+                    2D 调试
+                  </a>
+                )}
               </div>
               <div className="flex items-center justify-between">
                 <span className="font-mono text-[10px] text-[#8C8275]">
                   v{currentVersion}
                 </span>
                 <div className="flex items-center gap-2">
+                  {availableVersion && (
+                    <button
+                      type="button"
+                      onClick={applyUpdate}
+                      className="cursor-pointer touch-manipulation rounded-lg border border-[#C86D51]/50 bg-[#FFF8F5] px-2.5 py-1 text-[11px] font-medium text-[#C86D51] transition active:scale-95"
+                    >
+                      点击更新
+                    </button>
+                  )}
                   {manualStatus === 'up-to-date' && (
                     <span role="status" className="text-[11px] font-medium text-[#189E8E]">
                       已是最新版本

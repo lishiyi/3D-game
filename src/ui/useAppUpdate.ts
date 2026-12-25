@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useGameStore } from '../store/useGameStore';
 
 const POLL_INTERVAL_MS = 5 * 60 * 1000;
 const AUTO_CHECK_THROTTLE_MS = 15 * 1000;
@@ -113,21 +112,11 @@ export function useAppUpdate(): AppUpdateState {
         remoteVersion !== null && remoteVersion !== __APP_VERSION__;
 
       if (hasNewVersion) {
-        if (manual) {
-          reloadWithVersion(remoteVersion);
-          return;
-        }
-
-        const { state, undoStack } = useGameStore.getState();
-        const isCleanInitialState =
-          state.moves === 0 && !state.isWon && undoStack.length === 0;
-
-        if (isCleanInitialState && !testMode) {
-          reloadWithVersion(remoteVersion);
-          return;
-        }
-
+        // Never auto-reload silently; always prompt the player to confirm updating
         setAvailableVersion(remoteVersion);
+        if (manual) {
+          setManualStatus('idle');
+        }
       } else if (manual) {
         setManualStatus('up-to-date');
         feedbackTimerRef.current = window.setTimeout(() => {

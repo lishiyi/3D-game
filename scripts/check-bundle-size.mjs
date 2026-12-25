@@ -1,0 +1,149 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+
+const DIST_DIR = path.resolve('dist');
+const INDEX_HTML = path.join(DIST_DIR, 'index.html');
+const ASSETS_DIR = path.join(DIST_DIR, 'assets');
+const DEFAULT_BUDGET_KB = 300;
+const BUDGET_KB = Number(process.env.BUNDLE_BUDGET_KB ?? DEFAULT_BUDGET_KB);
+
+if (!Number.isFinite(BUDGET_KB) || BUDGET_KB <= 0) {
+  console.error(`Invalid BUNDLE_BUDGET_KB: ${process.env.BUNDLE_BUDGET_KB}`);
+  process.exit(1);
+}
+
+if (!fs.existsSync(INDEX_HTML)) {
+  console.error(`Missing ${INDEX_HTML}. Run "npm run build" before checking bundle size.`);
+  process.exit(1);
+}
+
+function normalizeAssetRelPath(rawUrl) {
+  const cleaned = rawUrl.split(/[?#]/)[0].trim();
+  if (/^https?:\/\//i.test(cleaned)) return null;
+  return cleaned.replace(/^\.\//, '').replace(/^\//, '');
+}
+
+function extractFirstLoadJsPaths(html) {
+  const refs = [];
+  const seen = new Set();
+
+  // <script type="module" ... src="...">
+  const scriptRegex = /<script\b([^>]*)>/gi;
+  for (const match of html.matchAll(scriptRegex)) {
+    const attrs = match[1] ?? '';
+    if (!/\btype\s*=\s*["']module["']/i.test(attrs)) continue;
+    const srcMatch = attrs.match(/\bsrc\s*=\s*["']([^"']+)["']/i);
+    if (!srcMatch) continue;
+    const rel = normalizeAssetRelPath(srcMatch[1]);
+    if (rel && rel.endsWith('.js') && !seen.has(rel)) {
+      seen.add(rel);
+      refs.push(rel);
+    }
+  }
+
+  // <link rel="modulepreload" ... href="...">
+  const linkRegex = /<link\b([^>]*)>/gi;
+  for (const match of html.matchAll(linkRegex)) {
+    const attrs = match[1] ?? '';
+    if (!/\brel\s*=\s*["']modulepreload["']/i.test(attrs)) continue;
+    const hrefMatch = attrs.match(/\bhref\s*=\s*["']([^"']+)["']/i);
+    if (!hrefMatch) continue;
+    const rel = normalizeAssetRelPath(hrefMatch[1]);
+    if (rel && rel.endsWith('.js') && !seen.has(rel)) {
+      seen.add(rel);
+      refs.push(rel);
+    }
+  }
+
+  return refs;
+}
+
+function measureFile(absPath) {
+  const rawBuf = fs.readFileSync(absPath);
+  const gzBuf = zlib.gzipSync(rawBuf);
+  return {
+    rawBytes: rawBuf.length,
+    gzipBytes: gzBuf.length,
+  };
+}
+
+function formatKb(bytes) {
+  return `${(bytes / 1024).toFixed(2)} KB`;
+}
+
+const html = fs.readFileSync(INDEX_HTML, 'utf8');
+const firstLoadRelPaths = extractFirstLoadJsPaths(html);
+
+if (firstLoadRelPaths.length === 0) {
+  console.error('No first-load JS <script type="module"> or <link rel="modulepreload"> found in dist/index.html.');
+  process.exit(1);
+}
+
+const firstLoadSet = new Set(firstLoadRelPaths);
+let firstLoadRaw = 0;
+let firstLoadGzip = 0;
+
+console.log('=== First-Load JS Chunks (from dist/index.html) ===');
+for (const rel of firstLoadRelPaths) {
+  const abs = path.join(DIST_DIR, rel);
+  if (!fs.existsSync(abs)) {
+    console.error(`Referenced first-load JS chunk not found: ${rel}`);
+    process.exit(1);
+  }
+  const { rawBytes, gzipBytes } = measureFile(abs);
+  firstLoadRaw += rawBytes;
+  firstLoadGzip += gzipBytes;
+  console.log(`  ${rel}: ${formatKb(gzipBytes)} gzip (${formatKb(rawBytes)} raw)`);
+}
+
+const allAssetJs = fs.existsSync(ASSETS_DIR)
+  ? fs
+      .readdirSync(ASSETS_DIR)
+      .filter((f) => f.endsWith('.js'))
+      .sort()
+      .map((f) => `assets/${f}`)
+  : [];
+
+const lazyRelPaths = allAssetJs.filter((rel) => !firstLoadSet.has(rel));
+let lazyRaw = 0;
+let lazyGzip = 0;
+
+console.log('\n=== Lazy-Loaded JS Chunks (excluded from first-load budget) ===');
+if (lazyRelPaths.length === 0) {
+  console.log('  (none)');
+} else {
+  for (const rel of lazyRelPaths) {
+    const abs = path.join(DIST_DIR, rel);
+    const { rawBytes, gzipBytes } = measureFile(abs);
+    lazyRaw += rawBytes;
+    lazyGzip += gzipBytes;
+    console.log(`  ${rel}: ${formatKb(gzipBytes)} gzip (${formatKb(rawBytes)} raw)`);
+  }
+}
+
+const winModalLazy = lazyRelPaths.find((rel) => /WinModal/i.test(path.basename(rel)));
+if (winModalLazy) {
+  console.error(`\nFAIL: WinModal must be directly bundled, not lazy-loaded (${winModalLazy}).`);
+  process.exit(1);
+}
+
+const firstLoadGzipKb = firstLoadGzip / 1024;
+const headroomKb = BUDGET_KB - firstLoadGzipKb;
+
+console.log('\n=== Bundle Summary ===');
+console.log(
+  `First-load JS total: ${firstLoadGzipKb.toFixed(2)} KB gzip (${formatKb(firstLoadRaw)} raw) | Budget: <= ${BUDGET_KB.toFixed(2)} KB gzip (headroom: ${headroomKb.toFixed(2)} KB)`,
+);
+console.log(
+  `Lazy-loaded JS total: ${(lazyGzip / 1024).toFixed(2)} KB gzip (${formatKb(lazyRaw)} raw)`,
+);
+
+if (firstLoadGzipKb > BUDGET_KB) {
+  console.error(
+    `\nFAIL: First-load JS gzip (${firstLoadGzipKb.toFixed(2)} KB) exceeds budget (${BUDGET_KB.toFixed(2)} KB).`,
+  );
+  process.exit(1);
+}
+
+console.log('\nPASS: First-load JS gzip is within budget.');

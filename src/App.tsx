@@ -7,7 +7,7 @@ const LazyDebug2DView = lazy(() =>
   import('./debug/Debug2DView').then((mod) => ({ default: mod.Debug2DView })),
 );
 
-function isDebug2DMode(): boolean {
+function hasDebugQueryParam(): boolean {
   if (typeof window === 'undefined') return false;
   try {
     return new URLSearchParams(window.location.search).get('debug') === '1';
@@ -18,7 +18,9 @@ function isDebug2DMode(): boolean {
 
 export function App() {
   const [preloadError, setPreloadError] = useState(false);
-  const debug2D = isDebug2DMode();
+  const debugQuery = hasDebugQueryParam();
+  const showDebug2DEntry = import.meta.env.DEV || debugQuery;
+  const debug2D = showDebug2DEntry && debugQuery;
 
   useEffect(() => {
     const handlePreloadError = (event: Event) => {
@@ -46,7 +48,7 @@ export function App() {
       ) : (
         <main className="relative h-full w-full overflow-hidden bg-[#EDE8DF]">
           <GameCanvas />
-          <HUD />
+          <HUD showDebug2DEntry={showDebug2DEntry} />
         </main>
       )}
 

@@ -24,8 +24,20 @@ import {
 import { getLevelById, LEVELS } from '../levels';
 
 const STORAGE_KEY = 'helio-terrarium-stars-v1';
+export const CURRENT_LEVEL_STORAGE_KEY = 'helio-terrarium:current-level';
+
+function isTestModeUrl(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('testMode') === '1';
+  } catch {
+    return false;
+  }
+}
 
 function readStoredStars(): Record<string, StarRating> {
+  if (isTestModeUrl()) return {};
   try {
     if (typeof window === 'undefined' || !window.localStorage) return {};
     const raw = window.localStorage.getItem(STORAGE_KEY);
@@ -42,6 +54,7 @@ function readStoredStars(): Record<string, StarRating> {
 }
 
 function writeStoredStars(stars: Record<string, StarRating>): void {
+  if (isTestModeUrl()) return;
   try {
     if (typeof window === 'undefined' || !window.localStorage) return;
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(stars));
@@ -50,14 +63,35 @@ function writeStoredStars(stars: Record<string, StarRating>): void {
   }
 }
 
-function readInitialTestMode(): boolean {
-  if (typeof window === 'undefined') return false;
+export function readStoredLevelId(): string | null {
+  if (isTestModeUrl()) return null;
   try {
-    const params = new URLSearchParams(window.location.search);
-    return params.get('testMode') === '1';
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    const raw = window.localStorage.getItem(CURRENT_LEVEL_STORAGE_KEY);
+    if (!raw) return null;
+    return getLevelById(raw) ? raw : null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+export function writeStoredLevelId(levelId: string): void {
+  if (isTestModeUrl()) return;
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(CURRENT_LEVEL_STORAGE_KEY, levelId);
+  } catch {
+    // Ignore storage quota or iOS private-mode errors
+  }
+}
+
+export function resolveInitialLevel(): LevelDefinition {
+  const storedId = readStoredLevelId();
+  if (storedId) {
+    const found = getLevelById(storedId);
+    if (found) return found;
+  }
+  return LEVELS[0]!;
 }
 
 export type DebugCameraPreset = CameraPreset | 'top';
@@ -267,7 +301,7 @@ function createAnimationPayload(
   };
 }
 
-const initialLevel = LEVELS[0]!;
+const initialLevel = resolveInitialLevel();
 const initialBundle = makeLevelBundle(initialLevel);
 
 export const useGameStore = create<GameStore>((set, get) => ({
@@ -278,7 +312,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   undoStack: [],
   isIdle: true,
   sceneMounted: false,
-  deterministicMode: readInitialTestMode(),
+  deterministicMode: isTestModeUrl(),
   cameraPreset: initialLevel.initialCameraPreset ?? 'iso-se',
   cameraCommandSeq: 0,
   cameraCommand: null,
@@ -351,6 +385,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   loadLevel: (levelId) => {
     const found = getLevelById(levelId);
     if (!found) return;
+    writeStoredLevelId(found.id);
     const bundle = makeLevelBundle(found);
     const preset: DebugCameraPreset = found.initialCameraPreset ?? 'iso-se';
     set({
