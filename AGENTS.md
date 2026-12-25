@@ -2,13 +2,18 @@
 
 ## 1. Token & Scope Guardrails (Mandatory)
 - **Never scan or read**: `node_modules/`, `dist/`, `build/`, `.next/`, `coverage/`, `public/assets/`, `public/icons/`, lockfiles (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`), and binary/media files unless explicitly requested.
-- **Large-file rule**: Never whole-file read any source file > 30 KB unless explicitly scoped to split it. Use symbol outline/targeted search + line ranges (±60 lines).
-- **Surgical edits only**: Touch only files in the task's scope. Do not reformat untouched lines, rename unrelated symbols, or refactor outside scope.
+- **Large-file rule (> 30 KB — never whole-file read)**:
+  - `plan.md` (~35 KB): locate sections via `grep -n '^#' plan.md` and read only targeted line ranges (±60 lines).
+  - `src/debug/Debug2DView.tsx` (~29 KB, near split threshold): use symbol/line-range reads; split rather than expanding past 30 KB.
+  - Any other source file > 30 KB: symbol outline/search + targeted line ranges only unless scoped to split it.
+- **Surgical edits only**: Touch only files in scope. Do not reformat untouched lines, rename unrelated symbols, or refactor outside scope.
 - **Concise output**: Summarize changes in <= 8 bullets. Never paste long raw test or build logs.
-- **Media & screenshot hygiene**: Delegate bulk screenshot/QA checks to a read-only subagent returning text-only findings; compact context before switching from visual review back to heavy coding.
+- **Media & screenshot hygiene**: Delegate bulk screenshot/QA checks to a read-only subagent returning text-only findings; compact context before switching back to heavy coding.
 
 ## 2. Architecture Map
-- `src/core/` — 100% pure TypeScript game logic (strictly zero React / Three.js / DOM dependencies): `types.ts`, `grid.ts`, `optics.ts`, `pathfinding.ts`, `engine.ts`, `solver.ts`.
+- `plan.md` — Master design & phase roadmap (v1.3: Phase 1A done; next: Phase 1B 3D R3F/Drei + Playwright E2E).
+- `src/main.tsx`, `src/App.tsx`, `src/index.css` — React entry, `vite:preloadError` reload fallback, Tailwind v4 styles.
+- `src/core/` — 100% pure TypeScript logic (strictly zero React / Zustand / Three.js / DOM globals; enforced by `.agents/hooks.json`): `types.ts`, `grid.ts`, `optics.ts`, `pathfinding.ts`, `engine.ts`, `solver.ts`.
 - `src/levels/` — JSON level definitions (`level01.json`–`level03.json`) and typed registry (`index.ts`).
 - `src/store/useGameStore.ts` — Zustand state: pre-pathfinding Undo snapshots, synchronous three-state dead-end check, cut-bridge/multi-push disambiguation, star persistence.
 - `src/debug/` — 2D layered playtest (`Debug2DView.tsx`) & live-validated level editor (`LevelEditorPanel.tsx`).
@@ -16,21 +21,21 @@
 - `public/` — Static iOS Standalone PWA manifest (`manifest.webmanifest`) and icons (`icon.svg`, `apple-touch-icon.png`).
 - `tests/core/` — Vitest unit & solver gate suites (`optics.test.ts`, `engine.test.ts`, `levels.solver.test.ts`).
 - `.github/workflows/deploy.yml` — CI (`typecheck`, `lint`, `test`, `build`) and GitHub Pages deploy on `main`.
+- `.agents/` — Cloud VM bootstrap (`environment.json`), `src/core/` purity hook (`hooks.json`), and on-demand project skills (`skills/level-authoring`, `skills/verify-and-ship`).
 
-## 3. Test & Code Hygiene
-- **No hardcoded tunable numbers in tests**: Import shared constants (`MAX_FIXED_POINT_ROUNDS`, `TWO_STAR_MARGIN`, `DEFAULT_MAX_VISITED_STATES`) from `src/core/types.ts`.
-- **Pure core boundary**: Never import React, Zustand, Three.js, or DOM globals inside `src/core/`.
-- **Deterministic tests**: Seed or mock RNG/timers when asserting probabilistic or time-sensitive behavior.
-- **Bundle budget**: Keep first-load JS gzip `< 100 KB` in Phase 1A (`< 280 KB` in Phase 1B). Never lazy-load `WinModal`.
+## 3. Test, Bundle & Architecture Hygiene
+- **No hardcoded tunable numbers in tests**: Import `MAX_FIXED_POINT_ROUNDS`, `TWO_STAR_MARGIN`, and `DEFAULT_MAX_VISITED_STATES` from `src/core/types.ts`.
+- **Pure core boundary**: Never import React, Zustand, Three.js, or access DOM globals (`window`, `document`, `localStorage`) inside `src/core/`.
+- **Deterministic tests**: Seed/mock RNG and clocks; Phase 1B+ E2E uses `?testMode=1` (frozen clock + `dpr=1`) and keeps selectors synced.
+- **Bundle & caching budget**: Keep first-load JS gzip `< 100 KB` in Phase 1A (`< 280 KB` in Phase 1B) and never lazy-load `WinModal`. Per `plan.md` v1.3, Phase 1A/1B rely on Vite asset hashes + `vite:preloadError` (do **not** add a custom Service Worker); offline PWA (`vite-plugin-pwa` with `helio-terrarium-` cache prefix) is deferred to Phase 3.
 
-## 4. Verification Ladder
+## 4. Verification Ladder (Auto-Push & Deploy)
 1. **Sync before edits & push**: Run `git pull --rebase` before starting edits and again before pushing.
-2. **Batch fast local checks**: Run concurrently/sequentially before committing:
-   - Typecheck: `npm run typecheck`
-   - Lint: `npm run lint`
-   - Unit & solver tests: `npm run test -- --reporter=dot`
-   - Production build: `npm run build`
-3. **CI confirmation**: After pushing to `main`, verify `.github/workflows/deploy.yml` (`gh run watch --exit-status`).
+2. **Batch fast local checks**: Run in one shell call before committing:
+   `npm run typecheck && npm run lint && npm run test -- --reporter=dot && npm run build`
+   (Use the `verify-and-ship` skill for gzip bundle-budget verification and release checks; use `level-authoring` when adding/editing levels.)
+3. **Auto-commit, push & verify Pages (Mandatory)**: After local checks pass, automatically commit and push all completed changes to `main` without asking, then run `gh run watch --exit-status` and confirm `.github/workflows/deploy.yml` and the GitHub Pages deployment succeed.
 
 ## 5. Self-Maintenance
-- Update `AGENTS.md` only when adding/splitting large files (> 30 KB), adding major modules, or changing verification commands; keep this file <= 100 lines.
+- Keep `AGENTS.md <= 100` lines; update only when files cross 30 KB, major modules/phases land, or verification commands change.
+
