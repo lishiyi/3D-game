@@ -11,31 +11,32 @@
 - **Media & screenshot hygiene**: Delegate bulk screenshot/QA checks to a read-only subagent returning text-only findings; compact context before switching back to heavy coding.
 
 ## 2. Architecture Map
-- `plan.md` — Master design & phase roadmap (v1.3: Phase 1A done; next: Phase 1B 3D R3F/Drei + Playwright E2E).
-- `src/main.tsx`, `src/App.tsx`, `src/index.css` — React entry, `vite:preloadError` reload fallback, Tailwind v4 styles.
+- `plan.md` — Master design & phase roadmap (v1.3: Phase 1A + Phase 1B 3D/E2E done; next: Phase 2 mechanisms & 10 levels).
+- `src/main.tsx`, `src/App.tsx`, `src/index.css` — React entry (default 3D view; `?debug=1` lazy-loads 2D debug/editor), `vite:preloadError` fallback, iOS safe-area & `touch-action: none` styles.
 - `src/core/` — 100% pure TypeScript logic (strictly zero React / Zustand / Three.js / DOM globals; enforced by `.agents/hooks.json`): `types.ts`, `grid.ts`, `optics.ts`, `pathfinding.ts`, `engine.ts`, `solver.ts`.
 - `src/levels/` — JSON level definitions (`level01.json`–`level03.json`) and typed registry (`index.ts`).
-- `src/store/useGameStore.ts` — Zustand state: pre-pathfinding Undo snapshots, synchronous three-state dead-end check, cut-bridge/multi-push disambiguation, star persistence.
-- `src/debug/` — 2D layered playtest (`Debug2DView.tsx`) & live-validated level editor (`LevelEditorPanel.tsx`).
-- `src/ui/` — Directly-bundled UI components (`WinModal.tsx`).
+- `src/store/useGameStore.ts` — Zustand state: pre-pathfinding Undo snapshots, animation queue + snap-forward, `isIdle`, camera commands, deterministic mode, three-state dead-end check, disambiguation, star persistence.
+- `src/scene/` — Phase 1B R3F 3D diorama: `GameCanvas.tsx` (adaptive ortho camera + OrbitControls), `DioramaBoard.tsx`, `InteractiveLayer.tsx`, `BeamRenderer.tsx`, `PlayerAvatar.tsx`, `sceneUtils.ts`, `debugBridge.ts` (`window.__GAME_DEBUG__`).
+- `src/debug/` — Lazy-loaded (`?debug=1`) 2D layered playtest (`Debug2DView.tsx`) & level editor (`LevelEditorPanel.tsx`).
+- `src/ui/` — Directly-bundled iOS thumb HUD (`HUD.tsx`) and `WinModal.tsx`.
 - `public/` — Static iOS Standalone PWA manifest (`manifest.webmanifest`) and icons (`icon.svg`, `apple-touch-icon.png`).
 - `tests/core/` — Vitest unit & solver gate suites (`optics.test.ts`, `engine.test.ts`, `levels.solver.test.ts`).
+- `e2e/visual-and-input.spec.ts` & `playwright.config.ts` — SwiftShader WebGL E2E (`?testMode=1` deterministic L01–L03 screenshots + 390×844 real pointer drag/click win).
 - `.github/workflows/deploy.yml` — CI (`typecheck`, `lint`, `test`, `build`) and GitHub Pages deploy on `main`.
-- `.agents/` — Cloud VM bootstrap (`environment.json`), `src/core/` purity hook (`hooks.json`), and on-demand project skills (`skills/level-authoring`, `skills/verify-and-ship`).
+- `.agents/` — Cloud VM bootstrap (`environment.json`), `src/core/` purity hook (`hooks.json`), and project skills (`level-authoring`, `verify-and-ship`).
 
 ## 3. Test, Bundle & Architecture Hygiene
 - **No hardcoded tunable numbers in tests**: Import `MAX_FIXED_POINT_ROUNDS`, `TWO_STAR_MARGIN`, and `DEFAULT_MAX_VISITED_STATES` from `src/core/types.ts`.
 - **Pure core boundary**: Never import React, Zustand, Three.js, or access DOM globals (`window`, `document`, `localStorage`) inside `src/core/`.
-- **Deterministic tests**: Seed/mock RNG and clocks; Phase 1B+ E2E uses `?testMode=1` (frozen clock + `dpr=1`) and keeps selectors synced.
-- **Bundle & caching budget**: Keep first-load JS gzip `< 100 KB` in Phase 1A (`< 280 KB` in Phase 1B) and never lazy-load `WinModal`. Per `plan.md` v1.3, Phase 1A/1B rely on Vite asset hashes + `vite:preloadError` (do **not** add a custom Service Worker); offline PWA (`vite-plugin-pwa` with `helio-terrarium-` cache prefix) is deferred to Phase 3.
+- **Deterministic tests**: Seed/mock RNG and clocks; E2E uses `?testMode=1` (frozen ambient clock `t=0`, `dpr=1`) and `window.__GAME_DEBUG__.waitForIdle()`.
+- **Bundle & caching budget**: Keep first-load JS gzip `< 280 KB` in Phase 1B and never lazy-load `WinModal` (avoid heavy `@react-three/drei` imports on first load). Phase 1 relies on Vite asset hashes + `vite:preloadError`; offline PWA (`vite-plugin-pwa` with `helio-terrarium-`) is deferred to Phase 3.
 
 ## 4. Verification Ladder (Auto-Push & Deploy)
 1. **Sync before edits & push**: Run `git pull --rebase` before starting edits and again before pushing.
 2. **Batch fast local checks**: Run in one shell call before committing:
    `npm run typecheck && npm run lint && npm run test -- --reporter=dot && npm run build`
-   (Use the `verify-and-ship` skill for gzip bundle-budget verification and release checks; use `level-authoring` when adding/editing levels.)
+   Then verify first-load JS gzip `< 280 KB` (`verify-and-ship`) and run `npm run test:e2e`.
 3. **Auto-commit, push & verify Pages (Mandatory)**: After local checks pass, automatically commit and push all completed changes to `main` without asking, then run `gh run watch --exit-status` and confirm `.github/workflows/deploy.yml` and the GitHub Pages deployment succeed.
 
 ## 5. Self-Maintenance
 - Keep `AGENTS.md <= 100` lines; update only when files cross 30 KB, major modules/phases land, or verification commands change.
-

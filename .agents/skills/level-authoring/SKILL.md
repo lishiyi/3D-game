@@ -16,8 +16,8 @@ Create or modify puzzle levels without reading the 35 KB `plan.md` in full.
 - **Grid coordinates**: `[x, y, z]` (`gridSize: [X, Y, Z]`).
 - **Direction vectors** (`src/core/grid.ts`): `N: [0,0,-1]`, `E: [1,0,0]`, `S: [0,0,1]`, `W: [-1,0,0]`.
 - **Tile types** (`src/core/types.ts`): `solid` | `lightBridge` | `shadowBridge` | `stair` (requires `climbDir`).
-  - `lightBridge` is active (walkable/supporting) when its coordinate is lit.
-  - `shadowBridge` is active when its coordinate is unlit.
+  - `lightBridge` at `(x, y, z)` is active (walkable/supporting) when the walking cell directly above it `(x, y + 1, z)` is lit (`litCoords`).
+  - `shadowBridge` at `(x, y, z)` is active when the walking cell directly above it `(x, y + 1, z)` is unlit.
   - Entities (player, emitter, prism, block, goal) sit at `y + 1` above their supporting tile at `y`.
 - **4-facing L-prism reflection table** (`src/core/optics.ts`, `inDir -> outDir`, else blocked by backplate):
   - `0` (NE): `S -> E`, `W -> N`

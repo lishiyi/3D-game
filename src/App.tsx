@@ -1,8 +1,23 @@
-import { useEffect, useState } from 'react';
-import { Debug2DView } from './debug/Debug2DView';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { GameCanvas } from './scene/GameCanvas';
+import { HUD } from './ui/HUD';
+
+const LazyDebug2DView = lazy(() =>
+  import('./debug/Debug2DView').then((mod) => ({ default: mod.Debug2DView })),
+);
+
+function isDebug2DMode(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return new URLSearchParams(window.location.search).get('debug') === '1';
+  } catch {
+    return false;
+  }
+}
 
 export function App() {
   const [preloadError, setPreloadError] = useState(false);
+  const debug2D = isDebug2DMode();
 
   useEffect(() => {
     const handlePreloadError = (event: Event) => {
@@ -17,7 +32,23 @@ export function App() {
 
   return (
     <>
-      <Debug2DView />
+      {debug2D ? (
+        <Suspense
+          fallback={
+            <div className="flex h-full w-full items-center justify-center bg-[#EDE8DF] text-sm text-[#6B645A]">
+              正在加载 2D 调试视图…
+            </div>
+          }
+        >
+          <LazyDebug2DView />
+        </Suspense>
+      ) : (
+        <main className="relative h-full w-full overflow-hidden bg-[#EDE8DF]">
+          <GameCanvas />
+          <HUD />
+        </main>
+      )}
+
       {preloadError && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-[#2B303A]/60 p-4 backdrop-blur-xs"

@@ -20,7 +20,7 @@ export function WinModal({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-[#2B303A]/55 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-[#2B303A]/32 p-4"
       role="dialog"
       aria-modal="true"
       aria-label="通关结算"

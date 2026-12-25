@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { applyAction, calcStars, deriveWorld, initState } from '../core/engine';
-import { cloneGameState, coordEquals } from '../core/grid';
+import { cloneCoord, cloneGameState, coordEquals, stepCoord } from '../core/grid';
 import {
   computeReachable,
   getReachableBlockPushDirs,
@@ -9,11 +9,13 @@ import {
 import { canonicalStateKey, solveFromState } from '../core/solver';
 import {
   REJECT_MESSAGES,
+  type CameraPreset,
   type Coord3D,
   type DerivedWorld,
   type Dir,
   type GameState,
   type LevelDefinition,
+  type PrismFacing,
   type RejectReason,
   type SolutionStep,
   type SolverResult,
@@ -48,10 +50,37 @@ function writeStoredStars(stars: Record<string, StarRating>): void {
   }
 }
 
+function readInitialTestMode(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('testMode') === '1';
+  } catch {
+    return false;
+  }
+}
+
+export type DebugCameraPreset = CameraPreset | 'top';
+
+export type CameraCommand =
+  | { type: 'preset'; preset: DebugCameraPreset }
+  | { type: 'rotateStep'; deltaQuarterTurns: 1 | -1 };
+
 export interface RejectToast {
   id: number;
   reason: RejectReason;
   message: string;
+}
+
+export interface RejectShake {
+  id: number;
+  targetType: 'prism' | 'block' | 'player';
+  targetId?: string;
+}
+
+export interface FirstPushAnchor {
+  id: number;
+  pos: Coord3D;
 }
 
 export interface PendingPrismSelection {
@@ -64,6 +93,43 @@ export interface PendingBlockPush {
   dirs: Dir[];
 }
 
+export interface PrismAnim {
+  prismId: string;
+  fromFacing: PrismFacing;
+  toFacing: PrismFacing;
+}
+
+export interface BlockAnim {
+  blockId: string;
+  from: Coord3D;
+  mid?: Coord3D;
+  to: Coord3D;
+}
+
+export interface ActiveAnimation {
+  id: number;
+  kind: 'move' | 'rotatePrism' | 'pushBlock';
+  playerPath: Coord3D[];
+  preWorld: DerivedWorld;
+  walkDurationSec: number;
+  actionDurationSec: number;
+  prismAnim?: PrismAnim;
+  blockAnims: BlockAnim[];
+}
+
+export interface AnimationClockState {
+  animId: number;
+  elapsed: number;
+}
+
+/**
+ * Shared mutable clock updated inside R3F useFrame at 60fps without triggering React renders.
+ */
+export const animationClock: AnimationClockState = {
+  animId: 0,
+  elapsed: 0,
+};
+
 interface GameStore {
   level: LevelDefinition;
   isCustomLevel: boolean;
@@ -71,19 +137,40 @@ interface GameStore {
   world: DerivedWorld;
   undoStack: GameState[];
   isIdle: boolean;
+  sceneMounted: boolean;
+  deterministicMode: boolean;
+  cameraPreset: DebugCameraPreset;
+  cameraCommandSeq: number;
+  cameraCommand: CameraCommand | null;
+  activeAnimation: ActiveAnimation | null;
+  visualPhase: 'idle' | 'walk' | 'action';
   lastPath: Coord3D[];
   rejectToast: RejectToast | null;
+  rejectShake: RejectShake | null;
+  hasPushedInLevel: boolean;
+  firstPushAnchor: FirstPushAnchor | null;
   solverResult: SolverResult;
   hintStep: SolutionStep | null;
   pendingPrismSelection: PendingPrismSelection | null;
   pendingBlockPush: PendingBlockPush | null;
   completedStars: Record<string, StarRating>;
 
+  setSceneMounted: (mounted: boolean) => void;
+  setDeterministicMode: (enabled: boolean) => void;
+  setCameraPreset: (preset: DebugCameraPreset) => void;
+  rotateCameraStep: (deltaQuarterTurns: 1 | -1) => void;
+  setAnimationPhase: (animId: number, phase: 'action') => void;
+  completeAnimation: (animId: number) => void;
+  snapAnimationToIdle: () => void;
+  clearFirstPushAnchor: () => void;
+  clearRejectShake: () => void;
+
   loadLevel: (levelId: string) => void;
   loadCustomLevel: (level: LevelDefinition) => void;
   moveTo: (target: Coord3D) => boolean;
   interactPrism: (prismId: string, explicitStandPos?: Coord3D) => boolean;
   interactBlock: (blockId: string, explicitDir?: Dir) => boolean;
+  applyDebugSolutionStep: () => boolean;
   undo: () => boolean;
   resetLevel: () => void;
   requestHint: () => void;
@@ -92,12 +179,92 @@ interface GameStore {
 }
 
 let toastSeq = 0;
+let animSeq = 0;
+let shakeSeq = 0;
+let anchorSeq = 0;
+let cameraSeq = 0;
 
 function makeLevelBundle(level: LevelDefinition) {
   const state = initState(level);
   const world = deriveWorld(level, state);
   const solverResult = solveFromState(level, state);
   return { state, world, solverResult };
+}
+
+function buildBlockAnims(
+  prevState: GameState,
+  nextState: GameState,
+  pushed?: { blockId: string; dir: Dir },
+): BlockAnim[] {
+  const anims: BlockAnim[] = [];
+  for (const nextB of nextState.blocks) {
+    const prevB = prevState.blocks.find((b) => b.id === nextB.id);
+    if (!prevB || coordEquals(prevB.pos, nextB.pos)) continue;
+    let mid: Coord3D | undefined;
+    if (pushed && pushed.blockId === nextB.id) {
+      const pushedPos = stepCoord(prevB.pos, pushed.dir);
+      if (!coordEquals(pushedPos, nextB.pos)) {
+        mid = pushedPos;
+      }
+    }
+    anims.push({
+      blockId: nextB.id,
+      from: cloneCoord(prevB.pos),
+      mid,
+      to: cloneCoord(nextB.pos),
+    });
+  }
+  return anims;
+}
+
+function createAnimationPayload(
+  sceneMounted: boolean,
+  deterministicMode: boolean,
+  kind: ActiveAnimation['kind'],
+  playerPath: Coord3D[],
+  preWorld: DerivedWorld,
+  prismAnim?: PrismAnim,
+  blockAnims: BlockAnim[] = [],
+): { activeAnimation: ActiveAnimation | null; visualPhase: 'idle' | 'walk' | 'action'; isIdle: boolean } {
+  if (!sceneMounted) {
+    return { activeAnimation: null, visualPhase: 'idle', isIdle: true };
+  }
+
+  const steps = Math.max(0, playerPath.length - 1);
+  const speedScale = deterministicMode ? 0.35 : 1;
+  const walkDurationSec = steps > 0 ? Math.min(0.9, Math.max(0.11, steps * 0.115)) * speedScale : 0;
+
+  let actionDurationSec = 0;
+  if (kind === 'rotatePrism') {
+    const hasDrop = blockAnims.length > 0;
+    actionDurationSec = (hasDrop ? 0.34 : 0.22) * speedScale;
+  } else if (kind === 'pushBlock') {
+    const hasDrop = blockAnims.some((b) => b.mid !== undefined || b.from[1] !== b.to[1]);
+    actionDurationSec = (hasDrop ? 0.36 : 0.22) * speedScale;
+  }
+
+  if (walkDurationSec <= 0 && actionDurationSec <= 0) {
+    return { activeAnimation: null, visualPhase: 'idle', isIdle: true };
+  }
+
+  const id = ++animSeq;
+  animationClock.animId = id;
+  animationClock.elapsed = 0;
+
+  return {
+    activeAnimation: {
+      id,
+      kind,
+      playerPath,
+      preWorld,
+      walkDurationSec,
+      actionDurationSec,
+      prismAnim,
+      blockAnims,
+    },
+    visualPhase: walkDurationSec > 0 ? 'walk' : 'action',
+    isIdle: false,
+  };
 }
 
 const initialLevel = LEVELS[0]!;
@@ -110,26 +277,99 @@ export const useGameStore = create<GameStore>((set, get) => ({
   world: initialBundle.world,
   undoStack: [],
   isIdle: true,
+  sceneMounted: false,
+  deterministicMode: readInitialTestMode(),
+  cameraPreset: initialLevel.initialCameraPreset ?? 'iso-se',
+  cameraCommandSeq: 0,
+  cameraCommand: null,
+  activeAnimation: null,
+  visualPhase: 'idle',
   lastPath: [],
   rejectToast: null,
+  rejectShake: null,
+  hasPushedInLevel: false,
+  firstPushAnchor: null,
   solverResult: initialBundle.solverResult,
   hintStep: null,
   pendingPrismSelection: null,
   pendingBlockPush: null,
   completedStars: readStoredStars(),
 
+  setSceneMounted: (mounted) => {
+    set((prev) => ({
+      sceneMounted: mounted,
+      ...(mounted ? {} : { activeAnimation: null, visualPhase: 'idle', isIdle: true }),
+      ...(mounted && prev.activeAnimation === null ? { isIdle: true } : {}),
+    }));
+  },
+
+  setDeterministicMode: (enabled) => {
+    set({ deterministicMode: enabled });
+  },
+
+  setCameraPreset: (preset) => {
+    set({
+      cameraPreset: preset,
+      cameraCommandSeq: ++cameraSeq,
+      cameraCommand: { type: 'preset', preset },
+    });
+  },
+
+  rotateCameraStep: (deltaQuarterTurns) => {
+    set({
+      cameraCommandSeq: ++cameraSeq,
+      cameraCommand: { type: 'rotateStep', deltaQuarterTurns },
+    });
+  },
+
+  setAnimationPhase: (animId, phase) => {
+    const { activeAnimation, visualPhase } = get();
+    if (!activeAnimation || activeAnimation.id !== animId || visualPhase === phase) return;
+    set({ visualPhase: phase });
+  },
+
+  completeAnimation: (animId) => {
+    const { activeAnimation } = get();
+    if (!activeAnimation || activeAnimation.id !== animId) return;
+    set({ activeAnimation: null, visualPhase: 'idle', isIdle: true });
+  },
+
+  snapAnimationToIdle: () => {
+    const { activeAnimation } = get();
+    if (!activeAnimation) return;
+    set({ activeAnimation: null, visualPhase: 'idle', isIdle: true });
+  },
+
+  clearFirstPushAnchor: () => {
+    set({ firstPushAnchor: null });
+  },
+
+  clearRejectShake: () => {
+    set({ rejectShake: null });
+  },
+
   loadLevel: (levelId) => {
     const found = getLevelById(levelId);
     if (!found) return;
     const bundle = makeLevelBundle(found);
+    const preset: DebugCameraPreset = found.initialCameraPreset ?? 'iso-se';
     set({
       level: found,
       isCustomLevel: false,
       state: bundle.state,
       world: bundle.world,
       undoStack: [],
+      isIdle: true,
+      activeAnimation: null,
+      visualPhase: 'idle',
+      cameraPreset: preset,
+      cameraCommandSeq: ++cameraSeq,
+      cameraCommand: { type: 'preset', preset },
       lastPath: [],
       rejectToast: null,
+      rejectShake: null,
+      hasPushedInLevel: false,
+      firstPushAnchor: null,
       solverResult: bundle.solverResult,
       hintStep: null,
       pendingPrismSelection: null,
@@ -139,14 +379,24 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   loadCustomLevel: (level) => {
     const bundle = makeLevelBundle(level);
+    const preset: DebugCameraPreset = level.initialCameraPreset ?? 'iso-se';
     set({
       level,
       isCustomLevel: true,
       state: bundle.state,
       world: bundle.world,
       undoStack: [],
+      isIdle: true,
+      activeAnimation: null,
+      visualPhase: 'idle',
+      cameraPreset: preset,
+      cameraCommandSeq: ++cameraSeq,
+      cameraCommand: { type: 'preset', preset },
       lastPath: [],
       rejectToast: null,
+      rejectShake: null,
+      hasPushedInLevel: false,
+      firstPushAnchor: null,
       solverResult: bundle.solverResult,
       hintStep: null,
       pendingPrismSelection: null,
@@ -155,7 +405,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   moveTo: (target) => {
-    const { level, state, completedStars, isCustomLevel } = get();
+    const { level, state, world, completedStars, isCustomLevel, sceneMounted, deterministicMode, isIdle } =
+      get();
+    if (!isIdle) {
+      set({ activeAnimation: null, visualPhase: 'idle', isIdle: true });
+    }
+
     if (coordEquals(state.playerPos, target)) {
       set({ pendingPrismSelection: null, pendingBlockPush: null });
       return true;
@@ -171,6 +426,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
           reason: res.reason,
           message: REJECT_MESSAGES[res.reason],
         },
+        rejectShake: {
+          id: ++shakeSeq,
+          targetType: 'player',
+        },
       });
       return false;
     }
@@ -185,21 +444,42 @@ export const useGameStore = create<GameStore>((set, get) => ({
       }
     }
 
+    const path = res.path ?? [];
+    const anim = createAnimationPayload(sceneMounted, deterministicMode, 'move', path, world);
+
     // Plain move: 0 move cost, NOT pushed onto undoStack
     set({
       state: res.state,
       world: res.world,
-      lastPath: res.path ?? [],
+      lastPath: path,
+      activeAnimation: anim.activeAnimation,
+      visualPhase: anim.visualPhase,
+      isIdle: anim.isIdle,
       hintStep: null,
       pendingPrismSelection: null,
       pendingBlockPush: null,
+      rejectToast: null,
       completedStars: nextStars,
     });
     return true;
   },
 
   interactPrism: (prismId, explicitStandPos) => {
-    const { level, state, world, undoStack, completedStars, isCustomLevel } = get();
+    const {
+      level,
+      state,
+      world,
+      undoStack,
+      completedStars,
+      isCustomLevel,
+      sceneMounted,
+      deterministicMode,
+      isIdle,
+    } = get();
+    if (!isIdle) {
+      set({ activeAnimation: null, visualPhase: 'idle', isIdle: true });
+    }
+
     const prism = level.prisms.find((p) => p.id === prismId);
     if (!prism) return false;
 
@@ -216,6 +496,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
             id: ++toastSeq,
             reason: 'UNREACHABLE',
             message: REJECT_MESSAGES.UNREACHABLE,
+          },
+          rejectShake: {
+            id: ++shakeSeq,
+            targetType: 'prism',
+            targetId: prismId,
           },
         });
         return false;
@@ -260,6 +545,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     // Capture full GameState snapshot BEFORE auto-pathfinding begins (Undo semantics §3.4.4)
     const preSnapshot = cloneGameState(state);
+    const fromFacing = state.prismFacings[prismId] ?? prism.facing;
     const res = applyAction(level, state, {
       type: 'rotatePrism',
       prismId,
@@ -274,6 +560,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
           id: ++toastSeq,
           reason: res.reason,
           message: REJECT_MESSAGES[res.reason],
+        },
+        rejectShake: {
+          id: ++shakeSeq,
+          targetType: 'prism',
+          targetId: prismId,
         },
       });
       return false;
@@ -290,11 +581,27 @@ export const useGameStore = create<GameStore>((set, get) => ({
       }
     }
 
+    const toFacing = res.state.prismFacings[prismId] ?? prism.facing;
+    const blockAnims = buildBlockAnims(state, res.state);
+    const path = res.path ?? [];
+    const anim = createAnimationPayload(
+      sceneMounted,
+      deterministicMode,
+      'rotatePrism',
+      path,
+      world,
+      { prismId, fromFacing, toFacing },
+      blockAnims,
+    );
+
     set({
       state: res.state,
       world: res.world,
       undoStack: [...undoStack, preSnapshot],
-      lastPath: res.path ?? [],
+      lastPath: path,
+      activeAnimation: anim.activeAnimation,
+      visualPhase: anim.visualPhase,
+      isIdle: anim.isIdle,
       solverResult,
       hintStep: null,
       pendingPrismSelection: null,
@@ -306,7 +613,22 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   interactBlock: (blockId, explicitDir) => {
-    const { level, state, world, undoStack, completedStars, isCustomLevel } = get();
+    const {
+      level,
+      state,
+      world,
+      undoStack,
+      completedStars,
+      isCustomLevel,
+      sceneMounted,
+      deterministicMode,
+      hasPushedInLevel,
+      isIdle,
+    } = get();
+    if (!isIdle) {
+      set({ activeAnimation: null, visualPhase: 'idle', isIdle: true });
+    }
+
     const block = state.blocks.find((b) => b.id === blockId);
     if (!block) return false;
 
@@ -324,12 +646,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
             reason: 'UNREACHABLE',
             message: REJECT_MESSAGES.UNREACHABLE,
           },
+          rejectShake: {
+            id: ++shakeSeq,
+            targetType: 'block',
+            targetId: blockId,
+          },
         });
         return false;
       }
 
       if (reachableDirs.length > 1) {
-        // Filter to valid directions first; if multiple are valid, prompt user to pick direction
         const validDirs = reachableDirs.filter(
           (dir) => applyAction(level, state, { type: 'pushBlock', blockId, dir }).ok,
         );
@@ -344,7 +670,6 @@ export const useGameStore = create<GameStore>((set, get) => ({
         if (validDirs.length === 1) {
           chosenDir = validDirs[0];
         } else {
-          // All reachable directions roll back: show direction picker so player sees or trigger first rollback reason
           chosenDir = reachableDirs[0];
         }
       } else {
@@ -369,6 +694,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
           reason: res.reason,
           message: REJECT_MESSAGES[res.reason],
         },
+        rejectShake: {
+          id: ++shakeSeq,
+          targetType: 'block',
+          targetId: blockId,
+        },
       });
       return false;
     }
@@ -384,11 +714,30 @@ export const useGameStore = create<GameStore>((set, get) => ({
       }
     }
 
+    const blockAnims = buildBlockAnims(state, res.state, { blockId, dir: chosenDir! });
+    const path = res.path ?? [];
+    const anim = createAnimationPayload(
+      sceneMounted,
+      deterministicMode,
+      'pushBlock',
+      path,
+      world,
+      undefined,
+      blockAnims,
+    );
+
     set({
       state: res.state,
       world: res.world,
       undoStack: [...undoStack, preSnapshot],
-      lastPath: res.path ?? [],
+      lastPath: path,
+      activeAnimation: anim.activeAnimation,
+      visualPhase: anim.visualPhase,
+      isIdle: anim.isIdle,
+      hasPushedInLevel: true,
+      firstPushAnchor: hasPushedInLevel
+        ? null
+        : { id: ++anchorSeq, pos: cloneCoord(res.state.playerPos) },
       solverResult,
       hintStep: null,
       pendingPrismSelection: null,
@@ -397,6 +746,22 @@ export const useGameStore = create<GameStore>((set, get) => ({
       completedStars: nextStars,
     });
     return true;
+  },
+
+  applyDebugSolutionStep: () => {
+    const { solverResult, state, interactPrism, interactBlock, moveTo } = get();
+    if (state.isWon) return false;
+    if (solverResult.status !== 'solvable' || !solverResult.steps || solverResult.steps.length === 0) {
+      return false;
+    }
+    const step = solverResult.steps[0]!;
+    if (step.type === 'rotatePrism') {
+      return interactPrism(step.prismId, step.standPos);
+    }
+    if (step.type === 'pushBlock') {
+      return interactBlock(step.blockId, step.dir);
+    }
+    return moveTo(step.target);
   },
 
   undo: () => {
@@ -412,12 +777,17 @@ export const useGameStore = create<GameStore>((set, get) => ({
       state: restored,
       world,
       undoStack: nextStack,
+      isIdle: true,
+      activeAnimation: null,
+      visualPhase: 'idle',
       lastPath: [],
       solverResult,
       hintStep: null,
       pendingPrismSelection: null,
       pendingBlockPush: null,
       rejectToast: null,
+      rejectShake: null,
+      firstPushAnchor: null,
     });
     return true;
   },
@@ -429,8 +799,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
       state: bundle.state,
       world: bundle.world,
       undoStack: [],
+      isIdle: true,
+      activeAnimation: null,
+      visualPhase: 'idle',
       lastPath: [],
       rejectToast: null,
+      rejectShake: null,
+      hasPushedInLevel: false,
+      firstPushAnchor: null,
       solverResult: bundle.solverResult,
       hintStep: null,
       pendingPrismSelection: null,
