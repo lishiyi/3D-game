@@ -1,0 +1,390 @@
+import {
+  ALL_DIRS,
+  buildTileMap,
+  canPlayerStandAt,
+  checkBlockHorizontalEntry,
+  cloneCoord,
+  cloneGameState,
+  coordEquals,
+  coordKey,
+  getStairEndpoints,
+  inBounds,
+  isBlockSupportedAt,
+  isBridgeType,
+  isPotentialSupportType,
+  OPPOSITE_DIR,
+  stepCoord,
+} from './grid';
+import { computeOpticsWorld, resolveFixedPoint, rotatePrismFacing } from './optics';
+import {
+  computeReachable,
+  getReachablePrismStandPositions,
+  reconstructPath,
+} from './pathfinding';
+import {
+  TWO_STAR_MARGIN,
+  type Action,
+  type ApplyActionResult,
+  type Coord3D,
+  type DerivedWorld,
+  type GameState,
+  type LevelDefinition,
+  type PrismFacing,
+  type StarRating,
+  type ValidationResult,
+} from './types';
+
+export function initState(level: LevelDefinition): GameState {
+  const prismFacings: Record<string, PrismFacing> = {};
+  for (const prism of level.prisms) {
+    prismFacings[prism.id] = prism.facing;
+  }
+
+  return {
+    levelId: level.id,
+    playerPos: cloneCoord(level.playerStart),
+    prismFacings,
+    blocks: level.blocks.map((b) => ({ id: b.id, pos: cloneCoord(b.pos) })),
+    moves: 0,
+    isWon: coordEquals(level.playerStart, level.goal),
+  };
+}
+
+/**
+ * Computes the settled DerivedWorld (beams, litCoords, activeBridges) for `state`.
+ */
+export function deriveWorld(level: LevelDefinition, state: GameState): DerivedWorld {
+  let world = computeOpticsWorld(level, state);
+  let prevSig = [...world.activeBridges].sort().join('|');
+
+  for (let i = 0; i < 4; i++) {
+    const next = computeOpticsWorld(level, state, world.activeBridges);
+    const nextSig = [...next.activeBridges].sort().join('|');
+    world = next;
+    if (nextSig === prevSig) break;
+    prevSig = nextSig;
+  }
+
+  return world;
+}
+
+/**
+ * Applies a player action (move, rotatePrism, or pushBlock) to `state`.
+ * - Move costs 0 moves and does not alter optics.
+ * - RotatePrism and PushBlock increment `moves` by 1 and execute the full
+ *   16-round fixed-point resolution loop with atomic rollback on any failure.
+ * - PushBlock enforces the Stay rule: player stays at `blockPos - dir`.
+ */
+export function applyAction(
+  level: LevelDefinition,
+  state: GameState,
+  action: Action,
+): ApplyActionResult {
+  const currentWorld = deriveWorld(level, state);
+
+  if (action.type === 'move') {
+    const bfs = computeReachable(level, currentWorld, state.playerPos);
+    const path = reconstructPath(bfs, action.target);
+    if (!path) {
+      return { ok: false, state, world: currentWorld, reason: 'UNREACHABLE' };
+    }
+    const nextState = cloneGameState(state);
+    nextState.playerPos = cloneCoord(action.target);
+    nextState.isWon = coordEquals(nextState.playerPos, level.goal);
+    return { ok: true, state: nextState, world: currentWorld, path };
+  }
+
+  if (action.type === 'rotatePrism') {
+    const prism = level.prisms.find((p) => p.id === action.prismId);
+    if (!prism) {
+      return { ok: false, state, world: currentWorld, reason: 'INVALID_ACTION' };
+    }
+
+    const bfs = computeReachable(level, currentWorld, state.playerPos);
+    let standPos: Coord3D | undefined = action.standPos;
+
+    if (standPos) {
+      const isAdjacentSameY = ALL_DIRS.some((dir) =>
+        coordEquals(stepCoord(prism.pos, dir), standPos!),
+      );
+      if (!isAdjacentSameY || !bfs.reachable.has(coordKey(standPos))) {
+        return { ok: false, state, world: currentWorld, reason: 'UNREACHABLE' };
+      }
+    } else {
+      const candidates = getReachablePrismStandPositions(bfs, prism.pos);
+      if (candidates.length === 0) {
+        return { ok: false, state, world: currentWorld, reason: 'UNREACHABLE' };
+      }
+      standPos = candidates[0];
+    }
+
+    const path = reconstructPath(bfs, standPos!) ?? [cloneCoord(standPos!)];
+    const draft = cloneGameState(state);
+    draft.playerPos = cloneCoord(standPos!);
+    const curFacing = draft.prismFacings[prism.id] ?? prism.facing;
+    draft.prismFacings[prism.id] = rotatePrismFacing(curFacing);
+    draft.moves += 1;
+
+    const resolved = resolveFixedPoint(level, draft, currentWorld.activeBridges);
+    if (!resolved.ok) {
+      return { ok: false, state, world: currentWorld, reason: resolved.reason };
+    }
+
+    return { ok: true, state: resolved.state, world: resolved.world, path };
+  }
+
+  if (action.type === 'pushBlock') {
+    const blockIdx = state.blocks.findIndex((b) => b.id === action.blockId);
+    if (blockIdx === -1) {
+      return { ok: false, state, world: currentWorld, reason: 'INVALID_ACTION' };
+    }
+
+    const block = state.blocks[blockIdx]!;
+    const standPos = stepCoord(block.pos, OPPOSITE_DIR[action.dir]);
+    const bfs = computeReachable(level, currentWorld, state.playerPos);
+    const path = reconstructPath(bfs, standPos);
+    if (!path) {
+      return { ok: false, state, world: currentWorld, reason: 'UNREACHABLE' };
+    }
+
+    const targetPos = stepCoord(block.pos, action.dir);
+    const playerAtStandState: GameState = {
+      ...state,
+      playerPos: standPos,
+    };
+    const entryCheck = checkBlockHorizontalEntry(
+      level,
+      playerAtStandState,
+      currentWorld,
+      targetPos,
+    );
+    if (entryCheck !== 'ok') {
+      return { ok: false, state, world: currentWorld, reason: entryCheck };
+    }
+
+    // Stay rule: player remains at `standPos`, block moves to `targetPos`
+    const draft = cloneGameState(state);
+    draft.playerPos = cloneCoord(standPos);
+    draft.blocks[blockIdx] = { id: block.id, pos: cloneCoord(targetPos) };
+    draft.moves += 1;
+
+    const resolved = resolveFixedPoint(level, draft, currentWorld.activeBridges);
+    if (!resolved.ok) {
+      return { ok: false, state, world: currentWorld, reason: resolved.reason };
+    }
+
+    return { ok: true, state: resolved.state, world: resolved.world, path };
+  }
+
+  return { ok: false, state, world: currentWorld, reason: 'INVALID_ACTION' };
+}
+
+/**
+ * Validates static level invariants strictly per plan.md §3.1, §3.2, and §4.1.
+ */
+export function validateLevel(level: LevelDefinition): ValidationResult {
+  const errors: string[] = [];
+
+  const [gx, gy, gz] = level.gridSize;
+  if (
+    !Number.isInteger(gx) ||
+    !Number.isInteger(gy) ||
+    !Number.isInteger(gz) ||
+    gx <= 0 ||
+    gy <= 0 ||
+    gz <= 0
+  ) {
+    errors.push(`Invalid gridSize: [${level.gridSize.join(', ')}]`);
+    return { valid: false, errors };
+  }
+
+  if (level.expectedMinMoves < 0) {
+    errors.push('expectedMinMoves must be >= 0');
+  }
+  if (level.parMoves < level.expectedMinMoves) {
+    errors.push(`parMoves (${level.parMoves}) must be >= expectedMinMoves (${level.expectedMinMoves})`);
+  }
+
+  const tileMap = buildTileMap([]);
+  for (const tile of level.tiles) {
+    if (!inBounds(tile.pos, level.gridSize)) {
+      errors.push(`Tile ${tile.type} at (${tile.pos.join(',')}) is out of bounds`);
+      continue;
+    }
+    const key = coordKey(tile.pos);
+    if (tileMap.has(key)) {
+      errors.push(`Duplicate tile at (${tile.pos.join(',')})`);
+    } else {
+      tileMap.set(key, tile);
+    }
+    if (tile.type === 'stair' && !tile.climbDir) {
+      errors.push(`Stair at (${tile.pos.join(',')}) is missing climbDir`);
+    }
+  }
+
+  const entityOccupancy = new Map<string, string>();
+  const registerEntity = (label: string, pos: Coord3D, allowStair = false) => {
+    if (!inBounds(pos, level.gridSize)) {
+      errors.push(`${label} at (${pos.join(',')}) is out of bounds`);
+      return;
+    }
+    const key = coordKey(pos);
+    const tile = tileMap.get(key);
+    if (tile) {
+      if (tile.type === 'stair' && allowStair) {
+        // Allowed for playerStart only
+      } else {
+        errors.push(`${label} at (${pos.join(',')}) overlaps tile ${tile.type}`);
+      }
+    }
+    const existing = entityOccupancy.get(key);
+    if (existing) {
+      // Player and goal overlap is allowed only if intentionally starting at goal, otherwise reject entity overlap
+      if (!(label === 'playerStart' && existing === 'goal') && !(label === 'goal' && existing === 'playerStart')) {
+        errors.push(`${label} at (${pos.join(',')}) overlaps ${existing}`);
+      }
+    } else {
+      entityOccupancy.set(key, label);
+    }
+  };
+
+  const requireSolidBelow = (label: string, pos: Coord3D) => {
+    if (pos[1] <= 0) {
+      errors.push(`${label} at (${pos.join(',')}) requires permanent solid support below`);
+      return;
+    }
+    const belowTile = tileMap.get(coordKey([pos[0], pos[1] - 1, pos[2]]));
+    if (!belowTile || belowTile.type !== 'solid') {
+      errors.push(`${label} at (${pos.join(',')}) must sit directly above a permanent solid tile`);
+    }
+  };
+
+  // Validate emitters
+  const emitterIds = new Set<string>();
+  for (const emitter of level.emitters) {
+    if (emitterIds.has(emitter.id)) errors.push(`Duplicate emitter id "${emitter.id}"`);
+    emitterIds.add(emitter.id);
+    registerEntity(`emitter:${emitter.id}`, emitter.pos);
+    requireSolidBelow(`emitter:${emitter.id}`, emitter.pos);
+  }
+
+  // Validate prisms
+  const prismIds = new Set<string>();
+  for (const prism of level.prisms) {
+    if (prismIds.has(prism.id)) errors.push(`Duplicate prism id "${prism.id}"`);
+    prismIds.add(prism.id);
+    if (![0, 1, 2, 3].includes(prism.facing)) {
+      errors.push(`Prism "${prism.id}" has invalid facing ${String(prism.facing)}`);
+    }
+    registerEntity(`prism:${prism.id}`, prism.pos);
+    requireSolidBelow(`prism:${prism.id}`, prism.pos);
+  }
+
+  // Validate blocks
+  const blockIds = new Set<string>();
+  for (const block of level.blocks) {
+    if (blockIds.has(block.id)) errors.push(`Duplicate block id "${block.id}"`);
+    blockIds.add(block.id);
+    registerEntity(`block:${block.id}`, block.pos);
+  }
+
+  // Validate goal & playerStart
+  registerEntity('goal', level.goal);
+  requireSolidBelow('goal', level.goal);
+  registerEntity('playerStart', level.playerStart, true);
+
+  // Validate stairs (§3.1):
+  // - Base below stair must be permanent solid
+  // - Low and high entries must be in bounds, must NOT be stairs (no direct chaining),
+  //   must NOT contain solid/bridge tiles, and must sit directly above a potential support
+  //   tile (solid / lightBridge / shadowBridge, regardless of initial solid/virtual state).
+  for (const tile of level.tiles) {
+    if (tile.type !== 'stair' || !tile.climbDir) continue;
+    requireSolidBelow(`stair(${tile.pos.join(',')})`, tile.pos);
+
+    const { lowEntry, highEntry } = getStairEndpoints(tile.pos, tile.climbDir);
+
+    const validateEndpoint = (kind: 'low' | 'high', entryPos: Coord3D) => {
+      if (!inBounds(entryPos, level.gridSize)) {
+        errors.push(`Stair at (${tile.pos.join(',')}) ${kind} entry (${entryPos.join(',')}) is out of bounds`);
+        return;
+      }
+      const entryTile = tileMap.get(coordKey(entryPos));
+      if (entryTile) {
+        if (entryTile.type === 'stair') {
+          errors.push(
+            `Stair at (${tile.pos.join(',')}) directly connects to another stair at (${entryPos.join(',')})`,
+          );
+        } else {
+          errors.push(
+            `Stair at (${tile.pos.join(',')}) ${kind} entry (${entryPos.join(',')}) is blocked by tile ${entryTile.type}`,
+          );
+        }
+      }
+      if (entryPos[1] <= 0) {
+        errors.push(`Stair at (${tile.pos.join(',')}) ${kind} entry (${entryPos.join(',')}) has no terrain below`);
+        return;
+      }
+      const belowEntryPos: Coord3D = [entryPos[0], entryPos[1] - 1, entryPos[2]];
+      const belowEntryTile = tileMap.get(coordKey(belowEntryPos));
+      if (!belowEntryTile || !isPotentialSupportType(belowEntryTile.type)) {
+        errors.push(
+          `Stair at (${tile.pos.join(',')}) ${kind} entry (${entryPos.join(',')}) requires solid/lightBridge/shadowBridge below at (${belowEntryPos.join(',')})`,
+        );
+      }
+    };
+
+    validateEndpoint('low', lowEntry);
+    validateEndpoint('high', highEntry);
+  }
+
+  // Validate decorations (§3.2 footnote 2)
+  if (level.decorations) {
+    for (const dec of level.decorations) {
+      if (!inBounds(dec.pos, level.gridSize)) {
+        errors.push(`Decoration ${dec.kind} at (${dec.pos.join(',')}) is out of bounds`);
+        continue;
+      }
+      const key = coordKey(dec.pos);
+      if (tileMap.has(key)) {
+        errors.push(`Decoration ${dec.kind} at (${dec.pos.join(',')}) overlaps tile`);
+      }
+      if (entityOccupancy.has(key)) {
+        errors.push(`Decoration ${dec.kind} at (${dec.pos.join(',')}) overlaps ${entityOccupancy.get(key)}`);
+      }
+    }
+  }
+
+  // Validate initial runtime support for playerStart and blocks
+  if (errors.length === 0) {
+    const initial = initState(level);
+    const world = deriveWorld(level, initial);
+
+    if (!canPlayerStandAt(level, world, initial.playerPos)) {
+      errors.push(`playerStart at (${initial.playerPos.join(',')}) has no active support in initial state`);
+    }
+
+    for (const block of initial.blocks) {
+      const tileAtBlock = world.tileMap.get(coordKey(block.pos));
+      if (tileAtBlock && isBridgeType(tileAtBlock.type)) {
+        errors.push(`Block "${block.id}" cannot start inside bridge cell (${block.pos.join(',')})`);
+      } else if (!isBlockSupportedAt(world, block.pos)) {
+        errors.push(`Block "${block.id}" at (${block.pos.join(',')}) has no active support in initial state`);
+      }
+    }
+  }
+
+  return { valid: errors.length === 0, errors };
+}
+
+/**
+ * Star rating rule (§3.4.4):
+ * - 3 stars: moves <= parMoves
+ * - 2 stars: moves <= parMoves + 2
+ * - 1 star:  moves > parMoves + 2 (minimum 1 star upon completion)
+ */
+export function calcStars(moves: number, parMoves: number): StarRating {
+  if (moves <= parMoves) return 3;
+  if (moves <= parMoves + TWO_STAR_MARGIN) return 2;
+  return 1;
+}

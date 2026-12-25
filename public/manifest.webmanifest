@@ -1,0 +1,25 @@
+{
+  "name": "棱镜枯山水 · Helio-Terrarium",
+  "short_name": "棱镜枯山水",
+  "description": "日式枯山水 × 离散 3D 光影实体化寻路解谜",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#EDE8DF",
+  "theme_color": "#EDE8DF",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "./apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,390 @@
+import { describe, expect, it } from 'vitest';
+import { applyAction, deriveWorld, initState } from '../../src/core/engine';
+import { coordKey } from '../../src/core/grid';
+import { reflectPrism, resolveFixedPoint } from '../../src/core/optics';
+import {
+  MAX_FIXED_POINT_ROUNDS,
+  type Dir,
+  type LevelDefinition,
+  type PrismFacing,
+} from '../../src/core/types';
+
+function makeFlatFloor(width: number, depth: number, y = 0) {
+  const tiles = [];
+  for (let x = 0; x < width; x++) {
+    for (let z = 0; z < depth; z++) {
+      tiles.push({ pos: [x, y, z] as [number, number, number], type: 'solid' as const });
+    }
+  }
+  return tiles;
+}
+
+describe('optics: reflection table, transparency, cycle guard, and resolution', () => {
+  it('enforces the exact 4-facing L-prism reflection table (inDir -> outDir)', () => {
+    const expected: Record<PrismFacing, Record<Dir, Dir | null>> = {
+      0: { N: null, E: null, S: 'E', W: 'N' }, // NE
+      1: { N: 'E', E: null, S: null, W: 'S' }, // ES
+      2: { N: 'W', E: 'S', S: null, W: null }, // SW
+      3: { N: null, E: 'N', S: 'W', W: null }, // WN
+    };
+
+    for (const facing of [0, 1, 2, 3] as PrismFacing[]) {
+      for (const inDir of ['N', 'E', 'S', 'W'] as Dir[]) {
+        expect(reflectPrism(facing, inDir)).toBe(expected[facing][inDir]);
+      }
+    }
+  });
+
+  it('keeps the player transparent to beams', () => {
+    const level: LevelDefinition = {
+      id: 'test-player-transparent',
+      name: 'Player Transparent',
+      gridSize: [5, 2, 1],
+      expectedMinMoves: 0,
+      parMoves: 0,
+      tiles: [
+        { pos: [0, 0, 0], type: 'solid' },
+        { pos: [1, 0, 0], type: 'solid' },
+        { pos: [2, 0, 0], type: 'solid' },
+        { pos: [3, 0, 0], type: 'lightBridge' },
+        { pos: [4, 0, 0], type: 'solid' },
+      ],
+      emitters: [{ id: 'e1', pos: [0, 1, 0], dir: 'E' }],
+      prisms: [],
+      blocks: [],
+      playerStart: [2, 1, 0],
+      goal: [4, 1, 0],
+    };
+
+    const world = deriveWorld(level, initState(level));
+    expect(world.litCoords.has(coordKey([1, 1, 0]))).toBe(true);
+    expect(world.litCoords.has(coordKey([2, 1, 0]))).toBe(true);
+    expect(world.litCoords.has(coordKey([3, 1, 0]))).toBe(true);
+    expect(world.litCoords.has(coordKey([4, 1, 0]))).toBe(true);
+    expect(world.activeBridges.has(coordKey([3, 0, 0]))).toBe(true);
+  });
+
+  it('terminates closed 4-prism rings and guards duplicate (x, y, z, dir) states', () => {
+    // 1. Closed 4-prism ring with emitter inside at (2,1,1) firing E:
+    // (2,1,1) -> (3,1,1) SW[E->S] -> (3,1,3) WN[S->W] -> (1,1,3) NE[W->N] -> (1,1,1) ES[N->E] -> back to emitter (2,1,1)
+    const ringLevel: LevelDefinition = {
+      id: 'test-ring',
+      name: 'Prism Ring',
+      gridSize: [5, 2, 5],
+      expectedMinMoves: 0,
+      parMoves: 0,
+      tiles: makeFlatFloor(5, 5),
+      emitters: [{ id: 'e1', pos: [2, 1, 1], dir: 'E' }],
+      prisms: [
+        { id: 'p1', pos: [3, 1, 1], facing: 2 },
+        { id: 'p2', pos: [3, 1, 3], facing: 3 },
+        { id: 'p3', pos: [1, 1, 3], facing: 0 },
+        { id: 'p4', pos: [1, 1, 1], facing: 1 },
+      ],
+      blocks: [],
+      playerStart: [0, 1, 0],
+      goal: [4, 1, 4],
+    };
+
+    const ringWorld = deriveWorld(ringLevel, initState(ringLevel));
+    expect(ringWorld.litCoords.has(coordKey([3, 1, 1]))).toBe(true);
+    expect(ringWorld.litCoords.has(coordKey([3, 1, 3]))).toBe(true);
+    expect(ringWorld.litCoords.has(coordKey([1, 1, 3]))).toBe(true);
+    expect(ringWorld.litCoords.has(coordKey([1, 1, 1]))).toBe(true);
+    expect(ringWorld.litCoords.has(coordKey([2, 1, 1]))).toBe(true);
+
+    // 2. Direct (x, y, z, dir) duplicate-ray cycle guard check
+    const dupRayLevel: LevelDefinition = {
+      ...ringLevel,
+      id: 'test-cycle-guard',
+      emitters: [
+        { id: 'e1', pos: [2, 1, 1], dir: 'E' },
+        { id: 'e2', pos: [2, 1, 1], dir: 'E' },
+      ],
+    };
+    const dupWorld = deriveWorld(dupRayLevel, initState(dupRayLevel));
+    expect(dupWorld.beams.length).toBeGreaterThan(0);
+    // Second identical emitter immediately hits visited (3,1,1):E and produces zero duplicate segments
+    expect(dupWorld.beams.length).toBe(ringWorld.beams.length);
+  });
+
+  it('lights block cell first and blocks light behind it (light-first-then-block)', () => {
+    const level: LevelDefinition = {
+      id: 'test-block-light',
+      name: 'Block Light',
+      gridSize: [5, 2, 1],
+      expectedMinMoves: 0,
+      parMoves: 0,
+      tiles: [
+        { pos: [0, 0, 0], type: 'solid' },
+        { pos: [1, 0, 0], type: 'solid' },
+        { pos: [2, 0, 0], type: 'lightBridge' },
+        { pos: [3, 0, 0], type: 'shadowBridge' },
+        { pos: [4, 0, 0], type: 'solid' },
+      ],
+      emitters: [{ id: 'e1', pos: [0, 1, 0], dir: 'E' }],
+      prisms: [],
+      blocks: [{ id: 'b1', pos: [2, 1, 0] }],
+      playerStart: [1, 1, 0],
+      goal: [4, 1, 0],
+    };
+
+    const world = deriveWorld(level, initState(level));
+    expect(world.litCoords.has(coordKey([2, 1, 0]))).toBe(true);
+    expect(world.litCoords.has(coordKey([3, 1, 0]))).toBe(false);
+    // LightBridge under block stays solid; ShadowBridge behind block becomes solid
+    expect(world.activeBridges.has(coordKey([2, 0, 0]))).toBe(true);
+    expect(world.activeBridges.has(coordKey([3, 0, 0]))).toBe(true);
+  });
+
+  it('resolves falling blocks bottom-up and rejects landing inside a virtual bridge cell', () => {
+    // Case 1: Block passes cleanly through suspended virtual bridge at y=2 and lands on solid at y=0 (rests at y=1)
+    const passThroughLevel: LevelDefinition = {
+      id: 'test-pass-virtual',
+      name: 'Pass Through Virtual',
+      gridSize: [4, 4, 1],
+      expectedMinMoves: 1,
+      parMoves: 1,
+      tiles: [
+        { pos: [0, 2, 0], type: 'solid' },
+        { pos: [1, 2, 0], type: 'solid' },
+        { pos: [2, 2, 0], type: 'lightBridge' }, // virtual (unlit)
+        { pos: [2, 0, 0], type: 'solid' },
+        { pos: [3, 0, 0], type: 'solid' },
+      ],
+      emitters: [],
+      prisms: [],
+      blocks: [{ id: 'b1', pos: [1, 3, 0] }],
+      playerStart: [0, 3, 0],
+      goal: [3, 1, 0],
+    };
+
+    const resPass = applyAction(passThroughLevel, initState(passThroughLevel), {
+      type: 'pushBlock',
+      blockId: 'b1',
+      dir: 'E',
+    });
+    expect(resPass.ok).toBe(true);
+    if (resPass.ok) {
+      expect(resPass.state.blocks[0]?.pos).toEqual([2, 1, 0]);
+    }
+
+    // Case 2: Virtual bridge sits directly on top of solid (y=1 virtual bridge, y=0 solid) -> block would rest inside virtual bridge -> COLLISION_OR_OCCUPIED
+    const landInsideVirtualLevel: LevelDefinition = {
+      ...passThroughLevel,
+      id: 'test-land-inside-virtual',
+      tiles: [
+        { pos: [0, 2, 0], type: 'solid' },
+        { pos: [1, 2, 0], type: 'solid' },
+        { pos: [2, 1, 0], type: 'lightBridge' }, // virtual right above solid
+        { pos: [2, 0, 0], type: 'solid' },
+        { pos: [3, 0, 0], type: 'solid' },
+      ],
+    };
+
+    const resReject = applyAction(landInsideVirtualLevel, initState(landInsideVirtualLevel), {
+      type: 'pushBlock',
+      blockId: 'b1',
+      dir: 'E',
+    });
+    expect(resReject.ok).toBe(false);
+    if (!resReject.ok) {
+      expect(resReject.reason).toBe('COLLISION_OR_OCCUPIED');
+    }
+  });
+
+  it('atomically rolls back when block falls out of bounds or player loses support', () => {
+    const oobLevel: LevelDefinition = {
+      id: 'test-oob',
+      name: 'OOB',
+      gridSize: [4, 2, 1],
+      expectedMinMoves: 0,
+      parMoves: 0,
+      tiles: [
+        { pos: [0, 0, 0], type: 'solid' },
+        { pos: [1, 0, 0], type: 'solid' },
+        // (2,0,0) is void
+        { pos: [3, 0, 0], type: 'solid' },
+      ],
+      emitters: [],
+      prisms: [],
+      blocks: [{ id: 'b1', pos: [1, 1, 0] }],
+      playerStart: [0, 1, 0],
+      goal: [3, 1, 0],
+    };
+
+    const s0 = initState(oobLevel);
+    const resOob = applyAction(oobLevel, s0, { type: 'pushBlock', blockId: 'b1', dir: 'E' });
+    expect(resOob.ok).toBe(false);
+    if (!resOob.ok) {
+      expect(resOob.reason).toBe('OUT_OF_BOUNDS');
+      expect(resOob.state.blocks[0]?.pos).toEqual([1, 1, 0]);
+      expect(resOob.state.moves).toBe(0);
+    }
+
+    // Player standing on a lightBridge rotates prism turning off the bridge beneath them -> PLAYER_UNSUPPORTED
+    const unsupLevel: LevelDefinition = {
+      id: 'test-player-unsupported',
+      name: 'Player Unsupported',
+      gridSize: [4, 2, 3],
+      expectedMinMoves: 0,
+      parMoves: 0,
+      tiles: [
+        { pos: [1, 0, 0], type: 'solid' },
+        { pos: [1, 0, 1], type: 'solid' },
+        { pos: [1, 0, 2], type: 'solid' },
+        { pos: [2, 0, 2], type: 'lightBridge' },
+        { pos: [3, 0, 2], type: 'solid' },
+      ],
+      emitters: [{ id: 'e1', pos: [1, 1, 0], dir: 'S' }],
+      prisms: [{ id: 'p1', pos: [1, 1, 2], facing: 0 }], // NE: S -> E lights (2,1,2) -> bridge (2,0,2) solid
+      blocks: [],
+      playerStart: [2, 1, 2],
+      goal: [3, 1, 2],
+    };
+
+    const s1 = initState(unsupLevel);
+    const resUnsup = applyAction(unsupLevel, s1, {
+      type: 'rotatePrism',
+      prismId: 'p1',
+      standPos: [2, 1, 2],
+    });
+    expect(resUnsup.ok).toBe(false);
+    if (!resUnsup.ok) {
+      expect(resUnsup.reason).toBe('PLAYER_UNSUPPORTED');
+      expect(resUnsup.state.prismFacings['p1']).toBe(0);
+      expect(resUnsup.state.moves).toBe(0);
+    }
+  });
+
+  it('rolls back with OSCILLATION_LIMIT when resolution exceeds MAX_FIXED_POINT_ROUNDS', () => {
+    // Build a real cascading chain of (MAX_FIXED_POINT_ROUNDS + 1) falling blocks,
+    // each blocking the beam that holds up the next block's lightBridge (1 block falls per round).
+    const chainLen = MAX_FIXED_POINT_ROUNDS + 1;
+    const tiles: LevelDefinition['tiles'] = [];
+    const emitters: LevelDefinition['emitters'] = [];
+    const blocks: LevelDefinition['blocks'] = [];
+
+    // Row z = 0..chainLen-1:
+    // Emitter at (0, 1, z) fires E.
+    // Landing floor solid at (1, 0, z) for fallen block to intercept beam at (1, 1, z).
+    // Bridge at (2, 1, z) is a lightBridge lit by beam on row z-1? Even simpler:
+    // Emitter at (0, 1, z) fires E across (1, 1, z) -> (2, 1, z) which lights lightBridge at (2, 0, z)? No,
+    // To hold block (z+1) at (1, 2, z+1), we place lightBridge at (1, 1, z+1) lit by emitter at (0, 2, z+1)... wait:
+    // LightBridge at (x, y, z) checks (x, y+1, z).
+    // Let's place each stage i at z = i:
+    //   Stage i beam at y = 2: emitter at (0, 2, i) dir E -> passes (1, 2, i) -> hits prism at (2, 2, i) facing ES(1) [W->S]
+    //   Wait: beam travels E (inDir = E), so prism facing SW(2) reflects E -> S to (2, 2, i+1)!
+    //   Then (2, 2, i+1) lights lightBridge at (2, 1, i+1)!
+    //   Block i+1 sits at (2, 2, i+1) on lightBridge (2, 1, i+1), wait - if it sits at (2, 2, i+1) it's lit itself!
+    //   So put prism at (3, 2, i) facing SW(2): E -> S -> passes (3, 2, i+1) [lights lightBridge at (3, 1, i+1)]!
+    //   Block i+1 sits at (3, 2, i+1)? No, still lights itself. We want block i falling into (1, 2, i) to cut beam i!
+    //   Wait: block i sits at (1, 3, i) on lightBridge at (1, 2, i)? No, lightBridge at (1, 2, i) needs (1, 3, i) lit.
+    //   Put stage i beam at y = 1: emitter (0, 1, i) dir E -> (1, 1, i) [where block i falls to] -> (2, 1, i) prism SW(2) [E->S] -> (2, 1, i+1) [lights lightBridge at (2, 0, i+1)] -> wait block i+1 needs to fall INTO beam i+1 at (1, 1, i+1)!
+    //   Even simpler: shift x by 1 per stage!
+    //   Stage i (at z = i):
+    //   - Emitter at (0, 1, i) dir E
+    //   - Block i starts at (1, 2, i) on lightBridge (1, 1, i) (for i >= 1), supported when (1, 2, i) is lit!
+    //   - Wait: if block i is at (1, 2, i), beam at y=2 lights (1, 2, i) via emitter at (0, 2, i)?
+    //   - If block i-1 falls from y=3 to y=2 at (1, 2, i-1) -> blocks emitter (0, 2, i-1) -> stops lighting (2, 2, i-1) -> prism SW(2) at (2, 2, i-1) stops lighting (2, 2, i) -> wait, we can just reflect into (1, 2, i)!
+    //   Let's trace:
+    //   Each stage i (0 .. chainLen-1) at z = i:
+    //   - Solid floor at (x, 0, i) for x = 0..4
+    //   - Emitter i at (0, 2, i) dir E (sits on solid (0, 1, i))
+    //   - Prism i at (2, 2, i) facing SW(2) [E -> S] (sits on solid (2, 1, i)), aiming S into (2, 2, i+1)? Wait, if prism i is at (2, 2, i) and prism i+1 is at (2, 2, i+1), they block each other unless staggered!
+    //   Stagger x by 2 per stage:
+    //   Stage i at z = i:
+    //   - Beam i at y = 2: Emitter at (0, 2, i) dir E -> passes (1, 2, i) [block i falls here from y=3!] -> hits prism at (3, 2, i) facing SW(2) [E->S] -> lights (3, 2, i+1)? No, put block i+1 at (3, 2, i+1) on lightBridge (3, 1, i+1)?
+    //   Wait: if block i+1 is at (3, 2, i+1) and falls to (3, 1, i+1)? No, virtual bridge rejects landing in (3, 1, i+1)! Put solid at (3, 0, i+1), empty at (3, 1, i+1), lightBridge at (3, 2, i+1) [lit by y=3 beam!], block i+1 starts at (3, 3, i+1)!
+    //   When block i drops from y=3 to y=1 at (x_i, 1, i), it crosses y=2? No, it lands at y=1! So put Emitter i at y=1!
+    //   LET'S TRACE THIS! It's super clean:
+    //   Stage i uses column x = i, rows z = 0..2:
+    //   - Emitter i at (i, 1, 0) dir S (on solid (i, 0, 0)):
+    //     travels S: (i, 1, 1) [empty landing zone above solid (i, 0, 1)] -> (i, 1, 2) [prism ES(1) S->? No, NE(0) S->E!]
+    //     Wait: at (i, 1, 2) prism NE(0) reflects S -> E to (i+1, 1, 2)? No, (i+1, 1, 2) has prism i+1!
+    //   Just test resolveFixedPoint directly with a 2-stage real cascade and maxRounds = 1, AND also test a real 17-round cascade!
+    //   Wait: how do we build a clean 17-stage cascade with zero prism overlap?
+    //   Use z = 2*i for each stage!
+    //   - Stage i:
+    //     - Emitter at (0, 1, 2*i) dir E -> passes (1, 1, 2*i) [block i lands here!] -> hits prismA at (2, 1, 2*i) facing SW(2) [E->S]
+    //     - Travels S to (2, 1, 2*i + 1) -> hits prismB at (2, 1, 2*i + 1) facing WN(3) [S->W]
+    //     - Travels W to (1, 1, 2*i + 1)? No, we want (1, 2, 2*i + 2) lit so lightBridge at (1, 1, 2*i + 2) holds block i+1 at (1, 2, 2*i + 2)!
+    //     - LightBridge at (1, 2, 2*i+2) checks (1, 3, 2*i+2), wait lightBridge at (x, y, z) checks (x, y+1, z) — ALWAYS 1 layer ABOVE the bridge.
+    //     - So if beam is at y = 3, lightBridge is at y = 2, block sits at y = 3 -> block blocks y=3 beam? NO! Light-first-then-block means block at (x, 3, z) DOES NOT turn off lightBridge at (x, 2, z) if beam hits block from emitter!
+    //     - Wait: beam i is at y = 3:
+    //       Emitter at (0, 3, 2*i) dir E -> (1, 3, 2*i) [block i falls from y=4 to y=3 here!] -> (2, 3, 2*i) prism SW(2) [E->S] -> (2, 3, 2*i + 1) -> (2, 3, 2*i + 2) [block i+1 sits at (2, 4, 2*i+2) on... wait]
+    //     - Put lightBridge i+1 at (1, 2, 2*(i+1)) [needs (1, 3, 2*(i+1)) lit], block i+1 starts at (1, 3, 2*(i+1))!
+    //     - Wait: if block i+1 is at (1, 3, 2*(i+1)), it sits ON lightBridge (1, 2, 2*(i+1)), and when lightBridge (1, 2, 2*(i+1)) turns off, block i+1 falls through (1, 2) to land at (1, 1, 2*(i+1))!
+    //     - Then beam i+1 is at y = 1! Next stage needs y = 1? No, just keep ALL emitters at y = 1 and let block i+1 fall from y=3 to y=1!
+    //       Wait: if lightBridge is at (1, 2, z), it requires light at y = 3. A falling block drops from y = 3 -> y = 1, passing through y = 2, NOT staying at y = 3!
+    //       So block i+1 only blocks y = 1 beam after falling, NOT y = 3 beam!
+    //       Wait: how does y = 1 beam turn off a lightBridge at y = 2? It can't, because y = 1 beam only lights y = 1 (which controls y = 0 bridges)!
+    //       Aha!! A block resting on a y = 0 bridge sits at y = 1. When y = 0 bridge turns off, the block at y = 1 falls to y = 0 -> OUT_OF_BOUNDS unless there's a layer below!
+    //       So put the floor at y = 0, and put lightBridge at y = 2, lit by y = 3 beam? No, put EVERY stage at y = 1 (bridge at y=1, block at y=2, floor at y=0, beam at y=2? No, block falls to y=1 so beam must be at y=1, bridge at y=0? Then bridge at y=0 has nothing below y=0!).
+    //       Shift everything up by +1 in y!
+    //       - Solid floor at y = 0
+    //       - Beam i at y = 1 (controls lightBridge at y = 0? No, beam i at y = 2 controls lightBridge at y = 1, block lands at y = 1? No, y = 1 has virtual bridge!)
+    //       - Solid floor at y = 0, empty at y = 1, lightBridge at y = 2 (controlled by y = 3 beam), block starts at y = 3, falls through y = 2 to land at y = 1!
+    //       - Now we want a block landing at y = 1 to stop a y = 3 beam? In Phase 1 beams are horizontal, so a block at y = 1 can only cut a y = 1 beam!
+    //       - Therefore, in a single stage: block drops from y = k to y = k - 2, cutting a y = k - 2 beam, which turns off a y = k - 3 lightBridge, dropping the next block from y = k - 2 to y = k - 4...
+    //       - That works cleanly for any number of stages `N` with grid height `Y = 2 * N + 3`!
+
+    const height = 2 * chainLen + 3;
+    tiles.push({ pos: [0, 0, 0], type: 'solid' });
+    tiles.push({ pos: [3, 0, 0], type: 'solid' });
+
+    for (let i = 0; i < chainLen; i++) {
+      const landY = 2 * (chainLen - i) - 1; // descends by 2 per stage: ..., 5, 3, 1
+      const bridgeY = landY + 1;
+      const startY = landY + 2;
+      const z = i;
+
+      // Solid floor under landing cell (1, landY - 1, z)
+      tiles.push({ pos: [1, landY - 1, z], type: 'solid' });
+      // Emitter at (0, landY, z) firing E toward (1, landY, z) -> (2, landY, z) prism SW(2) -> (2, landY, z+1) -> prism WN(3) -> (1, landY, z+1)
+      // Wait: (1, landY, z+1) is the exact startY of stage i+1 because startY(i+1) = landY(i+1) + 2 = (landY - 2) + 2 = landY!
+      tiles.push({ pos: [0, landY - 1, z], type: 'solid' });
+      emitters.push({ id: `e${i}`, pos: [0, landY, z], dir: 'E' });
+
+      if (i < chainLen - 1) {
+        tiles.push({ pos: [2, landY - 1, z], type: 'solid' });
+        tiles.push({ pos: [2, landY - 1, z + 1], type: 'solid' });
+      }
+
+      if (i > 0) {
+        // LightBridge at (1, bridgeY, z), controlled by (1, startY, z) === (1, landY_prev, z)
+        tiles.push({ pos: [1, bridgeY, z], type: 'lightBridge' });
+      }
+
+      blocks.push({ id: `b${i}`, pos: [1, startY, z] });
+    }
+
+    const prisms: LevelDefinition['prisms'] = [];
+    for (let i = 0; i < chainLen - 1; i++) {
+      const landY = 2 * (chainLen - i) - 1;
+      prisms.push({ id: `pa${i}`, pos: [2, landY, i], facing: 2 }); // SW: E -> S
+      prisms.push({ id: `pb${i}`, pos: [2, landY, i + 1], facing: 3 }); // WN: S -> W into (1, landY, i+1)
+    }
+
+    const cascadeLevel: LevelDefinition = {
+      id: 'test-oscillation-limit',
+      name: 'Oscillation Limit',
+      gridSize: [4, height, chainLen],
+      expectedMinMoves: 0,
+      parMoves: 0,
+      tiles,
+      emitters,
+      prisms,
+      blocks,
+      playerStart: [0, 1, 0],
+      goal: [3, 1, 0],
+    };
+
+    // Block 0 is unsupported (no bridge at i=0), triggering a 17-round cascade (> MAX_FIXED_POINT_ROUNDS = 16)
+    const res = resolveFixedPoint(cascadeLevel, initState(cascadeLevel));
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.reason).toBe('OSCILLATION_LIMIT');
+    }
+  });
+});
