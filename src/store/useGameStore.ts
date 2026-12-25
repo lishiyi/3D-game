@@ -21,6 +21,16 @@ import {
   type SolverResult,
   type StarRating,
 } from '../core/types';
+import {
+  playBridgeChange,
+  playLiftMove,
+  playPushBlock,
+  playReject,
+  playRotatePrism,
+  playRotateSplitter,
+  playWin,
+  setAudioTestMode,
+} from '../audio/synth';
 import { getLevelById, LEVELS } from '../levels';
 import { invalidateSolverRequests, scheduleSolverCheck } from '../workers/solverClient';
 
@@ -177,6 +187,7 @@ export interface ActiveAnimation {
   liftAnims: LiftAnim[];
   playerLiftAnim?: PlayerLiftAnim;
   blockAnims: BlockAnim[];
+  pendingWinSfx?: boolean;
 }
 
 export interface AnimationClockState {
@@ -248,6 +259,55 @@ let animSeq = 0;
 let shakeSeq = 0;
 let anchorSeq = 0;
 let cameraSeq = 0;
+let lastActionSfxAnimId = 0;
+
+function triggerActionSfx(
+  level: LevelDefinition,
+  preWorld: DerivedWorld,
+  postWorld: DerivedWorld,
+  kind: ActiveAnimation['kind'],
+  liftAnims: LiftAnim[],
+  blockAnims: BlockAnim[],
+): void {
+  if (kind === 'rotatePrism') {
+    playRotatePrism();
+  } else if (kind === 'rotateSplitter') {
+    playRotateSplitter();
+  } else if (kind === 'pushBlock') {
+    const hasDrop = blockAnims.some(
+      (b) => b.mid !== undefined || (!b.isLiftCarry && b.to[1] < b.from[1]),
+    );
+    playPushBlock(hasDrop);
+  }
+
+  let lightOn = false;
+  let lightOff = false;
+  let shadowOn = false;
+  let shadowOff = false;
+  for (const tile of level.tiles) {
+    if (tile.type !== 'lightBridge' && tile.type !== 'shadowBridge') continue;
+    const key = coordKey(tile.pos);
+    const wasReal = preWorld.activeBridges.has(key);
+    const isReal = postWorld.activeBridges.has(key);
+    if (wasReal === isReal) continue;
+    if (tile.type === 'lightBridge') {
+      if (isReal) lightOn = true;
+      else lightOff = true;
+    } else {
+      if (isReal) shadowOn = true;
+      else shadowOff = true;
+    }
+  }
+  if (lightOn) playBridgeChange('light', true);
+  if (lightOff) playBridgeChange('light', false);
+  if (shadowOn) playBridgeChange('shadow', true);
+  if (shadowOff) playBridgeChange('shadow', false);
+
+  const anyLiftRaised = liftAnims.some((l) => l.toRaised);
+  const anyLiftLowered = liftAnims.some((l) => !l.toRaised);
+  if (anyLiftRaised) playLiftMove(true);
+  if (anyLiftLowered) playLiftMove(false);
+}
 
 function makeLevelBundle(level: LevelDefinition) {
   const state = initState(level);
@@ -340,6 +400,7 @@ function createAnimationPayload(
     liftAnims?: LiftAnim[];
     playerLiftAnim?: PlayerLiftAnim;
     blockAnims?: BlockAnim[];
+    pendingWinSfx?: boolean;
   } = {},
 ): { activeAnimation: ActiveAnimation | null; visualPhase: 'idle' | 'walk' | 'action'; isIdle: boolean } {
   if (!sceneMounted) {
@@ -383,6 +444,7 @@ function createAnimationPayload(
       liftAnims,
       playerLiftAnim: opts.playerLiftAnim,
       blockAnims,
+      pendingWinSfx: opts.pendingWinSfx,
     },
     visualPhase: walkDurationSec > 0 ? 'walk' : 'action',
     isIdle: false,
@@ -428,6 +490,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   setDeterministicMode: (enabled) => {
+    setAudioTestMode(enabled ? true : null);
     set({ deterministicMode: enabled });
   },
 
@@ -447,14 +510,28 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   setAnimationPhase: (animId, phase) => {
-    const { activeAnimation, visualPhase } = get();
+    const { activeAnimation, visualPhase, level, world } = get();
     if (!activeAnimation || activeAnimation.id !== animId || visualPhase === phase) return;
+    if (phase === 'action' && lastActionSfxAnimId !== animId) {
+      lastActionSfxAnimId = animId;
+      triggerActionSfx(
+        level,
+        activeAnimation.preWorld,
+        world,
+        activeAnimation.kind,
+        activeAnimation.liftAnims,
+        activeAnimation.blockAnims,
+      );
+    }
     set({ visualPhase: phase });
   },
 
   completeAnimation: (animId) => {
     const { activeAnimation } = get();
     if (!activeAnimation || activeAnimation.id !== animId) return;
+    if (activeAnimation.pendingWinSfx) {
+      playWin();
+    }
     set({ activeAnimation: null, visualPhase: 'idle', isIdle: true });
   },
 
@@ -553,6 +630,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     const res = applyAction(level, state, { type: 'move', target });
     if (!res.ok) {
+      playReject();
       set({
         pendingPrismSelection: null,
         pendingSplitterSelection: null,
@@ -580,8 +658,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
       }
     }
 
+    const newlyWon = !state.isWon && res.state.isWon;
     const path = res.path ?? [];
-    const anim = createAnimationPayload(sceneMounted, deterministicMode, 'move', path, world);
+    const anim = createAnimationPayload(sceneMounted, deterministicMode, 'move', path, world, {
+      pendingWinSfx: newlyWon,
+    });
+    if (newlyWon && !anim.activeAnimation) {
+      playWin();
+    }
 
     // Plain move: 0 move cost, NOT pushed onto undoStack
     set({
@@ -626,6 +710,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       const bfs = computeReachable(level, world, state.playerPos);
       const standPositions = getReachablePrismStandPositions(bfs, prism.pos);
       if (standPositions.length === 0) {
+        playReject();
         set({
           pendingPrismSelection: null,
           pendingSplitterSelection: null,
@@ -692,6 +777,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     });
 
     if (!res.ok) {
+      playReject();
       set({
         pendingPrismSelection: null,
         pendingSplitterSelection: null,
@@ -726,6 +812,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       }
     }
 
+    const newlyWon = !state.isWon && res.state.isWon;
     const toFacing = res.state.prismFacings[prismId] ?? prism.facing;
     const path = res.path ?? [];
     const liftAnims = buildLiftAnims(level, state, res.state);
@@ -736,7 +823,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
       liftAnims,
       playerLiftAnim,
       blockAnims,
+      pendingWinSfx: newlyWon,
     });
+
+    if (!anim.activeAnimation || anim.visualPhase === 'action') {
+      if (anim.activeAnimation) lastActionSfxAnimId = anim.activeAnimation.id;
+      triggerActionSfx(level, world, res.world, 'rotatePrism', liftAnims, blockAnims);
+    }
+    if (newlyWon && !anim.activeAnimation) {
+      playWin();
+    }
 
     set({
       state: res.state,
@@ -783,6 +879,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       const bfs = computeReachable(level, world, state.playerPos);
       const standPositions = getReachablePrismStandPositions(bfs, splitter.pos);
       if (standPositions.length === 0) {
+        playReject();
         set({
           pendingPrismSelection: null,
           pendingSplitterSelection: null,
@@ -847,6 +944,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     });
 
     if (!res.ok) {
+      playReject();
       set({
         pendingPrismSelection: null,
         pendingSplitterSelection: null,
@@ -881,6 +979,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       }
     }
 
+    const newlyWon = !state.isWon && res.state.isWon;
     const toFacing = res.state.splitterFacings[splitterId] ?? splitter.facing;
     const path = res.path ?? [];
     const liftAnims = buildLiftAnims(level, state, res.state);
@@ -891,7 +990,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
       liftAnims,
       playerLiftAnim,
       blockAnims,
+      pendingWinSfx: newlyWon,
     });
+
+    if (!anim.activeAnimation || anim.visualPhase === 'action') {
+      if (anim.activeAnimation) lastActionSfxAnimId = anim.activeAnimation.id;
+      triggerActionSfx(level, world, res.world, 'rotateSplitter', liftAnims, blockAnims);
+    }
+    if (newlyWon && !anim.activeAnimation) {
+      playWin();
+    }
 
     set({
       state: res.state,
@@ -939,6 +1047,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       const bfs = computeReachable(level, world, state.playerPos);
       const reachableDirs = getReachableBlockPushDirs(bfs, block.pos);
       if (reachableDirs.length === 0) {
+        playReject();
         set({
           pendingPrismSelection: null,
           pendingSplitterSelection: null,
@@ -989,6 +1098,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     });
 
     if (!res.ok) {
+      playReject();
       set({
         pendingPrismSelection: null,
         pendingSplitterSelection: null,
@@ -1023,6 +1133,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       }
     }
 
+    const newlyWon = !state.isWon && res.state.isWon;
     const path = res.path ?? [];
     const liftAnims = buildLiftAnims(level, state, res.state);
     const playerLiftAnim = buildPlayerLiftAnim(path, res.state.playerPos);
@@ -1031,7 +1142,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
       liftAnims,
       playerLiftAnim,
       blockAnims,
+      pendingWinSfx: newlyWon,
     });
+
+    if (!anim.activeAnimation || anim.visualPhase === 'action') {
+      if (anim.activeAnimation) lastActionSfxAnimId = anim.activeAnimation.id;
+      triggerActionSfx(level, world, res.world, 'pushBlock', liftAnims, blockAnims);
+    }
+    if (newlyWon && !anim.activeAnimation) {
+      playWin();
+    }
 
     set({
       state: res.state,

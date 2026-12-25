@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
+import { installAudioUnlockListeners } from './audio/synth';
 import { GameCanvas } from './scene/GameCanvas';
 import { HUD } from './ui/HUD';
 import { reloadWithVersion } from './ui/useAppUpdate';
@@ -28,8 +29,10 @@ export function App() {
       setPreloadError(true);
     };
     window.addEventListener('vite:preloadError', handlePreloadError);
+    const uninstallAudioUnlock = installAudioUnlockListeners();
     return () => {
       window.removeEventListener('vite:preloadError', handlePreloadError);
+      uninstallAudioUnlock();
     };
   }, []);
 

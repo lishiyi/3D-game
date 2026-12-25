@@ -26,6 +26,92 @@ function BridgeTile({
 }) {
   const [x, y, z] = tile.pos;
   const isLight = tile.type === 'lightBridge';
+  const deterministicMode = useGameStore((s) => s.deterministicMode);
+
+  const solidDeckRef = useRef<THREE.Group>(null);
+  const rippleMeshRef = useRef<THREE.Mesh>(null);
+  const rippleMatRef = useRef<THREE.MeshBasicMaterial>(null);
+  const dissolveGhostRef = useRef<THREE.Mesh>(null);
+  const dissolveMatRef = useRef<THREE.MeshBasicMaterial>(null);
+
+  const prevRealRef = useRef(isReal);
+  const transitionRef = useRef<{ mode: 'none' | 'materialize' | 'dissolve'; startTime: number }>({
+    mode: 'none',
+    startTime: -1,
+  });
+
+  if (prevRealRef.current !== isReal) {
+    prevRealRef.current = isReal;
+    transitionRef.current = deterministicMode
+      ? { mode: 'none', startTime: -1 }
+      : { mode: isReal ? 'materialize' : 'dissolve', startTime: -1 };
+  }
+
+  useFrame(({ clock }) => {
+    const tr = transitionRef.current;
+
+    if (deterministicMode || tr.mode === 'none') {
+      if (solidDeckRef.current) {
+        solidDeckRef.current.scale.set(1, 1, 1);
+        solidDeckRef.current.position.set(0, 0, 0);
+      }
+      if (rippleMeshRef.current) rippleMeshRef.current.visible = false;
+      if (dissolveGhostRef.current) dissolveGhostRef.current.visible = false;
+      return;
+    }
+
+    const now = clock.getElapsedTime();
+    if (tr.startTime < 0) {
+      tr.startTime = now;
+    }
+    const elapsed = Math.max(0, now - tr.startTime);
+
+    if (tr.mode === 'materialize') {
+      const duration = 0.38;
+      const p = Math.min(1, elapsed / duration);
+      // Damped spring overshoot emergence
+      const spring =
+        p >= 1 ? 1 : 1 - Math.exp(-8.8 * p) * Math.cos(p * Math.PI * 2.5) * 0.36;
+
+      if (solidDeckRef.current) {
+        const xz = 0.86 + 0.14 * spring;
+        solidDeckRef.current.scale.set(xz, Math.max(0.2, spring), xz);
+        solidDeckRef.current.position.y = (1 - spring) * -0.055;
+      }
+
+      if (rippleMeshRef.current && rippleMatRef.current) {
+        rippleMeshRef.current.visible = p < 1;
+        const rScale = 0.65 + (1 - Math.pow(1 - p, 3)) * 0.86;
+        rippleMeshRef.current.scale.set(rScale, rScale, 1);
+        rippleMatRef.current.opacity = (1 - p) * (1 - p) * 0.78;
+      }
+      if (dissolveGhostRef.current) dissolveGhostRef.current.visible = false;
+
+      if (p >= 1) {
+        tr.mode = 'none';
+      }
+      return;
+    }
+
+    // Dissolve transition: gentle contraction & soft halo fade-out
+    const duration = 0.24;
+    const p = Math.min(1, elapsed / duration);
+    if (dissolveGhostRef.current && dissolveMatRef.current) {
+      dissolveGhostRef.current.visible = p < 1;
+      const shrink = 1 - p * 0.28;
+      dissolveGhostRef.current.scale.set(shrink, Math.max(0.15, 1 - p * 0.72), shrink);
+      dissolveMatRef.current.opacity = (1 - p) * 0.5;
+    }
+    if (rippleMeshRef.current && rippleMatRef.current) {
+      rippleMeshRef.current.visible = p < 1;
+      const rScale = 1.08 - p * 0.45;
+      rippleMeshRef.current.scale.set(rScale, rScale, 1);
+      rippleMatRef.current.opacity = (1 - p) * 0.42;
+    }
+    if (p >= 1) {
+      tr.mode = 'none';
+    }
+  });
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
     if (!isReal) return;
@@ -42,100 +128,136 @@ function BridgeTile({
     [-0.41, 0.41],
   ];
 
-  if (isReal) {
-    const slabColor = isLight ? '#F6C667' : '#4B5C8F';
-    const emissiveColor = isLight ? '#D99B29' : '#1E2A4D';
-    const frameColor = isLight ? '#C5A059' : '#2C3A63';
-
-    return (
-      <group position={[x, y, z]}>
-        {/* Main opaque solid bridge deck (top face at y + 1.0) */}
-        <mesh position={[0, 0.87, 0]} castShadow receiveShadow onClick={handleClick}>
-          <boxGeometry args={[0.92, 0.26, 0.92]} />
-          <meshStandardMaterial
-            color={slabColor}
-            emissive={emissiveColor}
-            emissiveIntensity={isLight ? 0.22 : 0.14}
-            roughness={0.55}
-            metalness={0.12}
-          />
-        </mesh>
-        {/* Outer subtle frame */}
-        <mesh position={[0, 0.72, 0]} raycast={NOOP_RAYCAST}>
-          <boxGeometry args={[0.96, 0.05, 0.96]} />
-          <meshStandardMaterial color={frameColor} roughness={0.65} metalness={0.25} />
-        </mesh>
-        {/* Four corner pedestals */}
-        {cornerOffsets.map(([cx, cz], idx) => (
-          <mesh key={idx} position={[cx, 0.44, cz]} raycast={NOOP_RAYCAST}>
-            <boxGeometry args={[0.1, 0.88, 0.1]} />
-            <meshStandardMaterial color={frameColor} roughness={0.65} metalness={0.28} />
-          </mesh>
-        ))}
-      </group>
-    );
-  }
-
-  // Virtual (inactive) bridge: raycast explicitly disabled, crisp dark dashed frame + subtle translucent base + 4 corner rivets
+  const slabColor = isLight ? '#F6C667' : '#4B5C8F';
+  const emissiveColor = isLight ? '#D99B29' : '#1E2A4D';
+  const frameColor = isLight ? '#C5A059' : '#2C3A63';
+  const rippleColor = isLight ? '#FFE49E' : '#8FA2DB';
   const dashColor = isLight ? '#8C5A2B' : '#2C3A63';
-  const fillColor = isLight ? '#F6C667' : '#4B5C8F';
   const fillOpacity = isLight ? 0.25 : 0.16;
 
   return (
     <group position={[x, y, z]}>
-      {/* Dashed outline frame */}
-      <lineSegments
-        geometry={BRIDGE_DASHED_GEOM}
-        position={[0, 0.87, 0]}
-        raycast={NOOP_RAYCAST}
-      >
-        <lineDashedMaterial
-          color={dashColor}
-          dashSize={0.13}
-          gapSize={0.07}
-          linewidth={1}
-        />
-      </lineSegments>
+      {isReal ? (
+        <group ref={solidDeckRef}>
+          {/* Main opaque solid bridge deck (top face at y + 1.0) */}
+          <mesh position={[0, 0.87, 0]} castShadow receiveShadow onClick={handleClick}>
+            <boxGeometry args={[0.92, 0.26, 0.92]} />
+            <meshStandardMaterial
+              color={slabColor}
+              emissive={emissiveColor}
+              emissiveIntensity={isLight ? 0.22 : 0.14}
+              roughness={0.55}
+              metalness={0.12}
+            />
+          </mesh>
+          {/* Outer subtle frame */}
+          <mesh position={[0, 0.72, 0]} raycast={NOOP_RAYCAST}>
+            <boxGeometry args={[0.96, 0.05, 0.96]} />
+            <meshStandardMaterial color={frameColor} roughness={0.65} metalness={0.25} />
+          </mesh>
+          {/* Four corner pedestals */}
+          {cornerOffsets.map(([cx, cz], idx) => (
+            <mesh key={idx} position={[cx, 0.44, cz]} raycast={NOOP_RAYCAST}>
+              <boxGeometry args={[0.1, 0.88, 0.1]} />
+              <meshStandardMaterial color={frameColor} roughness={0.65} metalness={0.28} />
+            </mesh>
+          ))}
+        </group>
+      ) : (
+        <>
+          {/* Dashed outline frame */}
+          <lineSegments
+            geometry={BRIDGE_DASHED_GEOM}
+            position={[0, 0.87, 0]}
+            raycast={NOOP_RAYCAST}
+          >
+            <lineDashedMaterial
+              color={dashColor}
+              dashSize={0.13}
+              gapSize={0.07}
+              linewidth={1}
+            />
+          </lineSegments>
 
-      {/* Translucent floor hint plane */}
-      <mesh position={[0, 0.94, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST}>
-        <planeGeometry args={[0.84, 0.84]} />
+          {/* Translucent floor hint plane */}
+          <mesh position={[0, 0.94, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST}>
+            <planeGeometry args={[0.84, 0.84]} />
+            <meshBasicMaterial
+              color={slabColor}
+              transparent
+              opacity={fillOpacity}
+              depthWrite={false}
+              side={THREE.DoubleSide}
+            />
+          </mesh>
+
+          {/* Soft contracting ghost slab during real -> virtual dissolve */}
+          <mesh
+            ref={dissolveGhostRef}
+            visible={false}
+            position={[0, 0.87, 0]}
+            raycast={NOOP_RAYCAST}
+            renderOrder={4}
+          >
+            <boxGeometry args={[0.9, 0.22, 0.9]} />
+            <meshBasicMaterial
+              ref={dissolveMatRef}
+              color={slabColor}
+              transparent
+              opacity={0}
+              depthWrite={false}
+            />
+          </mesh>
+
+          {/* Shadow bridge scorched shimmer rim when dissolved by light */}
+          {!isLight && (
+            <mesh position={[0, 0.955, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST}>
+              <ringGeometry args={[0.26, 0.34, 4]} />
+              <meshBasicMaterial
+                color="#F6C667"
+                transparent
+                opacity={0.28}
+                depthWrite={false}
+                side={THREE.DoubleSide}
+              />
+            </mesh>
+          )}
+
+          {/* Four corner anchor pedestals / rivets */}
+          {cornerOffsets.map(([cx, cz], idx) => (
+            <group key={idx} position={[cx, 0, cz]}>
+              <mesh position={[0, 0.44, 0]} raycast={NOOP_RAYCAST}>
+                <boxGeometry args={[0.08, 0.88, 0.08]} />
+                <meshStandardMaterial color={dashColor} roughness={0.75} metalness={0.2} />
+              </mesh>
+              <mesh position={[0, 0.94, 0]} raycast={NOOP_RAYCAST}>
+                <cylinderGeometry args={[0.065, 0.065, 0.08, 8]} />
+                <meshStandardMaterial color={isLight ? '#C5A059' : '#2C3A63'} roughness={0.5} metalness={0.35} />
+              </mesh>
+            </group>
+          ))}
+        </>
+      )}
+
+      {/* Expanding / contracting phase-transition halo ring */}
+      <mesh
+        ref={rippleMeshRef}
+        visible={false}
+        position={[0, 0.99, 0]}
+        rotation={[-Math.PI / 2, 0, 0]}
+        raycast={NOOP_RAYCAST}
+        renderOrder={6}
+      >
+        <ringGeometry args={[0.38, 0.49, 24]} />
         <meshBasicMaterial
-          color={fillColor}
+          ref={rippleMatRef}
+          color={rippleColor}
           transparent
-          opacity={fillOpacity}
+          opacity={0}
           depthWrite={false}
           side={THREE.DoubleSide}
         />
       </mesh>
-
-      {/* Shadow bridge scorched shimmer rim when dissolved by light */}
-      {!isLight && (
-        <mesh position={[0, 0.955, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST}>
-          <ringGeometry args={[0.26, 0.34, 4]} />
-          <meshBasicMaterial
-            color="#F6C667"
-            transparent
-            opacity={0.28}
-            depthWrite={false}
-            side={THREE.DoubleSide}
-          />
-        </mesh>
-      )}
-
-      {/* Four corner anchor pedestals / rivets */}
-      {cornerOffsets.map(([cx, cz], idx) => (
-        <group key={idx} position={[cx, 0, cz]}>
-          <mesh position={[0, 0.44, 0]} raycast={NOOP_RAYCAST}>
-            <boxGeometry args={[0.08, 0.88, 0.08]} />
-            <meshStandardMaterial color={dashColor} roughness={0.75} metalness={0.2} />
-          </mesh>
-          <mesh position={[0, 0.94, 0]} raycast={NOOP_RAYCAST}>
-            <cylinderGeometry args={[0.065, 0.065, 0.08, 8]} />
-            <meshStandardMaterial color={isLight ? '#C5A059' : '#2C3A63'} roughness={0.5} metalness={0.35} />
-          </mesh>
-        </group>
-      ))}
     </group>
   );
 }
@@ -630,7 +752,7 @@ export function InteractiveLayer() {
         const isReal = displayWorld.activeBridges.has(key);
         return (
           <BridgeTile
-            key={key}
+            key={`${level.id}-${key}`}
             tile={tile}
             isReal={isReal}
             onSelectTop={moveTo}

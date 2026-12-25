@@ -162,16 +162,25 @@ export function easeLift(t: number): number {
 }
 
 let cachedSandTexture: THREE.CanvasTexture | null = null;
+let cachedWaterTexture: THREE.CanvasTexture | null = null;
+
+function deterministicHash01(seed: number): number {
+  let x = (seed | 0) ^ 0x9e3779b9;
+  x = Math.imul(x ^ (x >>> 16), 0x85ebca6b);
+  x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
+  return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
+}
 
 /**
  * Deterministic procedural raked karesansui (dry-garden) sand texture.
- * Uses pure math (no RNG) so deterministic screenshots remain pixel-identical.
+ * Uses pure math (no Math.random) so deterministic screenshots remain pixel-identical.
  */
 export function getSandTexture(): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
   if (cachedSandTexture) return cachedSandTexture;
 
-  const size = 256;
+  const size = 512;
+  const half = size / 2;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -182,35 +191,131 @@ export function getSandTexture(): THREE.CanvasTexture | null {
   ctx.fillStyle = '#E3DDD1';
   ctx.fillRect(0, 0, size, size);
 
-  // Subtle horizontal rake grooves
-  ctx.strokeStyle = 'rgba(181, 170, 152, 0.42)';
-  ctx.lineWidth = 2;
-  for (let y = 8; y < size; y += 12) {
+  // Subtle deterministic mineral speckles for tactile dry-garden sand grain
+  for (let i = 0; i < 900; i += 1) {
+    const px = deterministicHash01(i * 3 + 1) * size;
+    const py = deterministicHash01(i * 3 + 2) * size;
+    const tone = deterministicHash01(i * 3 + 3);
+    ctx.fillStyle =
+      tone > 0.5 ? 'rgba(247, 243, 234, 0.38)' : 'rgba(166, 155, 138, 0.24)';
+    ctx.fillRect(px, py, 1.5, 1.5);
+  }
+
+  // Fine parallel raked sand grooves with paired ridge highlight & groove shadow
+  const spacing = 14;
+  for (let y = 7; y < size; y += spacing) {
+    // Soft sun-catching ridge highlight
+    ctx.strokeStyle = 'rgba(246, 242, 234, 0.52)';
+    ctx.lineWidth = 2.0;
     ctx.beginPath();
     for (let x = 0; x <= size; x += 8) {
-      const wave = Math.sin((x / size) * Math.PI * 2) * 2.2;
-      if (x === 0) ctx.moveTo(x, y + wave);
-      else ctx.lineTo(x, y + wave);
+      const wave =
+        Math.sin((x / size) * Math.PI * 2) * 3.0 +
+        Math.sin((x / size) * Math.PI * 4 + y * 0.03) * 1.1;
+      if (x === 0) ctx.moveTo(x, y - 2 + wave);
+      else ctx.lineTo(x, y - 2 + wave);
+    }
+    ctx.stroke();
+
+    // Recessed rake furrow shadow
+    ctx.strokeStyle = 'rgba(173, 161, 142, 0.48)';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    for (let x = 0; x <= size; x += 8) {
+      const wave =
+        Math.sin((x / size) * Math.PI * 2) * 3.0 +
+        Math.sin((x / size) * Math.PI * 4 + y * 0.03) * 1.1;
+      if (x === 0) ctx.moveTo(x, y + 1.2 + wave);
+      else ctx.lineTo(x, y + 1.2 + wave);
     }
     ctx.stroke();
   }
 
-  // Subtle concentric zen ripple rings near center
-  ctx.strokeStyle = 'rgba(169, 157, 138, 0.32)';
-  ctx.lineWidth = 1.6;
-  for (let r = 24; r <= 96; r += 14) {
+  // Softly blend center medallion before drawing zen concentric stone ripples
+  const centerGrad = ctx.createRadialGradient(half, half, 18, half, half, 152);
+  centerGrad.addColorStop(0, 'rgba(227, 221, 209, 0.92)');
+  centerGrad.addColorStop(0.76, 'rgba(227, 221, 209, 0.84)');
+  centerGrad.addColorStop(1, 'rgba(227, 221, 209, 0)');
+  ctx.fillStyle = centerGrad;
+  ctx.beginPath();
+  ctx.arc(half, half, 152, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Layered concentric zen ripples with paired highlight/shadow rings
+  for (let r = 24; r <= 142; r += 13) {
+    const fade = 1 - Math.max(0, (r - 104) / 48);
+    ctx.strokeStyle = `rgba(247, 243, 235, ${(0.5 * fade).toFixed(3)})`;
+    ctx.lineWidth = 1.9;
     ctx.beginPath();
-    ctx.arc(size / 2, size / 2, r, 0, Math.PI * 2);
+    ctx.arc(half, half, r - 1.5, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = `rgba(165, 152, 132, ${(0.44 * fade).toFixed(3)})`;
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.arc(half, half, r + 1.2, 0, Math.PI * 2);
     ctx.stroke();
   }
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(2, 2);
+  texture.repeat.set(1, 1);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.needsUpdate = true;
   cachedSandTexture = texture;
+  return texture;
+}
+
+/**
+ * Deterministic procedural celadon pond shimmer texture for subtle water wave highlights.
+ */
+export function getWaterTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  if (cachedWaterTexture) return cachedWaterTexture;
+
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.fillStyle = '#7BA7A3';
+  ctx.fillRect(0, 0, size, size);
+
+  // Soft layered celadon ripple sheen bands (strictly seamless & deterministic)
+  for (let y = 6; y < size; y += 16) {
+    ctx.strokeStyle = 'rgba(196, 228, 224, 0.28)';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    for (let x = 0; x <= size; x += 4) {
+      const wave =
+        Math.sin((x / size) * Math.PI * 2 + y * 0.12) * 2.5 +
+        Math.cos((x / size) * Math.PI * 4) * 1.1;
+      if (x === 0) ctx.moveTo(x, y + wave);
+      else ctx.lineTo(x, y + wave);
+    }
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(84, 128, 124, 0.22)';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    for (let x = 0; x <= size; x += 4) {
+      const wave = Math.sin((x / size) * Math.PI * 2 + y * 0.12 + 0.9) * 2.2;
+      if (x === 0) ctx.moveTo(x, y + 5 + wave);
+      else ctx.lineTo(x, y + 5 + wave);
+    }
+    ctx.stroke();
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(3, 3);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  cachedWaterTexture = texture;
   return texture;
 }
 

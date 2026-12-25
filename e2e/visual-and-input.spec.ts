@@ -446,3 +446,62 @@ test('Case 5: 10-level chapter drawer shows total stars, 2-digit numbering (10 Â
   expect(errors).toEqual([]);
 });
 
+test('Case 6: top safe-area mute toggle persists state on 390x844 and stays isolated in ?testMode=1', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(`console.error: ${msg.text()}`);
+  });
+  page.on('pageerror', (err) => {
+    errors.push(`pageerror: ${err.message}`);
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/', { waitUntil: 'networkidle' });
+
+  const muteBtn = page.getByTestId('hud-mute-toggle');
+  await expect(muteBtn).toBeVisible();
+  await expect(muteBtn).toHaveAttribute('aria-pressed', 'false');
+
+  // Ensure button stays inside top 390px viewport without crowding bottom thumb bar
+  const box = await muteBtn.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.x + box!.width).toBeLessThanOrEqual(390);
+  expect(box!.y).toBeLessThan(120);
+
+  // Toggle mute ON and verify localStorage persistence across reload
+  await muteBtn.click();
+  await expect(muteBtn).toHaveAttribute('aria-pressed', 'true');
+  const storedMuted = await page.evaluate(() =>
+    window.localStorage.getItem('helio-terrarium:muted'),
+  );
+  expect(storedMuted).toBe('true');
+
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect(page.getByTestId('hud-mute-toggle')).toHaveAttribute('aria-pressed', 'true');
+
+  // Toggle mute OFF and verify persistence
+  await page.getByTestId('hud-mute-toggle').click();
+  await expect(page.getByTestId('hud-mute-toggle')).toHaveAttribute('aria-pressed', 'false');
+  const storedUnmuted = await page.evaluate(() =>
+    window.localStorage.getItem('helio-terrarium:muted'),
+  );
+  expect(storedUnmuted).toBe('false');
+
+  // In ?testMode=1, mute button stays forced muted and does not mutate localStorage
+  await page.goto('/?testMode=1', { waitUntil: 'networkidle' });
+  await waitForBridgeReady(page);
+  const testModeMuteBtn = page.getByTestId('hud-mute-toggle');
+  await expect(testModeMuteBtn).toHaveAttribute('aria-pressed', 'true');
+  await testModeMuteBtn.click();
+  await expect(testModeMuteBtn).toHaveAttribute('aria-pressed', 'true');
+  const untouchedMute = await page.evaluate(() =>
+    window.localStorage.getItem('helio-terrarium:muted'),
+  );
+  expect(untouchedMute).toBe('false');
+
+  expect(errors).toEqual([]);
+});
+
+

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { isAudioMuted, subscribeAudioMute, toggleAudioMuted } from '../audio/synth';
 import { LEVELS } from '../levels';
 import { useGameStore } from '../store/useGameStore';
 import { WinModal } from './WinModal';
@@ -60,6 +61,7 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
 
   const [levelDrawerOpen, setLevelDrawerOpen] = useState(false);
   const activeLevelBtnRef = useRef<HTMLButtonElement | null>(null);
+  const isMuted = useSyncExternalStore(subscribeAudioMute, isAudioMuted, () => true);
   const { currentVersion, availableVersion, manualStatus, checkNow, applyUpdate } =
     useAppUpdate();
 
@@ -124,7 +126,7 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
     <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between select-none">
       {/* Top Safe-Area Minimal Info Bar & Optional Update Capsule */}
       <div className="safe-top flex flex-col gap-2 px-4">
-        <header className="flex items-start justify-between">
+        <header className="flex items-start justify-between gap-2">
           <div className="pointer-events-auto rounded-2xl border border-[#D8CFC2]/90 bg-[#F8F5EE]/88 px-3.5 py-2 shadow-xs backdrop-blur-sm">
             <div className="flex items-baseline gap-2">
               <span className="text-[11px] font-semibold tracking-wider text-[#8C5A2B] uppercase">
@@ -139,20 +141,64 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
             )}
           </div>
 
-          <div className="pointer-events-auto flex items-center gap-3 rounded-2xl border border-[#D8CFC2]/90 bg-[#F8F5EE]/88 px-3.5 py-2 text-right shadow-xs backdrop-blur-sm">
-            <div>
-              <div className="text-[10px] text-[#6B645A]">步数</div>
-              <div className="text-base leading-tight font-semibold text-[#2B303A]" data-testid="hud-moves">
-                {state.moves}
+          <div className="flex items-center gap-1.5">
+            <div className="pointer-events-auto flex items-center gap-2.5 rounded-2xl border border-[#D8CFC2]/90 bg-[#F8F5EE]/88 px-3 py-2 text-right shadow-xs backdrop-blur-sm">
+              <div>
+                <div className="text-[10px] text-[#6B645A]">步数</div>
+                <div className="text-base leading-tight font-semibold text-[#2B303A]" data-testid="hud-moves">
+                  {state.moves}
+                </div>
+              </div>
+              <div className="h-6 w-px bg-[#D8CFC2]" />
+              <div>
+                <div className="text-[10px] text-[#8C5A2B]">三星目标</div>
+                <div className="text-sm leading-tight font-semibold text-[#8C5A2B]">
+                  ★ ≤ {level.parMoves}
+                </div>
               </div>
             </div>
-            <div className="h-6 w-px bg-[#D8CFC2]" />
-            <div>
-              <div className="text-[10px] text-[#8C5A2B]">三星目标</div>
-              <div className="text-sm leading-tight font-semibold text-[#8C5A2B]">
-                ★ ≤ {level.parMoves}
-              </div>
-            </div>
+
+            <button
+              type="button"
+              onClick={() => toggleAudioMuted()}
+              data-testid="hud-mute-toggle"
+              aria-pressed={isMuted}
+              aria-label={isMuted ? '开启音效' : '静音'}
+              title={isMuted ? '开启音效' : '静音'}
+              className="pointer-events-auto flex h-10 w-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-2xl border border-[#D8CFC2]/90 bg-[#F8F5EE]/88 text-[#2B303A] shadow-xs backdrop-blur-sm transition active:scale-95"
+            >
+              {isMuted ? (
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-4 w-4 text-[#8C8275]"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M11 5 6 9H3v6h3l5 4V5Z" />
+                  <path d="m22 9-6 6" />
+                  <path d="m16 9 6 6" />
+                </svg>
+              ) : (
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-4 w-4 text-[#8C5A2B]"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M11 5 6 9H3v6h3l5 4V5Z" />
+                  <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+                  <path d="M18.8 5.8a9 9 0 0 1 0 12.4" />
+                </svg>
+              )}
+            </button>
           </div>
         </header>
 

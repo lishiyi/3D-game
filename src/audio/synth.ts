@@ -1,0 +1,698 @@
+/**
+ * Pure Web Audio API pentatonic synthesizer for Helio-Terrarium.
+ * Zero external audio assets; safe no-op in headless/unsupported environments and ?testMode=1.
+ */
+
+export const MUTE_STORAGE_KEY = 'helio-terrarium:muted';
+
+// C major pentatonic scale (C5, D5, E5, G5, A5, C6)
+const PENTATONIC_HZ = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5] as const;
+
+type WebkitWindow = Window & {
+  webkitAudioContext?: typeof AudioContext;
+};
+
+interface SynthEnvironment {
+  getWindow?: () => (Window & typeof globalThis) | undefined;
+  isTestMode?: () => boolean;
+}
+
+function defaultIsTestMode(win: (Window & typeof globalThis) | undefined): boolean {
+  if (!win) return false;
+  try {
+    return new URLSearchParams(win.location.search).get('testMode') === '1';
+  } catch {
+    return false;
+  }
+}
+
+function readStoredMute(
+  win: (Window & typeof globalThis) | undefined,
+  testMode: boolean,
+): boolean {
+  if (testMode || !win) return false;
+  try {
+    return win.localStorage?.getItem(MUTE_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function writeStoredMute(
+  win: (Window & typeof globalThis) | undefined,
+  testMode: boolean,
+  muted: boolean,
+): void {
+  if (testMode || !win) return;
+  try {
+    win.localStorage?.setItem(MUTE_STORAGE_KEY, muted ? 'true' : 'false');
+  } catch {
+    // Ignore private-mode or storage quota errors
+  }
+}
+
+export interface PentatonicSynth {
+  isMuted: () => boolean;
+  setMuted: (muted: boolean) => void;
+  toggleMuted: () => boolean;
+  setTestModeOverride: (enabled: boolean | null) => void;
+  subscribeMute: (listener: () => void) => () => void;
+  unlockAudio: () => boolean;
+  installUnlockListeners: () => () => void;
+  playStep: (stepIndex: number) => void;
+  playRotatePrism: () => void;
+  playRotateSplitter: () => void;
+  playPushBlock: (hasDrop: boolean) => void;
+  playBridgeChange: (kind: 'light' | 'shadow', active: boolean) => void;
+  playLiftMove: (raised: boolean) => void;
+  playReject: () => void;
+  playWin: () => void;
+}
+
+export function createPentatonicSynth(env: SynthEnvironment = {}): PentatonicSynth {
+  const getWin = () =>
+    env.getWindow ? env.getWindow() : typeof window !== 'undefined' ? window : undefined;
+
+  let testModeOverride: boolean | null = null;
+  const checkTestMode = (): boolean => {
+    if (testModeOverride !== null) return testModeOverride;
+    if (env.isTestMode) return env.isTestMode();
+    return defaultIsTestMode(getWin());
+  };
+
+  let muted = readStoredMute(getWin(), checkTestMode());
+  let audioCtx: AudioContext | null = null;
+  let masterOut: AudioNode | null = null;
+  let noiseBuffer: AudioBuffer | null = null;
+  let didSilentPrime = false;
+  const listeners = new Set<() => void>();
+
+  const notify = () => {
+    for (const fn of listeners) {
+      try {
+        fn();
+      } catch {
+        // Ignore subscriber errors
+      }
+    }
+  };
+
+  const isEffectivelyMuted = (): boolean => checkTestMode() || muted;
+
+  const getAudioContextCtor = (): typeof AudioContext | null => {
+    const win = getWin();
+    if (!win) return null;
+    const ctor = win.AudioContext ?? (win as WebkitWindow).webkitAudioContext;
+    return typeof ctor === 'function' ? ctor : null;
+  };
+
+  const ensureContext = (): { ctx: AudioContext; out: AudioNode } | null => {
+    if (isEffectivelyMuted()) return null;
+    try {
+      if (!audioCtx) {
+        const Ctor = getAudioContextCtor();
+        if (!Ctor) return null;
+        audioCtx = new Ctor();
+        const masterGain = audioCtx.createGain();
+        masterGain.gain.value = 0.36;
+
+        if (typeof audioCtx.createDynamicsCompressor === 'function') {
+          try {
+            const limiter = audioCtx.createDynamicsCompressor();
+            limiter.threshold.value = -14;
+            limiter.knee.value = 18;
+            limiter.ratio.value = 6;
+            limiter.attack.value = 0.004;
+            limiter.release.value = 0.12;
+            masterGain.connect(limiter);
+            limiter.connect(audioCtx.destination);
+          } catch {
+            masterGain.connect(audioCtx.destination);
+          }
+        } else {
+          masterGain.connect(audioCtx.destination);
+        }
+        masterOut = masterGain;
+      }
+
+      if (audioCtx.state === 'suspended') {
+        const resumeResult = audioCtx.resume();
+        if (resumeResult && typeof resumeResult.catch === 'function') {
+          resumeResult.catch(() => {});
+        }
+      }
+
+      if (!masterOut) return null;
+      return { ctx: audioCtx, out: masterOut };
+    } catch {
+      return null;
+    }
+  };
+
+  const getNoiseBuffer = (ctx: AudioContext): AudioBuffer | null => {
+    if (noiseBuffer) return noiseBuffer;
+    try {
+      const length = Math.max(1, Math.floor(ctx.sampleRate * 0.6));
+      const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      // Deterministic LCG noise (zero Math.random)
+      let seed = 0x1a2b3c4d;
+      for (let i = 0; i < length; i += 1) {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        data[i] = (seed / 0xffffffff) * 2 - 1;
+      }
+      noiseBuffer = buffer;
+      return buffer;
+    } catch {
+      return null;
+    }
+  };
+
+  const unlockAudio = (): boolean => {
+    if (isEffectivelyMuted()) return false;
+    try {
+      const pair = ensureContext();
+      if (!pair) return false;
+      const { ctx } = pair;
+      if (!didSilentPrime && typeof ctx.createBuffer === 'function') {
+        didSilentPrime = true;
+        const silent = ctx.createBuffer(1, 1, ctx.sampleRate || 22050);
+        const src = ctx.createBufferSource();
+        src.buffer = silent;
+        src.connect(ctx.destination);
+        src.start(0);
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const scheduleTone = (
+    ctx: AudioContext,
+    out: AudioNode,
+    opts: {
+      type: OscillatorType;
+      freqStart: number;
+      freqEnd?: number;
+      startTime: number;
+      attack: number;
+      decay: number;
+      peakGain: number;
+      filterType?: BiquadFilterType;
+      filterFreq?: number;
+      filterQ?: number;
+    },
+  ) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = opts.type;
+
+    const t0 = opts.startTime;
+    const tPeak = t0 + Math.max(0.002, opts.attack);
+    const tEnd = tPeak + Math.max(0.02, opts.decay);
+
+    osc.frequency.setValueAtTime(opts.freqStart, t0);
+    if (opts.freqEnd !== undefined && opts.freqEnd !== opts.freqStart) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, opts.freqEnd), tEnd);
+    }
+
+    gain.gain.setValueAtTime(0.0001, t0);
+    gain.gain.linearRampToValueAtTime(opts.peakGain, tPeak);
+    gain.gain.exponentialRampToValueAtTime(0.0001, tEnd);
+
+    if (opts.filterType && typeof ctx.createBiquadFilter === 'function') {
+      const filter = ctx.createBiquadFilter();
+      filter.type = opts.filterType;
+      filter.frequency.setValueAtTime(opts.filterFreq ?? 1800, t0);
+      if (opts.filterQ !== undefined) {
+        filter.Q.setValueAtTime(opts.filterQ, t0);
+      }
+      osc.connect(filter);
+      filter.connect(gain);
+    } else {
+      osc.connect(gain);
+    }
+
+    gain.connect(out);
+    osc.start(t0);
+    osc.stop(tEnd + 0.015);
+  };
+
+  const scheduleFilteredNoise = (
+    ctx: AudioContext,
+    out: AudioNode,
+    opts: {
+      startTime: number;
+      attack: number;
+      decay: number;
+      peakGain: number;
+      filterType: BiquadFilterType;
+      freqStart: number;
+      freqEnd?: number;
+      q?: number;
+    },
+  ) => {
+    const buffer = getNoiseBuffer(ctx);
+    if (!buffer) return;
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = opts.filterType;
+    const t0 = opts.startTime;
+    const tPeak = t0 + Math.max(0.002, opts.attack);
+    const tEnd = tPeak + Math.max(0.015, opts.decay);
+
+    filter.frequency.setValueAtTime(opts.freqStart, t0);
+    if (opts.freqEnd !== undefined && opts.freqEnd !== opts.freqStart) {
+      filter.frequency.exponentialRampToValueAtTime(Math.max(40, opts.freqEnd), tEnd);
+    }
+    if (opts.q !== undefined) {
+      filter.Q.setValueAtTime(opts.q, t0);
+    }
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t0);
+    gain.gain.linearRampToValueAtTime(opts.peakGain, tPeak);
+    gain.gain.exponentialRampToValueAtTime(0.0001, tEnd);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(out);
+    src.start(t0);
+    src.stop(tEnd + 0.015);
+  };
+
+  const withAudio = (fn: (ctx: AudioContext, out: AudioNode, now: number) => void) => {
+    if (isEffectivelyMuted()) return;
+    try {
+      const pair = ensureContext();
+      if (!pair) return;
+      fn(pair.ctx, pair.out, pair.ctx.currentTime);
+    } catch {
+      // Never throw on Web Audio errors
+    }
+  };
+
+  const playStep = (stepIndex: number) => {
+    withAudio((ctx, out, now) => {
+      // Warm bamboo / marimba tap ascending gently along pentatonic scale
+      const safeIdx = Math.max(0, Math.floor(stepIndex));
+      const baseHz = PENTATONIC_HZ[safeIdx % PENTATONIC_HZ.length]!;
+      const octaveBoost = safeIdx >= PENTATONIC_HZ.length ? 1.122 : 1.0; // gentle upper lift on long walks
+      const fundamental = Math.min(baseHz * 0.5 * octaveBoost, 660);
+
+      scheduleTone(ctx, out, {
+        type: 'triangle',
+        freqStart: fundamental,
+        freqEnd: fundamental * 0.985,
+        startTime: now,
+        attack: 0.004,
+        decay: 0.085,
+        peakGain: 0.2,
+        filterType: 'lowpass',
+        filterFreq: 1650,
+      });
+      // Woody 3rd-ish harmonic knock
+      scheduleTone(ctx, out, {
+        type: 'sine',
+        freqStart: fundamental * 2.95,
+        startTime: now,
+        attack: 0.002,
+        decay: 0.032,
+        peakGain: 0.06,
+      });
+    });
+  };
+
+  const playRotatePrism = () => {
+    withAudio((ctx, out, now) => {
+      // Crisp highpass glass wind-chime shimmer + short brass base click
+      scheduleFilteredNoise(ctx, out, {
+        startTime: now,
+        attack: 0.002,
+        decay: 0.024,
+        peakGain: 0.14,
+        filterType: 'bandpass',
+        freqStart: 2400,
+        freqEnd: 1700,
+        q: 2.8,
+      });
+      scheduleTone(ctx, out, {
+        type: 'sine',
+        freqStart: PENTATONIC_HZ[2], // E5
+        startTime: now + 0.008,
+        attack: 0.006,
+        decay: 0.34,
+        peakGain: 0.19,
+        filterType: 'highpass',
+        filterFreq: 520,
+      });
+      scheduleTone(ctx, out, {
+        type: 'sine',
+        freqStart: PENTATONIC_HZ[5] * 1.5, // G6-ish glass overtone
+        startTime: now + 0.012,
+        attack: 0.004,
+        decay: 0.24,
+        peakGain: 0.085,
+        filterType: 'highpass',
+        filterFreq: 900,
+      });
+    });
+  };
+
+  const playRotateSplitter = () => {
+    withAudio((ctx, out, now) => {
+      // Brass base click + twin-tone crystal harmony (G5 + C6)
+      scheduleFilteredNoise(ctx, out, {
+        startTime: now,
+        attack: 0.002,
+        decay: 0.026,
+        peakGain: 0.15,
+        filterType: 'bandpass',
+        freqStart: 2600,
+        freqEnd: 1800,
+        q: 3.0,
+      });
+      scheduleTone(ctx, out, {
+        type: 'sine',
+        freqStart: PENTATONIC_HZ[3], // G5
+        startTime: now + 0.006,
+        attack: 0.006,
+        decay: 0.36,
+        peakGain: 0.17,
+        filterType: 'highpass',
+        filterFreq: 600,
+      });
+      scheduleTone(ctx, out, {
+        type: 'sine',
+        freqStart: PENTATONIC_HZ[5], // C6
+        startTime: now + 0.028,
+        attack: 0.006,
+        decay: 0.34,
+        peakGain: 0.15,
+        filterType: 'highpass',
+        filterFreq: 750,
+      });
+    });
+  };
+
+  const playPushBlock = (hasDrop: boolean) => {
+    withAudio((ctx, out, now) => {
+      // Heavy inkstone sliding scrape (low bandpass noise + subtle stone body)
+      scheduleFilteredNoise(ctx, out, {
+        startTime: now,
+        attack: 0.016,
+        decay: 0.18,
+        peakGain: 0.32,
+        filterType: 'bandpass',
+        freqStart: 260,
+        freqEnd: 145,
+        q: 1.6,
+      });
+      scheduleTone(ctx, out, {
+        type: 'triangle',
+        freqStart: 132,
+        freqEnd: 88,
+        startTime: now,
+        attack: 0.012,
+        decay: 0.15,
+        peakGain: 0.18,
+        filterType: 'lowpass',
+        filterFreq: 320,
+      });
+
+      if (hasDrop) {
+        // Delayed deep heavy stone impact thud on landing
+        const landAt = now + 0.17;
+        scheduleTone(ctx, out, {
+          type: 'sine',
+          freqStart: 118,
+          freqEnd: 44,
+          startTime: landAt,
+          attack: 0.005,
+          decay: 0.22,
+          peakGain: 0.38,
+        });
+        scheduleFilteredNoise(ctx, out, {
+          startTime: landAt,
+          attack: 0.004,
+          decay: 0.12,
+          peakGain: 0.28,
+          filterType: 'lowpass',
+          freqStart: 240,
+          freqEnd: 95,
+        });
+      }
+    });
+  };
+
+  const playBridgeChange = (kind: 'light' | 'shadow', active: boolean) => {
+    withAudio((ctx, out, now) => {
+      if (!active) {
+        // Soft decaying airy sigh on dissolve
+        scheduleFilteredNoise(ctx, out, {
+          startTime: now + 0.02,
+          attack: 0.02,
+          decay: 0.2,
+          peakGain: 0.12,
+          filterType: 'bandpass',
+          freqStart: kind === 'light' ? 1400 : 720,
+          freqEnd: kind === 'light' ? 620 : 310,
+          q: 2.0,
+        });
+        scheduleTone(ctx, out, {
+          type: 'sine',
+          freqStart: kind === 'light' ? PENTATONIC_HZ[2] : PENTATONIC_HZ[0] * 0.5,
+          freqEnd: kind === 'light' ? PENTATONIC_HZ[0] : PENTATONIC_HZ[0] * 0.42,
+          startTime: now + 0.02,
+          attack: 0.01,
+          decay: 0.18,
+          peakGain: 0.08,
+        });
+        return;
+      }
+
+      if (kind === 'light') {
+        // Bright ascending harmonic bloom for materialized LightBridge
+        scheduleTone(ctx, out, {
+          type: 'sine',
+          freqStart: PENTATONIC_HZ[3], // G5
+          startTime: now + 0.025,
+          attack: 0.015,
+          decay: 0.3,
+          peakGain: 0.14,
+        });
+        scheduleTone(ctx, out, {
+          type: 'sine',
+          freqStart: PENTATONIC_HZ[5], // C6
+          startTime: now + 0.065,
+          attack: 0.015,
+          decay: 0.38,
+          peakGain: 0.15,
+        });
+      } else {
+        // Warm deep bronze singing-bowl resonance for materialized ShadowBridge
+        const bowlBase = PENTATONIC_HZ[0] * 0.5; // C4 (261.63 Hz)
+        scheduleTone(ctx, out, {
+          type: 'sine',
+          freqStart: bowlBase,
+          startTime: now + 0.02,
+          attack: 0.022,
+          decay: 0.52,
+          peakGain: 0.2,
+        });
+        scheduleTone(ctx, out, {
+          type: 'sine',
+          freqStart: bowlBase + 2.2, // gentle bronze shimmer beat
+          startTime: now + 0.02,
+          attack: 0.025,
+          decay: 0.46,
+          peakGain: 0.11,
+        });
+        scheduleTone(ctx, out, {
+          type: 'triangle',
+          freqStart: PENTATONIC_HZ[3] * 0.5, // G4 warm overtone
+          startTime: now + 0.03,
+          attack: 0.02,
+          decay: 0.36,
+          peakGain: 0.08,
+          filterType: 'lowpass',
+          filterFreq: 900,
+        });
+      }
+    });
+  };
+
+  const playLiftMove = (raised: boolean) => {
+    withAudio((ctx, out, now) => {
+      // Soft stone-pillar resonant upward/downward glide
+      const fromHz = raised ? 220 : 392;
+      const toHz = raised ? 392 : 220;
+      scheduleTone(ctx, out, {
+        type: 'triangle',
+        freqStart: fromHz,
+        freqEnd: toHz,
+        startTime: now + 0.015,
+        attack: 0.025,
+        decay: 0.3,
+        peakGain: 0.17,
+        filterType: 'lowpass',
+        filterFreq: 860,
+      });
+      scheduleTone(ctx, out, {
+        type: 'sine',
+        freqStart: fromHz * 1.5,
+        freqEnd: toHz * 1.5,
+        startTime: now + 0.02,
+        attack: 0.03,
+        decay: 0.26,
+        peakGain: 0.08,
+      });
+    });
+  };
+
+  const playReject = () => {
+    withAudio((ctx, out, now) => {
+      // Short low soft double-tone rollback cue
+      scheduleTone(ctx, out, {
+        type: 'triangle',
+        freqStart: 246.94,
+        startTime: now,
+        attack: 0.005,
+        decay: 0.075,
+        peakGain: 0.16,
+        filterType: 'lowpass',
+        filterFreq: 680,
+      });
+      scheduleTone(ctx, out, {
+        type: 'triangle',
+        freqStart: 196.0,
+        startTime: now + 0.085,
+        attack: 0.005,
+        decay: 0.11,
+        peakGain: 0.16,
+        filterType: 'lowpass',
+        filterFreq: 620,
+      });
+    });
+  };
+
+  const playWin = () => {
+    withAudio((ctx, out, now) => {
+      // Soothing pentatonic wind-chime arpeggio (C5 -> D5 -> E5 -> G5 -> A5 -> C6)
+      PENTATONIC_HZ.forEach((hz, i) => {
+        const onset = now + i * 0.092;
+        const isTop = i === PENTATONIC_HZ.length - 1;
+        scheduleTone(ctx, out, {
+          type: 'sine',
+          freqStart: hz,
+          startTime: onset,
+          attack: 0.014,
+          decay: isTop ? 1.15 : 0.72,
+          peakGain: isTop ? 0.2 : 0.15,
+        });
+        scheduleTone(ctx, out, {
+          type: 'triangle',
+          freqStart: hz * 2,
+          startTime: onset + 0.008,
+          attack: 0.01,
+          decay: isTop ? 0.65 : 0.32,
+          peakGain: 0.055,
+          filterType: 'highpass',
+          filterFreq: 1100,
+        });
+      });
+    });
+  };
+
+  const setMuted = (nextMuted: boolean) => {
+    if (checkTestMode()) {
+      // In ?testMode=1 skip localStorage writes and stay muted
+      notify();
+      return;
+    }
+    if (muted === nextMuted) return;
+    muted = nextMuted;
+    writeStoredMute(getWin(), false, muted);
+    if (!muted) {
+      unlockAudio();
+    }
+    notify();
+  };
+
+  const toggleMuted = (): boolean => {
+    const next = !isEffectivelyMuted();
+    setMuted(next);
+    return isEffectivelyMuted();
+  };
+
+  const setTestModeOverride = (enabled: boolean | null) => {
+    testModeOverride = enabled;
+    notify();
+  };
+
+  const subscribeMute = (listener: () => void) => {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  };
+
+  const installUnlockListeners = () => {
+    const win = getWin();
+    if (!win || typeof win.addEventListener !== 'function') {
+      return () => {};
+    }
+    const onGesture = () => {
+      unlockAudio();
+    };
+    const opts: AddEventListenerOptions = { capture: true, passive: true };
+    win.addEventListener('pointerdown', onGesture, opts);
+    win.addEventListener('touchstart', onGesture, opts);
+    win.addEventListener('keydown', onGesture, opts);
+    return () => {
+      win.removeEventListener('pointerdown', onGesture, opts);
+      win.removeEventListener('touchstart', onGesture, opts);
+      win.removeEventListener('keydown', onGesture, opts);
+    };
+  };
+
+  return {
+    isMuted: isEffectivelyMuted,
+    setMuted,
+    toggleMuted,
+    setTestModeOverride,
+    subscribeMute,
+    unlockAudio,
+    installUnlockListeners,
+    playStep,
+    playRotatePrism,
+    playRotateSplitter,
+    playPushBlock,
+    playBridgeChange,
+    playLiftMove,
+    playReject,
+    playWin,
+  };
+}
+
+export const audioSynth = createPentatonicSynth();
+
+export const isAudioMuted = () => audioSynth.isMuted();
+export const setAudioMuted = (muted: boolean) => audioSynth.setMuted(muted);
+export const toggleAudioMuted = () => audioSynth.toggleMuted();
+export const setAudioTestMode = (enabled: boolean | null) => audioSynth.setTestModeOverride(enabled);
+export const subscribeAudioMute = (listener: () => void) => audioSynth.subscribeMute(listener);
+export const unlockAudio = () => audioSynth.unlockAudio();
+export const installAudioUnlockListeners = () => audioSynth.installUnlockListeners();
+export const playStep = (stepIndex: number) => audioSynth.playStep(stepIndex);
+export const playRotatePrism = () => audioSynth.playRotatePrism();
+export const playRotateSplitter = () => audioSynth.playRotateSplitter();
+export const playPushBlock = (hasDrop: boolean) => audioSynth.playPushBlock(hasDrop);
+export const playBridgeChange = (kind: 'light' | 'shadow', active: boolean) =>
+  audioSynth.playBridgeChange(kind, active);
+export const playLiftMove = (raised: boolean) => audioSynth.playLiftMove(raised);
+export const playReject = () => audioSynth.playReject();
+export const playWin = () => audioSynth.playWin();

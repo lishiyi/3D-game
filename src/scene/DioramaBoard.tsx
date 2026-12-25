@@ -1,5 +1,6 @@
-import { useEffect, useMemo } from 'react';
-import type { ThreeEvent } from '@react-three/fiber';
+import { useEffect, useMemo, useRef } from 'react';
+import { useFrame, type ThreeEvent } from '@react-three/fiber';
+import * as THREE from 'three';
 import { coordKey } from '../core/grid';
 import type { Coord3D, DecorationDef, LevelTile } from '../core/types';
 import { useGameStore } from '../store/useGameStore';
@@ -7,6 +8,7 @@ import {
   dirToRotationY,
   getPlayerFootY,
   getSandTexture,
+  getWaterTexture,
   NOOP_RAYCAST,
   pointerGesture,
 } from './sceneUtils';
@@ -149,7 +151,72 @@ function TerracottaStairTile({
   );
 }
 
-function BonsaiDecoration({ deco }: { deco: DecorationDef }) {
+function WaterAccentDecoration({
+  pos,
+  waterTexture,
+  deterministicMode,
+}: {
+  pos: Coord3D;
+  waterTexture: THREE.CanvasTexture | null;
+  deterministicMode: boolean;
+}) {
+  const [x, y, z] = pos;
+  const rippleRef = useRef<THREE.Mesh>(null);
+  const rippleMatRef = useRef<THREE.MeshBasicMaterial>(null);
+
+  useFrame(({ clock }) => {
+    const t = deterministicMode ? 0 : clock.getElapsedTime();
+    const phase = ((t * 0.28 + x * 0.19 + z * 0.31) % 1 + 1) % 1;
+    if (rippleRef.current) {
+      const s = 0.48 + phase * 0.62;
+      rippleRef.current.scale.set(s, s, 1);
+    }
+    if (rippleMatRef.current) {
+      rippleMatRef.current.opacity = Math.sin(phase * Math.PI) * 0.34;
+    }
+  });
+
+  return (
+    <group position={[x, y, z]}>
+      <mesh position={[0, 0.03, 0]} raycast={NOOP_RAYCAST}>
+        <boxGeometry args={[0.92, 0.04, 0.92]} />
+        <meshStandardMaterial
+          color="#7BA7A3"
+          map={waterTexture ?? undefined}
+          emissive="#4C7D79"
+          emissiveIntensity={0.08}
+          roughness={0.22}
+          metalness={0.14}
+        />
+      </mesh>
+      <mesh
+        ref={rippleRef}
+        position={[0, 0.055, 0]}
+        rotation={[-Math.PI / 2, 0, 0]}
+        raycast={NOOP_RAYCAST}
+      >
+        <ringGeometry args={[0.24, 0.3, 20]} />
+        <meshBasicMaterial
+          ref={rippleMatRef}
+          color="#D5EFEA"
+          transparent
+          opacity={0.22}
+          depthWrite={false}
+        />
+      </mesh>
+    </group>
+  );
+}
+
+function BonsaiDecoration({
+  deco,
+  waterTexture,
+  deterministicMode,
+}: {
+  deco: DecorationDef;
+  waterTexture: THREE.CanvasTexture | null;
+  deterministicMode: boolean;
+}) {
   const [x, y, z] = deco.pos;
 
   if (deco.kind === 'pine') {
@@ -214,14 +281,12 @@ function BonsaiDecoration({ deco }: { deco: DecorationDef }) {
     );
   }
 
-  // Water accent tile
   return (
-    <group position={[x, y, z]}>
-      <mesh position={[0, 0.03, 0]} raycast={NOOP_RAYCAST}>
-        <boxGeometry args={[0.92, 0.04, 0.92]} />
-        <meshStandardMaterial color="#7BA7A3" roughness={0.28} metalness={0.12} />
-      </mesh>
-    </group>
+    <WaterAccentDecoration
+      pos={deco.pos}
+      waterTexture={waterTexture}
+      deterministicMode={deterministicMode}
+    />
   );
 }
 
@@ -230,6 +295,7 @@ export function DioramaBoard() {
   const world = useGameStore((s) => s.world);
   const activeAnimation = useGameStore((s) => s.activeAnimation);
   const visualPhase = useGameStore((s) => s.visualPhase);
+  const deterministicMode = useGameStore((s) => s.deterministicMode);
   const pendingPrismSelection = useGameStore((s) => s.pendingPrismSelection);
   const pendingSplitterSelection = useGameStore((s) => s.pendingSplitterSelection);
   const firstPushAnchor = useGameStore((s) => s.firstPushAnchor);
@@ -246,6 +312,24 @@ export function DioramaBoard() {
   const centerZ = (gz - 1) / 2;
 
   const sandTexture = useMemo(() => getSandTexture(), []);
+  const waterTexture = useMemo(() => getWaterTexture(), []);
+  const pondMatRef = useRef<THREE.MeshStandardMaterial>(null);
+
+  useFrame(({ clock }) => {
+    const t = deterministicMode ? 0 : clock.getElapsedTime();
+    if (waterTexture) {
+      if (deterministicMode) {
+        waterTexture.offset.set(0, 0);
+      } else {
+        waterTexture.offset.set(t * 0.018, Math.sin(t * 0.45) * 0.016);
+      }
+    }
+    if (pondMatRef.current) {
+      pondMatRef.current.emissiveIntensity = deterministicMode
+        ? 0.08
+        : 0.08 + Math.sin(t * 1.35) * 0.04;
+    }
+  });
 
   useEffect(() => {
     if (!firstPushAnchor) return;
@@ -321,7 +405,15 @@ export function DioramaBoard() {
         {/* Subtle celadon water pond border strip (Y: -0.02 to 0.00) */}
         <mesh position={[0, -0.01, 0]} receiveShadow raycast={NOOP_RAYCAST}>
           <boxGeometry args={[gx + 0.94, 0.02, gz + 0.94]} />
-          <meshStandardMaterial color="#7BA7A3" roughness={0.35} metalness={0.08} />
+          <meshStandardMaterial
+            ref={pondMatRef}
+            color="#7BA7A3"
+            map={waterTexture ?? undefined}
+            emissive="#4C7D79"
+            emissiveIntensity={0.08}
+            roughness={0.24}
+            metalness={0.12}
+          />
         </mesh>
         {/* Raked karesansui white sand bed (Y: 0.00 to +0.03, cleanly above water rim) */}
         <mesh position={[0, 0.015, 0]} receiveShadow raycast={NOOP_RAYCAST}>
@@ -357,7 +449,12 @@ export function DioramaBoard() {
 
       {/* Perimeter Bonsai Decorations */}
       {(level.decorations ?? []).map((deco, idx) => (
-        <BonsaiDecoration key={`${deco.kind}-${idx}-${deco.pos.join(',')}`} deco={deco} />
+        <BonsaiDecoration
+          key={`${deco.kind}-${idx}-${deco.pos.join(',')}`}
+          deco={deco}
+          waterTexture={waterTexture}
+          deterministicMode={deterministicMode}
+        />
       ))}
 
       {/* Cut-bridge / lift-stand disambiguation candidate stand rings */}

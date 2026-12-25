@@ -11,7 +11,8 @@
 
 - **纯逻辑核心层（`src/core/`）**：零 React / Three.js / DOM 依赖的纯 TypeScript 光学引擎与网格状态机，支持多轮不动点光学结算、推石与 4 朝向 L 型棱镜反射。
 - **宏动作 BFS 自动验关（`src/core/solver.ts`）**：内置三态死局判定与最优步数求解器，作为单元测试门禁自动校验所有关卡的可解性与星级步数基线。
-- **程序化低模 + 正交微缩光影（`src/scene/`）**：基于 React Three Fiber 与 Three.js 轻量别名裁剪构建，零外部模型贴图，适配 390×844 竖屏与单手拇指 HUD 交互，首屏 JS gzip 严格控制在 `<= 300 KB`。
+- **程序化低模 + 枯山水微缩光影（`src/scene/`）**：基于 React Three Fiber 与 Three.js 轻量别名裁剪构建，零外部模型/贴图资产，包含确定性白砂耙纹与同心波纹、浅青水池光泽微波动效、折光金尘 `InstancedMesh` 粒子、桥体凝实/消散 Spring 波纹及通关仪式感镜头缓绕，首屏 JS gzip 严格控制在 `<= 300 KB`。
+- **纯 Web Audio API 五声音阶实时合成器（`src/audio/synth.ts`）**：零外部音频文件，实时合成木琴脚步、玻璃风铃转镜/分光镜、石块滑擦落石、光藤/幽影桥共鸣、升降台石柱滑音与通关琶音和弦，支持 iOS Safari 主屏幕首次触摸自动解锁 `AudioContext` 与顶部安全区一键静音持久化。
 - **轻量级 `version.json` 自动更新检测**：每次构建自动生成版本清单，前端在切回前台或加载时检测新版本并提示平滑刷新，同时保留当前关卡进度。
 
 ## 本地开发与验证
@@ -47,4 +48,5 @@ npm run test:e2e
 - [x] **Phase 1B**：R3F 3D 正交箱庭渲染、iOS 拇指 HUD 与主屏幕适配、`version.json` 轻量更新检测、首屏包体预算校验、Playwright SwiftShader E2E 与 GitHub Actions 全自动门禁部署。
 - [x] **Phase 2A**：T 型分光镜与光感升降台核心机制、Web Worker 异步后台求解、L04–L05 新机制教学关。
 - [x] **Phase 2B**：L06–L10 五个高阶创意关卡（完整 10 关主线战役）、三章节选关抽屉与总星数统计、全量 10 关 Vitest 与 Playwright E2E 门禁。
-- [ ] **Phase 3（规划中）**：枯山水氛围精修、Web Audio 五声音阶合成与 `vite-plugin-pwa` 离线支持。
+- [x] **Phase 3A**：纯 Web Audio API 五声音阶实时合成器与静音开关、白砂同心耙纹升级、浅青水池微波动效、折光金尘粒子、桥体凝实/消散 Spring 波纹与通关镜头缓绕。
+- [ ] **Phase 3B（规划中）**：`vite-plugin-pwa` 离线支持与增量缓存策略。

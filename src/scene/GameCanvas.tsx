@@ -6,6 +6,7 @@ import {
   useGameStore,
   type DebugCameraPreset,
 } from '../store/useGameStore';
+import { AtmosphereParticles } from './AtmosphereParticles';
 import { BeamRenderer } from './BeamRenderer';
 import { installDebugBridge, registerProjectionContext } from './debugBridge';
 import { DioramaBoard } from './DioramaBoard';
@@ -15,6 +16,7 @@ import { computeAdaptiveZoom, getBoardMetrics, pointerGesture } from './sceneUti
 
 const ISO_POLAR_ANGLE = Math.atan(Math.SQRT2); // ~54.7356° from +Y (35.264° elevation)
 const CAMERA_DISTANCE = 22;
+const WIN_ORBIT_RAD_PER_SEC = 0.16;
 
 function presetToSpherical(preset: DebugCameraPreset): { azimuth: number; polar: number } {
   switch (preset) {
@@ -48,6 +50,8 @@ function setCameraFromSpherical(
 function CameraRig() {
   const { camera, gl, size } = useThree();
   const level = useGameStore((s) => s.level);
+  const isWon = useGameStore((s) => s.state.isWon);
+  const isIdle = useGameStore((s) => s.isIdle);
   const deterministicMode = useGameStore((s) => s.deterministicMode);
   const cameraCommandSeq = useGameStore((s) => s.cameraCommandSeq);
   const cameraCommand = useGameStore((s) => s.cameraCommand);
@@ -61,6 +65,22 @@ function CameraRig() {
   const targetZoomRef = useRef(54);
   const zoomBoundsRef = useRef({ min: 30, max: 140 });
   const lastLevelIdRef = useRef('');
+  const winOrbitActiveRef = useRef(false);
+  const winOrbitCancelledRef = useRef(false);
+
+  // Sync ceremonial victory orbit state (strictly disabled in deterministicMode)
+  useEffect(() => {
+    if (!isWon) {
+      winOrbitActiveRef.current = false;
+      winOrbitCancelledRef.current = false;
+      return;
+    }
+    if (isIdle && !deterministicMode && !winOrbitCancelledRef.current) {
+      winOrbitActiveRef.current = true;
+    } else {
+      winOrbitActiveRef.current = false;
+    }
+  }, [isWon, isIdle, deterministicMode, level.id]);
 
   // Wire projection context and lightweight pointer orbit + 2-finger pinch + wheel zoom
   useEffect(() => {
@@ -75,8 +95,17 @@ function CameraRig() {
     const pointers = new Map<number, { x: number; y: number }>();
     let prevPinchDist: number | null = null;
 
+    const cancelWinOrbit = () => {
+      if (winOrbitActiveRef.current) {
+        winOrbitActiveRef.current = false;
+        winOrbitCancelledRef.current = true;
+        targetAzimuthRef.current = curAzimuthRef.current;
+      }
+    };
+
     const onPointerDown = (e: PointerEvent) => {
       if (e.button !== 0 && e.pointerType === 'mouse') return;
+      cancelWinOrbit();
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pointers.size === 2) {
         const pts = [...pointers.values()];
@@ -123,6 +152,7 @@ function CameraRig() {
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      cancelWinOrbit();
       const factor = e.deltaY > 0 ? 0.92 : 1.08;
       targetZoomRef.current = THREE.MathUtils.clamp(
         targetZoomRef.current * factor,
@@ -166,6 +196,8 @@ function CameraRig() {
       curPolarRef.current = polar;
       targetAzimuthRef.current = azimuth;
       targetPolarRef.current = polar;
+      winOrbitActiveRef.current = false;
+      winOrbitCancelledRef.current = false;
     }
 
     ortho.zoom = curZoomRef.current;
@@ -177,6 +209,11 @@ function CameraRig() {
   useEffect(() => {
     if (!cameraCommand) return;
     const ortho = camera as THREE.OrthographicCamera;
+
+    if (useGameStore.getState().state.isWon) {
+      winOrbitActiveRef.current = false;
+      winOrbitCancelledRef.current = true;
+    }
 
     if (cameraCommand.type === 'preset') {
       const { azimuth, polar } = presetToSpherical(cameraCommand.preset);
@@ -207,7 +244,13 @@ function CameraRig() {
 
   useFrame((_, delta) => {
     const ortho = camera as THREE.OrthographicCamera;
-    const factor = deterministicMode ? 1 : 1 - Math.exp(-12 * Math.min(delta, 0.05));
+    const clampedDelta = Math.min(delta, 0.05);
+
+    if (winOrbitActiveRef.current && !deterministicMode) {
+      targetAzimuthRef.current += clampedDelta * WIN_ORBIT_RAD_PER_SEC;
+    }
+
+    const factor = deterministicMode ? 1 : 1 - Math.exp(-12 * clampedDelta);
 
     const dAz = targetAzimuthRef.current - curAzimuthRef.current;
     const dPol = targetPolarRef.current - curPolarRef.current;
@@ -341,6 +384,7 @@ export function GameCanvas() {
         <DioramaBoard />
         <InteractiveLayer />
         <BeamRenderer />
+        <AtmosphereParticles />
         <PlayerAvatar />
       </Canvas>
     </div>

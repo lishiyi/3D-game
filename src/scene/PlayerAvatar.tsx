@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { playStep } from '../audio/synth';
 import { animationClock, useGameStore } from '../store/useGameStore';
 import { easeLift, getPlayerFootY, NOOP_RAYCAST } from './sceneUtils';
 
@@ -16,6 +17,7 @@ export function PlayerAvatar() {
   const coreRef = useRef<THREE.Mesh>(null);
   const facingAngleRef = useRef(0);
   const shakeStartRef = useRef<{ id: number; time: number }>({ id: 0, time: 0 });
+  const lastStepRef = useRef<{ animId: number; segIdx: number }>({ animId: 0, segIdx: -1 });
 
   useFrame(({ clock }) => {
     const root = rootRef.current;
@@ -47,6 +49,14 @@ export function PlayerAvatar() {
         const localT = scaled - segIdx;
         const from = path[segIdx]!;
         const to = path[segIdx + 1]!;
+
+        if (lastStepRef.current.animId !== activeAnimation.id) {
+          lastStepRef.current = { animId: activeAnimation.id, segIdx: -1 };
+        }
+        if (segIdx > lastStepRef.current.segIdx) {
+          lastStepRef.current.segIdx = segIdx;
+          playStep(segIdx);
+        }
 
         const fromY = getPlayerFootY(level, from);
         const toY = getPlayerFootY(level, to);
