@@ -17,7 +17,10 @@ describe('levels & solver gate', () => {
       expect(validation.errors).toEqual([]);
       expect(validation.valid).toBe(true);
 
+      const t0 = performance.now();
       const solved = solveLevel(level);
+      const elapsedMs = performance.now() - t0;
+      expect(elapsedMs).toBeLessThan(200);
       expect(solved.status).toBe('solvable');
       expect(solved.minInteractions).toBeDefined();
       expect(solved.steps).toBeDefined();
@@ -151,6 +154,51 @@ describe('levels & solver gate', () => {
       expect(west2.ok).toBe(true);
       expect(west2.state.blocks[0]?.pos).toEqual([2, 1, 1]);
       expect(solveFromState(l03, west2.state).status).toBe('unsolvable');
+    });
+  });
+
+  describe('L05 Rising Dais stand-position divergence (standing on lift vs ground)', () => {
+    const l05 = LEVELS.find((l) => l.id === 'level05')!;
+
+    it('lifts player to y=2 when rotating p1 from dais (3,1,2) vs keeps player on ground from (2,1,3)', () => {
+      const s0 = initState(l05);
+      // Step 1: Rotate p1 once (SW 2 -> WN 3), lift stays low
+      const step1 = applyAction(l05, s0, { type: 'rotatePrism', prismId: 'p1' });
+      expect(step1.ok).toBe(true);
+      if (!step1.ok) return;
+      expect(step1.state.liftStates[coordKey([3, 0, 2])]).toBe(false);
+
+      // Branch A (ground): rotate p1 from ground (2,1,3) -> lift rises empty, player stays at y=1, still solvable by cycling prism
+      const fromGround = applyAction(l05, step1.state, {
+        type: 'rotatePrism',
+        prismId: 'p1',
+        standPos: [2, 1, 3],
+      });
+      expect(fromGround.ok).toBe(true);
+      if (!fromGround.ok) return;
+      expect(fromGround.state.liftStates[coordKey([3, 0, 2])]).toBe(true);
+      expect(fromGround.state.playerPos).toEqual([2, 1, 3]);
+      expect(applyAction(l05, fromGround.state, { type: 'move', target: l05.goal }).ok).toBe(false);
+      expect(solveFromState(l05, fromGround.state).status).toBe('solvable');
+
+      // Branch B (on dais): rotate p1 from dais (3,1,2) -> player rides lift up to (3,2,2) and walks straight to goal (5,2,2)
+      const fromDais = applyAction(l05, step1.state, {
+        type: 'rotatePrism',
+        prismId: 'p1',
+        standPos: [3, 1, 2],
+      });
+      expect(fromDais.ok).toBe(true);
+      if (!fromDais.ok) return;
+      expect(fromDais.state.liftStates[coordKey([3, 0, 2])]).toBe(true);
+      expect(fromDais.state.playerPos).toEqual([3, 2, 2]);
+      expect(fromDais.state.moves).toBe(2);
+
+      const winRes = applyAction(l05, fromDais.state, { type: 'move', target: l05.goal });
+      expect(winRes.ok).toBe(true);
+      if (winRes.ok) {
+        expect(winRes.state.isWon).toBe(true);
+        expect(calcStars(winRes.state.moves, l05.parMoves)).toBe(3);
+      }
     });
   });
 });

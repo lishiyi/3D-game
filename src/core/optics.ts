@@ -3,12 +3,14 @@ import {
   canPlayerStandAt,
   cloneCoord,
   cloneGameState,
+  compareCoords,
   coordEquals,
   coordKey,
   inBounds,
   isActiveSupportAt,
   isBlockSupportedAt,
   isBridgeType,
+  isRaisedLiftPillarAt,
   stepCoord,
 } from './grid';
 import {
@@ -20,13 +22,15 @@ import {
   type EmitterDef,
   type GameState,
   type LevelDefinition,
+  type LevelTile,
   type PrismFacing,
   type PrismRuntime,
   type RejectReason,
+  type SplitterRuntime,
 } from './types';
 
 /**
- * 4-facing L-shaped prism reflection table (§3.3).
+ * 4-facing L-shaped prism reflection table (§3.3.3).
  * `inDir` is the incoming beam's travel direction vector.
  * Returns outgoing travel direction, or null if hitting the brass backplate.
  *
@@ -46,6 +50,27 @@ export function reflectPrism(facing: PrismFacing, inDir: Dir): Dir | null {
   return PRISM_REFLECTION_TABLE[facing][inDir] ?? null;
 }
 
+/**
+ * 4-facing T-shaped beam splitter reflection table (§3.3.4).
+ * `facing` is the main central opening direction (0: N, 1: E, 2: S, 3: W).
+ * `inDir` is the incoming beam's travel direction vector.
+ *
+ * - 0 (N): S -> [E, W], W -> [N], E -> [N], N -> []
+ * - 1 (E): W -> [N, S], N -> [E], S -> [E], E -> []
+ * - 2 (S): N -> [E, W], E -> [S], W -> [S], S -> []
+ * - 3 (W): E -> [N, S], S -> [W], N -> [W], W -> []
+ */
+const SPLITTER_REFLECTION_TABLE: Record<PrismFacing, Record<Dir, readonly Dir[]>> = {
+  0: { S: ['E', 'W'], W: ['N'], E: ['N'], N: [] },
+  1: { W: ['N', 'S'], N: ['E'], S: ['E'], E: [] },
+  2: { N: ['E', 'W'], E: ['S'], W: ['S'], S: [] },
+  3: { E: ['N', 'S'], S: ['W'], N: ['W'], W: [] },
+};
+
+export function reflectSplitter(facing: PrismFacing, inDir: Dir): readonly Dir[] {
+  return SPLITTER_REFLECTION_TABLE[facing][inDir];
+}
+
 export function rotatePrismFacing(facing: PrismFacing): PrismFacing {
   return ((facing + 1) % 4) as PrismFacing;
 }
@@ -56,6 +81,7 @@ function buildEntityMaps(
 ): {
   emitterMap: Map<string, EmitterDef>;
   prismMap: Map<string, PrismRuntime>;
+  splitterMap: Map<string, SplitterRuntime>;
   blockMap: Map<string, { id: string; pos: Coord3D }>;
 } {
   const emitterMap = new Map<string, EmitterDef>();
@@ -73,20 +99,40 @@ function buildEntityMaps(
     });
   }
 
+  const splitterMap = new Map<string, SplitterRuntime>();
+  for (const splitter of level.splitters ?? []) {
+    const facing = state.splitterFacings[splitter.id] ?? splitter.facing;
+    splitterMap.set(coordKey(splitter.pos), {
+      id: splitter.id,
+      pos: splitter.pos,
+      facing,
+    });
+  }
+
   const blockMap = new Map<string, { id: string; pos: Coord3D }>();
   for (const block of state.blocks) {
     blockMap.set(coordKey(block.pos), block);
   }
 
-  return { emitterMap, prismMap, blockMap };
+  return { emitterMap, prismMap, splitterMap, blockMap };
+}
+
+function buildActiveLiftsSet(level: LevelDefinition, state: GameState): Set<string> {
+  const activeLifts = new Set<string>();
+  for (const tile of level.tiles) {
+    if (tile.type !== 'lightLift') continue;
+    const key = coordKey(tile.pos);
+    if (state.liftStates[key]) {
+      activeLifts.add(key);
+    }
+  }
+  return activeLifts;
 }
 
 /**
- * Computes beams, litCoords, and activeBridges for a given GameState.
- * Notice bridge solidity depends on litCoords (lightBridge real iff (x,y+1,z) lit;
- * shadowBridge real iff (x,y+1,z) NOT lit). Because a beam on layer `y` might pass
- * through a bridge tile located AT layer `y`, we resolve light <-> bridge solidity
- * to a local optical fixed point (or pass activeBridges from prior evaluation).
+ * Computes beams, litCoords, activeBridges, and activeLifts for a given GameState.
+ * Raised lightLift pillars at `(x, y + 1, z)` light first (maintaining raised state)
+ * and then block same-layer beams behind them.
  */
 export function computeOpticsWorld(
   level: LevelDefinition,
@@ -94,7 +140,8 @@ export function computeOpticsWorld(
   prevActiveBridges?: Set<string>,
 ): DerivedWorld {
   const tileMap = buildTileMap(level.tiles);
-  const { emitterMap, prismMap, blockMap } = buildEntityMaps(level, state);
+  const { emitterMap, prismMap, splitterMap, blockMap } = buildEntityMaps(level, state);
+  const activeLifts = buildActiveLiftsSet(level, state);
 
   // Initialize active bridges from previous state if provided; otherwise shadowBridges default real
   const activeBridges = new Set<string>();
@@ -140,12 +187,12 @@ export function computeOpticsWorld(
       }
       visitedBeamStates.add(stateKey);
 
-      // Rule §3.3.1: Light FIRST, then check blocking/reflection
+      // Rule §3.3.1: Light FIRST, then check blocking/reflection/splitting
       litCoords.add(cKey);
       cells.push(cloneCoord(current));
       lastPos = current;
 
-      // 1. Prism: light then reflect or backplate-block
+      // 1. L-Prism: light then reflect or backplate-block
       const prism = prismMap.get(cKey);
       if (prism) {
         terminatedBy = 'prism';
@@ -156,16 +203,31 @@ export function computeOpticsWorld(
         break;
       }
 
-      // 2. Emitter or Block: light then block
-      if (emitterMap.has(cKey) || blockMap.has(cKey)) {
+      // 2. T-Splitter: light then split/merge or backplate-block
+      const splitter = splitterMap.get(cKey);
+      if (splitter) {
+        terminatedBy = 'splitter';
+        const outDirs = reflectSplitter(splitter.facing, ray.dir);
+        for (const outDir of outDirs) {
+          queue.push({ origin: cloneCoord(current), dir: outDir });
+        }
+        break;
+      }
+
+      // 3. Emitter, Block, or Raised LightLift Pillar: light then block
+      if (
+        emitterMap.has(cKey) ||
+        blockMap.has(cKey) ||
+        isRaisedLiftPillarAt(current, { tileMap, activeLifts })
+      ) {
         terminatedBy = 'block';
         break;
       }
 
-      // 3. Static tiles at this same layer y
+      // 4. Static tiles at this same layer y
       const tile = tileMap.get(cKey);
       if (tile) {
-        if (tile.type === 'solid' || tile.type === 'stair') {
+        if (tile.type === 'solid' || tile.type === 'stair' || tile.type === 'lightLift') {
           terminatedBy = 'block';
           break;
         }
@@ -177,7 +239,7 @@ export function computeOpticsWorld(
         // Virtual bridge is transparent
       }
 
-      // 4. Player and Goal are transparent (do not block)
+      // 5. Player and Goal are transparent (do not block)
       current = stepCoord(current, ray.dir);
     }
 
@@ -211,15 +273,68 @@ export function computeOpticsWorld(
     tileMap,
     emitterMap,
     prismMap,
+    splitterMap,
     blockMap,
     litCoords,
     activeBridges: nextActiveBridges,
+    activeLifts,
     beams,
   };
 }
 
 function serializeSet(set: Set<string>): string {
   return [...set].sort().join('|');
+}
+
+function getSortedLightLifts(level: LevelDefinition): LevelTile[] {
+  return level.tiles
+    .filter((t) => t.type === 'lightLift')
+    .sort((a, b) => compareCoords(a.pos, b.pos));
+}
+
+function hasLiftCellConflict(
+  level: LevelDefinition,
+  working: GameState,
+  world: DerivedWorld,
+  targetPos: Coord3D,
+  movingKind: 'player' | 'block',
+  movingBlockId?: string,
+): boolean {
+  if (!inBounds(targetPos, level.gridSize)) return true;
+  const targetKey = coordKey(targetPos);
+  if (
+    world.tileMap.has(targetKey) ||
+    world.emitterMap.has(targetKey) ||
+    world.prismMap.has(targetKey) ||
+    world.splitterMap.has(targetKey)
+  ) {
+    return true;
+  }
+  const existingBlock = world.blockMap.get(targetKey);
+  if (existingBlock && existingBlock.id !== movingBlockId) {
+    return true;
+  }
+  if (movingKind === 'block') {
+    if (coordEquals(targetPos, working.playerPos) || coordEquals(targetPos, level.goal)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function hasPendingLiftTransition(
+  lifts: readonly LevelTile[],
+  working: GameState,
+  world: DerivedWorld,
+): boolean {
+  for (const lift of lifts) {
+    const liftKey = coordKey(lift.pos);
+    const sensorKey = coordKey([lift.pos[0], lift.pos[1] + 1, lift.pos[2]]);
+    const wasRaised = Boolean(working.liftStates[liftKey]);
+    const nextRaised = world.litCoords.has(sensorKey);
+    if (wasRaised !== nextRaised) return true;
+  }
+  return false;
 }
 
 export interface ResolveSuccess {
@@ -239,9 +354,10 @@ export type ResolveResult = ResolveSuccess | ResolveFailure;
  * Unified fixed-point resolution loop (§3.4.2 & §3.4.3).
  * Accepts a full draft GameState (never mutating the caller's state), runs up to
  * MAX_FIXED_POINT_ROUNDS (16) iterations of:
- *   1. Recompute beams, litCoords, and activeBridges
- *   2. Sort blocks bottom-up (ascending y) and drop unsupported blocks along -y
- *   3. Exit when no block moved and bridge states did not change
+ *   1. Recompute beams, litCoords, and activeBridges (respecting raised lift pillars)
+ *   2. Settle lightLifts (vertical carry of player/block + collision rollback)
+ *   3. Sort blocks bottom-up (ascending y) and drop unsupported blocks along -y
+ *   4. Exit when no entity moved and bridge/lift states stabilized
  *
  * Returns exact RejectReason on any illegal condition so callers can atomically roll back.
  */
@@ -252,6 +368,14 @@ export function resolveFixedPoint(
   maxRounds = MAX_FIXED_POINT_ROUNDS,
 ): ResolveResult {
   const working = cloneGameState(draftState);
+  const lifts = getSortedLightLifts(level);
+  for (const lift of lifts) {
+    const key = coordKey(lift.pos);
+    if (working.liftStates[key] === undefined) {
+      working.liftStates[key] = false;
+    }
+  }
+
   let activeHint = prevActiveBridges;
 
   for (let round = 0; round < maxRounds; round++) {
@@ -260,13 +384,77 @@ export function resolveFixedPoint(
     const bridgeChangedFromHint =
       activeHint !== undefined && bridgeSigAfterOptics !== serializeSet(activeHint);
 
-    // Sort blocks bottom-up (ascending y, deterministic tie-breaker by id)
+    let anyEntityMoved = false;
+    let anyLiftChanged = false;
+
+    // Step 2: Settle each lightLift(x, y, z) using litCoords at (x, y + 1, z)
+    for (const lift of lifts) {
+      const [lx, ly, lz] = lift.pos;
+      const liftKey = coordKey(lift.pos);
+      const lowPos: Coord3D = [lx, ly + 1, lz];
+      const highPos: Coord3D = [lx, ly + 2, lz];
+      const lowKey = coordKey(lowPos);
+      const highKey = coordKey(highPos);
+
+      const wasRaised = Boolean(working.liftStates[liftKey]);
+      const nextRaised = world.litCoords.has(lowKey);
+
+      if (!wasRaised && nextRaised) {
+        // Rising: false -> true
+        const playerOnLow = coordEquals(working.playerPos, lowPos);
+        const blockOnLow = world.blockMap.get(lowKey);
+
+        if (playerOnLow) {
+          if (hasLiftCellConflict(level, working, world, highPos, 'player')) {
+            return { ok: false, reason: 'COLLISION_OR_OCCUPIED' };
+          }
+          working.playerPos = cloneCoord(highPos);
+          anyEntityMoved = true;
+        } else if (blockOnLow) {
+          if (hasLiftCellConflict(level, working, world, highPos, 'block', blockOnLow.id)) {
+            return { ok: false, reason: 'COLLISION_OR_OCCUPIED' };
+          }
+          world.blockMap.delete(lowKey);
+          blockOnLow.pos = cloneCoord(highPos);
+          world.blockMap.set(highKey, blockOnLow);
+          anyEntityMoved = true;
+        }
+
+        working.liftStates[liftKey] = true;
+        world.activeLifts.add(liftKey);
+        anyLiftChanged = true;
+      } else if (wasRaised && !nextRaised) {
+        // Lowering: true -> false
+        working.liftStates[liftKey] = false;
+        world.activeLifts.delete(liftKey);
+        anyLiftChanged = true;
+
+        const playerOnHigh = coordEquals(working.playerPos, highPos);
+        const blockOnHigh = world.blockMap.get(highKey);
+
+        if (playerOnHigh) {
+          if (hasLiftCellConflict(level, working, world, lowPos, 'player')) {
+            return { ok: false, reason: 'COLLISION_OR_OCCUPIED' };
+          }
+          working.playerPos = cloneCoord(lowPos);
+          anyEntityMoved = true;
+        } else if (blockOnHigh) {
+          if (hasLiftCellConflict(level, working, world, lowPos, 'block', blockOnHigh.id)) {
+            return { ok: false, reason: 'COLLISION_OR_OCCUPIED' };
+          }
+          world.blockMap.delete(highKey);
+          blockOnHigh.pos = cloneCoord(lowPos);
+          world.blockMap.set(lowKey, blockOnHigh);
+          anyEntityMoved = true;
+        }
+      }
+    }
+
+    // Step 3: Sort blocks bottom-up (ascending y, deterministic tie-breaker by id) and apply gravity
     const sortedBlocks = [...working.blocks].sort((a, b) => {
       if (a.pos[1] !== b.pos[1]) return a.pos[1] - b.pos[1];
       return a.id.localeCompare(b.id);
     });
-
-    let anyBlockMoved = false;
 
     for (const block of sortedBlocks) {
       if (isBlockSupportedAt(world, block.pos)) {
@@ -285,7 +473,7 @@ export function resolveFixedPoint(
         const belowPos: Coord3D = [bx, nextY, bz];
         const belowKey = coordKey(belowPos);
 
-        // 1. Supported landing surface (solid or active bridge)
+        // 1. Supported landing surface (solid, active bridge, low lightLift base, or raised lightLift pillar)
         if (isActiveSupportAt(belowPos, world)) {
           // Block wants to rest at [bx, curY, bz].
           // Forbidden if resting inside a virtual bridge's reserved volume (§3.2 footnote 1).
@@ -296,7 +484,7 @@ export function resolveFixedPoint(
           break;
         }
 
-        // 2. Non-supporting / non-enterable obstacles: stair, emitter, prism, another block, goal, player
+        // 2. Non-supporting / non-enterable obstacles: stair, emitter, prism, splitter, another block, goal, player
         const belowTile = world.tileMap.get(belowKey);
         const belowIsVirtualBridge =
           belowTile !== undefined && isBridgeType(belowTile.type) && !world.activeBridges.has(belowKey);
@@ -305,6 +493,7 @@ export function resolveFixedPoint(
           (belowTile && !belowIsVirtualBridge) ||
           world.emitterMap.has(belowKey) ||
           world.prismMap.has(belowKey) ||
+          world.splitterMap.has(belowKey) ||
           (world.blockMap.has(belowKey) && world.blockMap.get(belowKey)!.id !== block.id) ||
           coordEquals(belowPos, level.goal) ||
           coordEquals(belowPos, working.playerPos)
@@ -320,28 +509,35 @@ export function resolveFixedPoint(
         world.blockMap.delete(coordKey(block.pos));
         block.pos = [bx, curY, bz];
         world.blockMap.set(coordKey(block.pos), block);
-        anyBlockMoved = true;
+        anyEntityMoved = true;
       }
     }
 
-    // Check if optics/bridges settle with current block positions
+    // Step 4: Check if optics, bridges, and lifts settle with current positions
     const settledWorld = computeOpticsWorld(level, working, world.activeBridges);
     const settledSig = serializeSet(settledWorld.activeBridges);
+    const pendingLift = hasPendingLiftTransition(lifts, working, settledWorld);
 
-    if (!anyBlockMoved && settledSig === bridgeSigAfterOptics && !bridgeChangedFromHint) {
+    if (
+      !anyEntityMoved &&
+      !anyLiftChanged &&
+      !pendingLift &&
+      settledSig === bridgeSigAfterOptics &&
+      !bridgeChangedFromHint
+    ) {
       // Final invariant verification after convergence:
       // 1. Player must remain supported
       if (!canPlayerStandAt(level, settledWorld, working.playerPos)) {
         return { ok: false, reason: 'PLAYER_UNSUPPORTED' };
       }
 
-      // 2. Every block must be in bounds, supported, and not occupying a reserved bridge cell
+      // 2. Every block must be in bounds, supported, and not occupying a tile or raised lift pillar
       for (const b of working.blocks) {
         if (!inBounds(b.pos, level.gridSize)) {
           return { ok: false, reason: 'OUT_OF_BOUNDS' };
         }
         const bTile = settledWorld.tileMap.get(coordKey(b.pos));
-        if (bTile) {
+        if (bTile || isRaisedLiftPillarAt(b.pos, settledWorld)) {
           return { ok: false, reason: 'COLLISION_OR_OCCUPIED' };
         }
         if (!isBlockSupportedAt(settledWorld, b.pos)) {

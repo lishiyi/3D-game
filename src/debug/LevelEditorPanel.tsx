@@ -15,6 +15,7 @@ type BrushTool =
   | { kind: 'tile'; tileType: TileType }
   | { kind: 'emitter' }
   | { kind: 'prism' }
+  | { kind: 'splitter' }
   | { kind: 'block' }
   | { kind: 'playerStart' }
   | { kind: 'goal' };
@@ -27,6 +28,12 @@ const FACING_LABELS: Record<PrismFacing, string> = {
   2: 'SW └',
   3: 'WN ┌',
 };
+const SPLITTER_FACING_LABELS: Record<PrismFacing, string> = {
+  0: 'N ↑',
+  1: 'E →',
+  2: 'S ↓',
+  3: 'W ←',
+};
 
 interface LevelEditorPanelProps {
   initialLevel: LevelDefinition;
@@ -34,7 +41,9 @@ interface LevelEditorPanelProps {
 }
 
 function cloneLevel(level: LevelDefinition): LevelDefinition {
-  return JSON.parse(JSON.stringify(level)) as LevelDefinition;
+  const copy = JSON.parse(JSON.stringify(level)) as LevelDefinition;
+  if (!copy.splitters) copy.splitters = [];
+  return copy;
 }
 
 export function LevelEditorPanel({ initialLevel, onPlaytest }: LevelEditorPanelProps) {
@@ -67,10 +76,13 @@ export function LevelEditorPanel({ initialLevel, onPlaytest }: LevelEditorPanelP
     const pos: Coord3D = [x, y, z];
     setDraft((prev) => {
       const next = cloneLevel(prev);
+      const splitters = next.splitters ?? [];
+      next.splitters = splitters;
       const removeAtPos = () => {
         next.tiles = next.tiles.filter((t) => !coordEquals(t.pos, pos));
         next.emitters = next.emitters.filter((e) => !coordEquals(e.pos, pos));
         next.prisms = next.prisms.filter((p) => !coordEquals(p.pos, pos));
+        next.splitters = (next.splitters ?? []).filter((s) => !coordEquals(s.pos, pos));
         next.blocks = next.blocks.filter((b) => !coordEquals(b.pos, pos));
       };
 
@@ -109,6 +121,21 @@ export function LevelEditorPanel({ initialLevel, onPlaytest }: LevelEditorPanelP
         removeAtPos();
         next.prisms.push({
           id: `p${next.prisms.length + 1}_${x}_${y}_${z}`,
+          pos,
+          facing: facingParam,
+        });
+        return next;
+      }
+
+      if (brush.kind === 'splitter') {
+        const existing = splitters.find((s) => coordEquals(s.pos, pos));
+        if (existing) {
+          existing.facing = ((existing.facing + 1) % 4) as PrismFacing;
+          return next;
+        }
+        removeAtPos();
+        next.splitters.push({
+          id: `s${next.splitters.length + 1}_${x}_${y}_${z}`,
           pos,
           facing: facingParam,
         });
@@ -187,6 +214,12 @@ export function LevelEditorPanel({ initialLevel, onPlaytest }: LevelEditorPanelP
           p.pos[1] < next.gridSize[1] &&
           p.pos[2] < next.gridSize[2],
       );
+      next.splitters = (next.splitters ?? []).filter(
+        (s) =>
+          s.pos[0] < next.gridSize[0] &&
+          s.pos[1] < next.gridSize[1] &&
+          s.pos[2] < next.gridSize[2],
+      );
       next.blocks = next.blocks.filter(
         (b) =>
           b.pos[0] < next.gridSize[0] &&
@@ -204,6 +237,7 @@ export function LevelEditorPanel({ initialLevel, onPlaytest }: LevelEditorPanelP
   const tileByKey = new Map(draft.tiles.map((t) => [coordKey(t.pos), t]));
   const emitterByKey = new Map(draft.emitters.map((e) => [coordKey(e.pos), e]));
   const prismByKey = new Map(draft.prisms.map((p) => [coordKey(p.pos), p]));
+  const splitterByKey = new Map((draft.splitters ?? []).map((s) => [coordKey(s.pos), s]));
   const blockByKey = new Map(draft.blocks.map((b) => [coordKey(b.pos), b]));
 
   return (
@@ -339,9 +373,11 @@ export function LevelEditorPanel({ initialLevel, onPlaytest }: LevelEditorPanelP
               { label: '石膏 #', tool: { kind: 'tile', tileType: 'solid' } },
               { label: '光藤 L', tool: { kind: 'tile', tileType: 'lightBridge' } },
               { label: '幽影 S', tool: { kind: 'tile', tileType: 'shadowBridge' } },
+              { label: '浮台 F', tool: { kind: 'tile', tileType: 'lightLift' } },
               { label: '阶梯 ↗', tool: { kind: 'tile', tileType: 'stair' } },
               { label: '光源 E', tool: { kind: 'emitter' } },
               { label: '棱镜 P', tool: { kind: 'prism' } },
+              { label: '分光 T', tool: { kind: 'splitter' } },
               { label: '遮光石 B', tool: { kind: 'block' } },
               { label: '起点 @', tool: { kind: 'playerStart' } },
               { label: '终点 G', tool: { kind: 'goal' } },
@@ -384,9 +420,11 @@ export function LevelEditorPanel({ initialLevel, onPlaytest }: LevelEditorPanelP
           </div>
         )}
 
-        {brush.kind === 'prism' && (
+        {(brush.kind === 'prism' || brush.kind === 'splitter') && (
           <div className="mt-2 flex items-center gap-1.5">
-            <span className="text-[#6B645A]">棱镜开口：</span>
+            <span className="text-[#6B645A]">
+              {brush.kind === 'splitter' ? '分光主口：' : '棱镜开口：'}
+            </span>
             {([0, 1, 2, 3] as PrismFacing[]).map((f) => (
               <button
                 key={f}
@@ -396,7 +434,7 @@ export function LevelEditorPanel({ initialLevel, onPlaytest }: LevelEditorPanelP
                   facingParam === f ? 'bg-[#4A4238] text-[#7FE7DC]' : 'bg-[#EDE8DF] text-[#2B303A]'
                 }`}
               >
-                {FACING_LABELS[f]}
+                {brush.kind === 'splitter' ? SPLITTER_FACING_LABELS[f] : FACING_LABELS[f]}
               </button>
             ))}
           </div>
@@ -420,7 +458,7 @@ export function LevelEditorPanel({ initialLevel, onPlaytest }: LevelEditorPanelP
             y = {y}
           </button>
         ))}
-        <span className="ml-auto text-[11px] text-[#6B645A]">点击格子涂抹 · 同格再点棱镜旋转</span>
+        <span className="ml-auto text-[11px] text-[#6B645A]">点击格子涂抹 · 同格再点棱镜/分光镜旋转</span>
       </div>
 
       {/* Editor Grid */}
@@ -440,6 +478,7 @@ export function LevelEditorPanel({ initialLevel, onPlaytest }: LevelEditorPanelP
               const belowTile = belowKey ? tileByKey.get(belowKey) : undefined;
               const emitter = emitterByKey.get(key);
               const prism = prismByKey.get(key);
+              const splitter = splitterByKey.get(key);
               const block = blockByKey.get(key);
               const isStart = coordEquals(draft.playerStart, [x, activeY, z]);
               const isGoal = coordEquals(draft.goal, [x, activeY, z]);
@@ -456,6 +495,9 @@ export function LevelEditorPanel({ initialLevel, onPlaytest }: LevelEditorPanelP
               } else if (tile?.type === 'shadowBridge') {
                 bg = 'bg-[#4B5C8F]/50 border-[#2C3A63] border-dashed text-white';
                 label = 'S';
+              } else if (tile?.type === 'lightLift') {
+                bg = 'bg-[#5E6B68] border-[#D8A84E] text-[#EFE8D8]';
+                label = 'F';
               } else if (tile?.type === 'stair') {
                 bg = 'bg-[#C86D51] border-[#8A442E] text-white';
                 label = DIR_ARROWS[tile.climbDir ?? 'E'];
@@ -482,12 +524,17 @@ export function LevelEditorPanel({ initialLevel, onPlaytest }: LevelEditorPanelP
                       P{prism.facing}
                     </span>
                   )}
+                  {splitter && (
+                    <span className="rounded-xs bg-[#1E4E54] px-1 text-[10px] text-[#6CE5E8]">
+                      T{splitter.facing}
+                    </span>
+                  )}
                   {block && (
                     <span className="rounded-xs bg-[#2B303A] px-1 text-[10px] text-white">B</span>
                   )}
                   {isStart && <span className="text-[#D97706]">@</span>}
                   {isGoal && <span className="text-[#D95B43]">G</span>}
-                  {!emitter && !prism && !block && !isStart && !isGoal && label && (
+                  {!emitter && !prism && !splitter && !block && !isStart && !isGoal && label && (
                     <span>{label}</span>
                   )}
                 </button>

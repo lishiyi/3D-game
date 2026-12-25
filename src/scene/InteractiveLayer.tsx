@@ -7,9 +7,11 @@ import { animationClock, useGameStore } from '../store/useGameStore';
 import {
   createDashedBridgeGeometry,
   dirToRotationY,
+  easeLift,
   NOOP_RAYCAST,
   pointerGesture,
 } from './sceneUtils';
+import { LightLiftMesh, SplitterMesh } from './Phase2Mechanisms';
 
 const BRIDGE_DASHED_GEOM = createDashedBridgeGeometry(0.92, 0.24, 0.92);
 
@@ -406,8 +408,12 @@ function InkstoneBlockMesh({
             wz = THREE.MathUtils.lerp(animEntry.mid[2], animEntry.to[2], dropEase);
           }
         } else {
-          const isVerticalDrop = animEntry.from[1] !== animEntry.to[1];
-          const eased = isVerticalDrop ? t * t : 1 - Math.pow(1 - t, 2);
+          const isVerticalDrop = !animEntry.isLiftCarry && animEntry.from[1] !== animEntry.to[1];
+          const eased = animEntry.isLiftCarry
+            ? easeLift(t)
+            : isVerticalDrop
+              ? t * t
+              : 1 - Math.pow(1 - t, 2);
           wx = THREE.MathUtils.lerp(animEntry.from[0], animEntry.to[0], eased);
           wy = THREE.MathUtils.lerp(animEntry.from[1], animEntry.to[1], eased);
           wz = THREE.MathUtils.lerp(animEntry.from[2], animEntry.to[2], eased);
@@ -597,16 +603,22 @@ export function InteractiveLayer() {
   const activeAnimation = useGameStore((s) => s.activeAnimation);
   const visualPhase = useGameStore((s) => s.visualPhase);
   const pendingPrismSelection = useGameStore((s) => s.pendingPrismSelection);
+  const pendingSplitterSelection = useGameStore((s) => s.pendingSplitterSelection);
   const pendingBlockPush = useGameStore((s) => s.pendingBlockPush);
 
   const moveTo = useGameStore((s) => s.moveTo);
   const interactPrism = useGameStore((s) => s.interactPrism);
+  const interactSplitter = useGameStore((s) => s.interactSplitter);
   const interactBlock = useGameStore((s) => s.interactBlock);
 
   const displayWorld = visualPhase === 'walk' && activeAnimation ? activeAnimation.preWorld : world;
 
   const bridgeTiles = useMemo(
     () => level.tiles.filter((t) => t.type === 'lightBridge' || t.type === 'shadowBridge'),
+    [level.tiles],
+  );
+  const lightLiftTiles = useMemo(
+    () => level.tiles.filter((t) => t.type === 'lightLift'),
     [level.tiles],
   );
 
@@ -621,6 +633,20 @@ export function InteractiveLayer() {
             key={key}
             tile={tile}
             isReal={isReal}
+            onSelectTop={moveTo}
+          />
+        );
+      })}
+
+      {/* Light-Activated Lift Platforms */}
+      {lightLiftTiles.map((tile) => {
+        const key = coordKey(tile.pos);
+        const isRaised = displayWorld.activeLifts.has(key);
+        return (
+          <LightLiftMesh
+            key={key}
+            tile={tile}
+            isRaised={isRaised}
             onSelectTop={moveTo}
           />
         );
@@ -641,6 +667,20 @@ export function InteractiveLayer() {
             facing={facing}
             isSelected={pendingPrismSelection?.prismId === prism.id}
             onInteract={(id) => interactPrism(id)}
+          />
+        );
+      })}
+
+      {/* 4-Facing T-Splitters */}
+      {(level.splitters ?? []).map((splitter) => {
+        const facing = state.splitterFacings[splitter.id] ?? splitter.facing;
+        return (
+          <SplitterMesh
+            key={splitter.id}
+            splitter={splitter}
+            facing={facing}
+            isSelected={pendingSplitterSelection?.splitterId === splitter.id}
+            onInteract={(id) => interactSplitter(id)}
           />
         );
       })}

@@ -92,7 +92,7 @@ test.beforeAll(() => {
   fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 });
 
-test('Case 1: deterministic full-level screenshots (L01-L03 initial & won) with pixel validation', async ({
+test('Case 1: deterministic full-level screenshots (L01-L05 initial & won) with pixel validation', async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -110,6 +110,8 @@ test('Case 1: deterministic full-level screenshots (L01-L03 initial & won) with 
     { id: 'level01', preset: 'iso-se', expectedMoves: 2 },
     { id: 'level02', preset: 'iso-se', expectedMoves: 2 },
     { id: 'level03', preset: 'iso-se', expectedMoves: 3 },
+    { id: 'level04', preset: 'iso-se', expectedMoves: 2 },
+    { id: 'level05', preset: 'iso-se', expectedMoves: 2 },
   ];
 
   for (const lvl of levels) {
@@ -141,6 +143,17 @@ test('Case 1: deterministic full-level screenshots (L01-L03 initial & won) with 
     for (let guard = 0; guard < 12; guard += 1) {
       const state = await page.evaluate(() => window.__GAME_DEBUG__!.getState());
       if (state.isWon) break;
+
+      const isBeforeGoal = await page.evaluate(() => {
+        const res = window.__GAME_DEBUG__!.solveCurrentLevel();
+        return res.status === 'solvable' && res.steps?.length === 1 && res.steps[0]?.type === 'moveToGoal';
+      });
+      if (isBeforeGoal) {
+        await page.screenshot({
+          path: path.join(SCREENSHOT_DIR, `${lvl.id}-active.png`),
+          animations: 'disabled',
+        });
+      }
 
       const applied = await page.evaluate(async () => {
         const dbg = window.__GAME_DEBUG__!;

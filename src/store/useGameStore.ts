@@ -1,12 +1,12 @@
 import { create } from 'zustand';
 import { applyAction, calcStars, deriveWorld, initState } from '../core/engine';
-import { cloneCoord, cloneGameState, coordEquals, stepCoord } from '../core/grid';
+import { cloneCoord, cloneGameState, coordEquals, coordKey, stepCoord } from '../core/grid';
 import {
   computeReachable,
   getReachableBlockPushDirs,
   getReachablePrismStandPositions,
 } from '../core/pathfinding';
-import { canonicalStateKey, solveFromState } from '../core/solver';
+import { canonicalStateKey, computeStateHash, solveFromState } from '../core/solver';
 import {
   REJECT_MESSAGES,
   type CameraPreset,
@@ -22,6 +22,7 @@ import {
   type StarRating,
 } from '../core/types';
 import { getLevelById, LEVELS } from '../levels';
+import { invalidateSolverRequests, scheduleSolverCheck } from '../workers/solverClient';
 
 const STORAGE_KEY = 'helio-terrarium-stars-v1';
 export const CURRENT_LEVEL_STORAGE_KEY = 'helio-terrarium:current-level';
@@ -108,7 +109,7 @@ export interface RejectToast {
 
 export interface RejectShake {
   id: number;
-  targetType: 'prism' | 'block' | 'player';
+  targetType: 'prism' | 'splitter' | 'block' | 'player';
   targetId?: string;
 }
 
@@ -119,6 +120,11 @@ export interface FirstPushAnchor {
 
 export interface PendingPrismSelection {
   prismId: string;
+  standPositions: Coord3D[];
+}
+
+export interface PendingSplitterSelection {
+  splitterId: string;
   standPositions: Coord3D[];
 }
 
@@ -133,21 +139,43 @@ export interface PrismAnim {
   toFacing: PrismFacing;
 }
 
+export interface SplitterAnim {
+  splitterId: string;
+  fromFacing: PrismFacing;
+  toFacing: PrismFacing;
+}
+
+export interface LiftAnim {
+  liftKey: string;
+  pos: Coord3D;
+  fromRaised: boolean;
+  toRaised: boolean;
+}
+
+export interface PlayerLiftAnim {
+  from: Coord3D;
+  to: Coord3D;
+}
+
 export interface BlockAnim {
   blockId: string;
   from: Coord3D;
   mid?: Coord3D;
   to: Coord3D;
+  isLiftCarry?: boolean;
 }
 
 export interface ActiveAnimation {
   id: number;
-  kind: 'move' | 'rotatePrism' | 'pushBlock';
+  kind: 'move' | 'rotatePrism' | 'rotateSplitter' | 'pushBlock';
   playerPath: Coord3D[];
   preWorld: DerivedWorld;
   walkDurationSec: number;
   actionDurationSec: number;
   prismAnim?: PrismAnim;
+  splitterAnim?: SplitterAnim;
+  liftAnims: LiftAnim[];
+  playerLiftAnim?: PlayerLiftAnim;
   blockAnims: BlockAnim[];
 }
 
@@ -184,8 +212,10 @@ interface GameStore {
   hasPushedInLevel: boolean;
   firstPushAnchor: FirstPushAnchor | null;
   solverResult: SolverResult;
+  solverPending: boolean;
   hintStep: SolutionStep | null;
   pendingPrismSelection: PendingPrismSelection | null;
+  pendingSplitterSelection: PendingSplitterSelection | null;
   pendingBlockPush: PendingBlockPush | null;
   completedStars: Record<string, StarRating>;
 
@@ -203,6 +233,7 @@ interface GameStore {
   loadCustomLevel: (level: LevelDefinition) => void;
   moveTo: (target: Coord3D) => boolean;
   interactPrism: (prismId: string, explicitStandPos?: Coord3D) => boolean;
+  interactSplitter: (splitterId: string, explicitStandPos?: Coord3D) => boolean;
   interactBlock: (blockId: string, explicitDir?: Dir) => boolean;
   applyDebugSolutionStep: () => boolean;
   undo: () => boolean;
@@ -225,11 +256,45 @@ function makeLevelBundle(level: LevelDefinition) {
   return { state, world, solverResult };
 }
 
+function buildLiftAnims(
+  level: LevelDefinition,
+  prevState: GameState,
+  nextState: GameState,
+): LiftAnim[] {
+  const anims: LiftAnim[] = [];
+  for (const tile of level.tiles) {
+    if (tile.type !== 'lightLift') continue;
+    const liftKey = coordKey(tile.pos);
+    const fromRaised = Boolean(prevState.liftStates[liftKey]);
+    const toRaised = Boolean(nextState.liftStates[liftKey]);
+    if (fromRaised !== toRaised) {
+      anims.push({
+        liftKey,
+        pos: cloneCoord(tile.pos),
+        fromRaised,
+        toRaised,
+      });
+    }
+  }
+  return anims;
+}
+
+function buildPlayerLiftAnim(path: Coord3D[], nextPlayerPos: Coord3D): PlayerLiftAnim | undefined {
+  const standPos = path.length > 0 ? path[path.length - 1]! : undefined;
+  if (!standPos || coordEquals(standPos, nextPlayerPos)) return undefined;
+  return {
+    from: cloneCoord(standPos),
+    to: cloneCoord(nextPlayerPos),
+  };
+}
+
 function buildBlockAnims(
   prevState: GameState,
   nextState: GameState,
+  liftAnims: LiftAnim[],
   pushed?: { blockId: string; dir: Dir },
 ): BlockAnim[] {
+  const liftKeySet = new Set(liftAnims.map((l) => l.liftKey));
   const anims: BlockAnim[] = [];
   for (const nextB of nextState.blocks) {
     const prevB = prevState.blocks.find((b) => b.id === nextB.id);
@@ -241,11 +306,23 @@ function buildBlockAnims(
         mid = pushedPos;
       }
     }
+    const isVerticalSingleCell =
+      !mid &&
+      prevB.pos[0] === nextB.pos[0] &&
+      prevB.pos[2] === nextB.pos[2] &&
+      Math.abs(prevB.pos[1] - nextB.pos[1]) === 1;
+    const baseLiftKey = coordKey([
+      prevB.pos[0],
+      Math.min(prevB.pos[1], nextB.pos[1]) - 1,
+      prevB.pos[2],
+    ]);
+    const isLiftCarry = isVerticalSingleCell && liftKeySet.has(baseLiftKey);
     anims.push({
       blockId: nextB.id,
       from: cloneCoord(prevB.pos),
       mid,
       to: cloneCoord(nextB.pos),
+      isLiftCarry,
     });
   }
   return anims;
@@ -257,24 +334,32 @@ function createAnimationPayload(
   kind: ActiveAnimation['kind'],
   playerPath: Coord3D[],
   preWorld: DerivedWorld,
-  prismAnim?: PrismAnim,
-  blockAnims: BlockAnim[] = [],
+  opts: {
+    prismAnim?: PrismAnim;
+    splitterAnim?: SplitterAnim;
+    liftAnims?: LiftAnim[];
+    playerLiftAnim?: PlayerLiftAnim;
+    blockAnims?: BlockAnim[];
+  } = {},
 ): { activeAnimation: ActiveAnimation | null; visualPhase: 'idle' | 'walk' | 'action'; isIdle: boolean } {
   if (!sceneMounted) {
     return { activeAnimation: null, visualPhase: 'idle', isIdle: true };
   }
 
+  const liftAnims = opts.liftAnims ?? [];
+  const blockAnims = opts.blockAnims ?? [];
   const steps = Math.max(0, playerPath.length - 1);
   const speedScale = deterministicMode ? 0.35 : 1;
   const walkDurationSec = steps > 0 ? Math.min(0.9, Math.max(0.11, steps * 0.115)) * speedScale : 0;
 
   let actionDurationSec = 0;
-  if (kind === 'rotatePrism') {
-    const hasDrop = blockAnims.length > 0;
-    actionDurationSec = (hasDrop ? 0.34 : 0.22) * speedScale;
+  if (kind === 'rotatePrism' || kind === 'rotateSplitter') {
+    const hasVertical = blockAnims.length > 0 || liftAnims.length > 0;
+    actionDurationSec = (hasVertical ? 0.34 : 0.22) * speedScale;
   } else if (kind === 'pushBlock') {
-    const hasDrop = blockAnims.some((b) => b.mid !== undefined || b.from[1] !== b.to[1]);
-    actionDurationSec = (hasDrop ? 0.36 : 0.22) * speedScale;
+    const hasVertical =
+      liftAnims.length > 0 || blockAnims.some((b) => b.mid !== undefined || b.from[1] !== b.to[1]);
+    actionDurationSec = (hasVertical ? 0.36 : 0.22) * speedScale;
   }
 
   if (walkDurationSec <= 0 && actionDurationSec <= 0) {
@@ -293,7 +378,10 @@ function createAnimationPayload(
       preWorld,
       walkDurationSec,
       actionDurationSec,
-      prismAnim,
+      prismAnim: opts.prismAnim,
+      splitterAnim: opts.splitterAnim,
+      liftAnims,
+      playerLiftAnim: opts.playerLiftAnim,
       blockAnims,
     },
     visualPhase: walkDurationSec > 0 ? 'walk' : 'action',
@@ -324,8 +412,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
   hasPushedInLevel: false,
   firstPushAnchor: null,
   solverResult: initialBundle.solverResult,
+  solverPending: false,
   hintStep: null,
   pendingPrismSelection: null,
+  pendingSplitterSelection: null,
   pendingBlockPush: null,
   completedStars: readStoredStars(),
 
@@ -387,6 +477,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (!found) return;
     writeStoredLevelId(found.id);
     const bundle = makeLevelBundle(found);
+    invalidateSolverRequests(found, bundle.state);
     const preset: DebugCameraPreset = found.initialCameraPreset ?? 'iso-se';
     set({
       level: found,
@@ -406,14 +497,17 @@ export const useGameStore = create<GameStore>((set, get) => ({
       hasPushedInLevel: false,
       firstPushAnchor: null,
       solverResult: bundle.solverResult,
+      solverPending: false,
       hintStep: null,
       pendingPrismSelection: null,
+      pendingSplitterSelection: null,
       pendingBlockPush: null,
     });
   },
 
   loadCustomLevel: (level) => {
     const bundle = makeLevelBundle(level);
+    invalidateSolverRequests(level, bundle.state);
     const preset: DebugCameraPreset = level.initialCameraPreset ?? 'iso-se';
     set({
       level,
@@ -433,8 +527,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
       hasPushedInLevel: false,
       firstPushAnchor: null,
       solverResult: bundle.solverResult,
+      solverPending: false,
       hintStep: null,
       pendingPrismSelection: null,
+      pendingSplitterSelection: null,
       pendingBlockPush: null,
     });
   },
@@ -447,7 +543,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
 
     if (coordEquals(state.playerPos, target)) {
-      set({ pendingPrismSelection: null, pendingBlockPush: null });
+      set({
+        pendingPrismSelection: null,
+        pendingSplitterSelection: null,
+        pendingBlockPush: null,
+      });
       return true;
     }
 
@@ -455,6 +555,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (!res.ok) {
       set({
         pendingPrismSelection: null,
+        pendingSplitterSelection: null,
         pendingBlockPush: null,
         rejectToast: {
           id: ++toastSeq,
@@ -492,6 +593,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       isIdle: anim.isIdle,
       hintStep: null,
       pendingPrismSelection: null,
+      pendingSplitterSelection: null,
       pendingBlockPush: null,
       rejectToast: null,
       completedStars: nextStars,
@@ -526,6 +628,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       if (standPositions.length === 0) {
         set({
           pendingPrismSelection: null,
+          pendingSplitterSelection: null,
           pendingBlockPush: null,
           rejectToast: {
             id: ++toastSeq,
@@ -542,7 +645,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       }
 
       if (standPositions.length > 1) {
-        // Check if different reachable stand positions produce distinct post-rotation islands (cut-bridge)
+        // Check if different reachable stand positions produce distinct post-rotation islands (cut-bridge / lift-stand)
         const distinctSucceeding: Array<{ pos: Coord3D; key: string }> = [];
         const seenKeys = new Set<string>();
         const succeedingAll: Coord3D[] = [];
@@ -566,6 +669,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         if (distinctSucceeding.length > 1) {
           set({
             pendingPrismSelection: { prismId, standPositions: succeedingAll },
+            pendingSplitterSelection: null,
             pendingBlockPush: null,
             hintStep: null,
           });
@@ -590,6 +694,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (!res.ok) {
       set({
         pendingPrismSelection: null,
+        pendingSplitterSelection: null,
         pendingBlockPush: null,
         rejectToast: {
           id: ++toastSeq,
@@ -605,7 +710,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
       return false;
     }
 
-    const solverResult = solveFromState(level, res.state);
+    const scheduled = scheduleSolverCheck(level, res.state, deterministicMode, (result, hash) => {
+      const current = get();
+      if (computeStateHash(current.level, current.state) !== hash) return;
+      set({ solverResult: result, solverPending: false });
+    });
+
     let nextStars = completedStars;
     if (res.state.isWon && !isCustomLevel) {
       const earned = calcStars(res.state.moves, level.parMoves);
@@ -617,17 +727,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
 
     const toFacing = res.state.prismFacings[prismId] ?? prism.facing;
-    const blockAnims = buildBlockAnims(state, res.state);
     const path = res.path ?? [];
-    const anim = createAnimationPayload(
-      sceneMounted,
-      deterministicMode,
-      'rotatePrism',
-      path,
-      world,
-      { prismId, fromFacing, toFacing },
+    const liftAnims = buildLiftAnims(level, state, res.state);
+    const playerLiftAnim = buildPlayerLiftAnim(path, res.state.playerPos);
+    const blockAnims = buildBlockAnims(state, res.state, liftAnims);
+    const anim = createAnimationPayload(sceneMounted, deterministicMode, 'rotatePrism', path, world, {
+      prismAnim: { prismId, fromFacing, toFacing },
+      liftAnims,
+      playerLiftAnim,
       blockAnims,
-    );
+    });
 
     set({
       state: res.state,
@@ -637,9 +746,166 @@ export const useGameStore = create<GameStore>((set, get) => ({
       activeAnimation: anim.activeAnimation,
       visualPhase: anim.visualPhase,
       isIdle: anim.isIdle,
-      solverResult,
+      solverResult: scheduled.syncResult ?? { status: 'unknown', visitedStates: 0 },
+      solverPending: scheduled.syncResult === null,
       hintStep: null,
       pendingPrismSelection: null,
+      pendingSplitterSelection: null,
+      pendingBlockPush: null,
+      rejectToast: null,
+      completedStars: nextStars,
+    });
+    return true;
+  },
+
+  interactSplitter: (splitterId, explicitStandPos) => {
+    const {
+      level,
+      state,
+      world,
+      undoStack,
+      completedStars,
+      isCustomLevel,
+      sceneMounted,
+      deterministicMode,
+      isIdle,
+    } = get();
+    if (!isIdle) {
+      set({ activeAnimation: null, visualPhase: 'idle', isIdle: true });
+    }
+
+    const splitter = (level.splitters ?? []).find((s) => s.id === splitterId);
+    if (!splitter) return false;
+
+    let chosenStandPos = explicitStandPos;
+
+    if (!chosenStandPos) {
+      const bfs = computeReachable(level, world, state.playerPos);
+      const standPositions = getReachablePrismStandPositions(bfs, splitter.pos);
+      if (standPositions.length === 0) {
+        set({
+          pendingPrismSelection: null,
+          pendingSplitterSelection: null,
+          pendingBlockPush: null,
+          rejectToast: {
+            id: ++toastSeq,
+            reason: 'UNREACHABLE',
+            message: REJECT_MESSAGES.UNREACHABLE,
+          },
+          rejectShake: {
+            id: ++shakeSeq,
+            targetType: 'splitter',
+            targetId: splitterId,
+          },
+        });
+        return false;
+      }
+
+      if (standPositions.length > 1) {
+        const distinctSucceeding: Array<{ pos: Coord3D; key: string }> = [];
+        const seenKeys = new Set<string>();
+        const succeedingAll: Coord3D[] = [];
+
+        for (const pos of standPositions) {
+          const trial = applyAction(level, state, {
+            type: 'rotateSplitter',
+            splitterId,
+            standPos: pos,
+          });
+          if (!trial.ok) continue;
+          succeedingAll.push(pos);
+          const trialBfs = computeReachable(level, trial.world, trial.state.playerPos);
+          const cKey = canonicalStateKey(level, trial.state, trialBfs.reachable);
+          if (!seenKeys.has(cKey)) {
+            seenKeys.add(cKey);
+            distinctSucceeding.push({ pos, key: cKey });
+          }
+        }
+
+        if (distinctSucceeding.length > 1) {
+          set({
+            pendingSplitterSelection: { splitterId, standPositions: succeedingAll },
+            pendingPrismSelection: null,
+            pendingBlockPush: null,
+            hintStep: null,
+          });
+          return false;
+        }
+
+        chosenStandPos = succeedingAll[0] ?? standPositions[0];
+      } else {
+        chosenStandPos = standPositions[0];
+      }
+    }
+
+    const preSnapshot = cloneGameState(state);
+    const fromFacing = state.splitterFacings[splitterId] ?? splitter.facing;
+    const res = applyAction(level, state, {
+      type: 'rotateSplitter',
+      splitterId,
+      standPos: chosenStandPos,
+    });
+
+    if (!res.ok) {
+      set({
+        pendingPrismSelection: null,
+        pendingSplitterSelection: null,
+        pendingBlockPush: null,
+        rejectToast: {
+          id: ++toastSeq,
+          reason: res.reason,
+          message: REJECT_MESSAGES[res.reason],
+        },
+        rejectShake: {
+          id: ++shakeSeq,
+          targetType: 'splitter',
+          targetId: splitterId,
+        },
+      });
+      return false;
+    }
+
+    const scheduled = scheduleSolverCheck(level, res.state, deterministicMode, (result, hash) => {
+      const current = get();
+      if (computeStateHash(current.level, current.state) !== hash) return;
+      set({ solverResult: result, solverPending: false });
+    });
+
+    let nextStars = completedStars;
+    if (res.state.isWon && !isCustomLevel) {
+      const earned = calcStars(res.state.moves, level.parMoves);
+      const prev = completedStars[level.id] ?? 0;
+      if (earned > prev) {
+        nextStars = { ...completedStars, [level.id]: earned };
+        writeStoredStars(nextStars);
+      }
+    }
+
+    const toFacing = res.state.splitterFacings[splitterId] ?? splitter.facing;
+    const path = res.path ?? [];
+    const liftAnims = buildLiftAnims(level, state, res.state);
+    const playerLiftAnim = buildPlayerLiftAnim(path, res.state.playerPos);
+    const blockAnims = buildBlockAnims(state, res.state, liftAnims);
+    const anim = createAnimationPayload(sceneMounted, deterministicMode, 'rotateSplitter', path, world, {
+      splitterAnim: { splitterId, fromFacing, toFacing },
+      liftAnims,
+      playerLiftAnim,
+      blockAnims,
+    });
+
+    set({
+      state: res.state,
+      world: res.world,
+      undoStack: [...undoStack, preSnapshot],
+      lastPath: path,
+      activeAnimation: anim.activeAnimation,
+      visualPhase: anim.visualPhase,
+      isIdle: anim.isIdle,
+      solverResult: scheduled.syncResult ?? { status: 'unknown', visitedStates: 0 },
+      solverPending: scheduled.syncResult === null,
+      hintStep: null,
+      pendingPrismSelection: null,
+      pendingSplitterSelection: null,
       pendingBlockPush: null,
       rejectToast: null,
       completedStars: nextStars,
@@ -675,6 +941,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       if (reachableDirs.length === 0) {
         set({
           pendingPrismSelection: null,
+          pendingSplitterSelection: null,
           pendingBlockPush: null,
           rejectToast: {
             id: ++toastSeq,
@@ -698,6 +965,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
           set({
             pendingBlockPush: { blockId, dirs: validDirs },
             pendingPrismSelection: null,
+            pendingSplitterSelection: null,
             hintStep: null,
           });
           return false;
@@ -723,6 +991,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (!res.ok) {
       set({
         pendingPrismSelection: null,
+        pendingSplitterSelection: null,
         pendingBlockPush: null,
         rejectToast: {
           id: ++toastSeq,
@@ -738,7 +1007,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
       return false;
     }
 
-    const solverResult = solveFromState(level, res.state);
+    const scheduled = scheduleSolverCheck(level, res.state, deterministicMode, (result, hash) => {
+      const current = get();
+      if (computeStateHash(current.level, current.state) !== hash) return;
+      set({ solverResult: result, solverPending: false });
+    });
+
     let nextStars = completedStars;
     if (res.state.isWon && !isCustomLevel) {
       const earned = calcStars(res.state.moves, level.parMoves);
@@ -749,17 +1023,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
       }
     }
 
-    const blockAnims = buildBlockAnims(state, res.state, { blockId, dir: chosenDir! });
     const path = res.path ?? [];
-    const anim = createAnimationPayload(
-      sceneMounted,
-      deterministicMode,
-      'pushBlock',
-      path,
-      world,
-      undefined,
+    const liftAnims = buildLiftAnims(level, state, res.state);
+    const playerLiftAnim = buildPlayerLiftAnim(path, res.state.playerPos);
+    const blockAnims = buildBlockAnims(state, res.state, liftAnims, { blockId, dir: chosenDir! });
+    const anim = createAnimationPayload(sceneMounted, deterministicMode, 'pushBlock', path, world, {
+      liftAnims,
+      playerLiftAnim,
       blockAnims,
-    );
+    });
 
     set({
       state: res.state,
@@ -773,9 +1045,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
       firstPushAnchor: hasPushedInLevel
         ? null
         : { id: ++anchorSeq, pos: cloneCoord(res.state.playerPos) },
-      solverResult,
+      solverResult: scheduled.syncResult ?? { status: 'unknown', visitedStates: 0 },
+      solverPending: scheduled.syncResult === null,
       hintStep: null,
       pendingPrismSelection: null,
+      pendingSplitterSelection: null,
       pendingBlockPush: null,
       rejectToast: null,
       completedStars: nextStars,
@@ -784,14 +1058,31 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   applyDebugSolutionStep: () => {
-    const { solverResult, state, interactPrism, interactBlock, moveTo } = get();
+    const {
+      level,
+      solverResult,
+      solverPending,
+      state,
+      interactPrism,
+      interactSplitter,
+      interactBlock,
+      moveTo,
+    } = get();
     if (state.isWon) return false;
-    if (solverResult.status !== 'solvable' || !solverResult.steps || solverResult.steps.length === 0) {
+    const effectiveSolver = solverPending ? solveFromState(level, state) : solverResult;
+    if (
+      effectiveSolver.status !== 'solvable' ||
+      !effectiveSolver.steps ||
+      effectiveSolver.steps.length === 0
+    ) {
       return false;
     }
-    const step = solverResult.steps[0]!;
+    const step = effectiveSolver.steps[0]!;
     if (step.type === 'rotatePrism') {
       return interactPrism(step.prismId, step.standPos);
+    }
+    if (step.type === 'rotateSplitter') {
+      return interactSplitter(step.splitterId, step.standPos);
     }
     if (step.type === 'pushBlock') {
       return interactBlock(step.blockId, step.dir);
@@ -806,6 +1097,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const nextStack = undoStack.slice(0, -1);
     const restored = cloneGameState(prev);
     const world = deriveWorld(level, restored);
+    invalidateSolverRequests(level, restored);
     const solverResult = solveFromState(level, restored);
 
     set({
@@ -817,8 +1109,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
       visualPhase: 'idle',
       lastPath: [],
       solverResult,
+      solverPending: false,
       hintStep: null,
       pendingPrismSelection: null,
+      pendingSplitterSelection: null,
       pendingBlockPush: null,
       rejectToast: null,
       rejectShake: null,
@@ -830,6 +1124,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   resetLevel: () => {
     const { level } = get();
     const bundle = makeLevelBundle(level);
+    invalidateSolverRequests(level, bundle.state);
     set({
       state: bundle.state,
       world: bundle.world,
@@ -843,21 +1138,36 @@ export const useGameStore = create<GameStore>((set, get) => ({
       hasPushedInLevel: false,
       firstPushAnchor: null,
       solverResult: bundle.solverResult,
+      solverPending: false,
       hintStep: null,
       pendingPrismSelection: null,
+      pendingSplitterSelection: null,
       pendingBlockPush: null,
     });
   },
 
   requestHint: () => {
-    const { solverResult } = get();
-    if (solverResult.status === 'solvable' && solverResult.steps && solverResult.steps.length > 0) {
-      set({ hintStep: solverResult.steps[0]!, pendingPrismSelection: null, pendingBlockPush: null });
+    const { level, state, solverResult, solverPending } = get();
+    const effective = solverPending ? solveFromState(level, state) : solverResult;
+    if (solverPending) {
+      set({ solverResult: effective, solverPending: false });
+    }
+    if (effective.status === 'solvable' && effective.steps && effective.steps.length > 0) {
+      set({
+        hintStep: effective.steps[0]!,
+        pendingPrismSelection: null,
+        pendingSplitterSelection: null,
+        pendingBlockPush: null,
+      });
     }
   },
 
   clearSelections: () => {
-    set({ pendingPrismSelection: null, pendingBlockPush: null });
+    set({
+      pendingPrismSelection: null,
+      pendingSplitterSelection: null,
+      pendingBlockPush: null,
+    });
   },
 
   dismissToast: () => {

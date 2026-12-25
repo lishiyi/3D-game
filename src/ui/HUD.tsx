@@ -34,6 +34,7 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
   const rejectToast = useGameStore((s) => s.rejectToast);
   const hintStep = useGameStore((s) => s.hintStep);
   const pendingPrismSelection = useGameStore((s) => s.pendingPrismSelection);
+  const pendingSplitterSelection = useGameStore((s) => s.pendingSplitterSelection);
   const pendingBlockPush = useGameStore((s) => s.pendingBlockPush);
   const completedStars = useGameStore((s) => s.completedStars);
 
@@ -91,9 +92,11 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
   const hintMessage = hintStep
     ? hintStep.type === 'rotatePrism'
       ? '提示：点击高亮的折光棱镜旋转'
-      : hintStep.type === 'pushBlock'
-        ? `提示：向${DIR_LABELS[hintStep.dir] ?? hintStep.dir}推动高亮的墨玉石`
-        : '提示：前往发光的朱红终点神龛'
+      : hintStep.type === 'rotateSplitter'
+        ? '提示：点击高亮的分光棱镜旋转'
+        : hintStep.type === 'pushBlock'
+          ? `提示：向${DIR_LABELS[hintStep.dir] ?? hintStep.dir}推动高亮的墨玉石`
+          : '提示：前往发光的朱红终点神龛'
     : null;
 
   return (
@@ -168,7 +171,7 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
         )}
 
         {/* Disambiguation prompts */}
-        {pendingPrismSelection && (
+        {(pendingPrismSelection || pendingSplitterSelection) && (
           <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-[#189E8E]/40 bg-[#F3FBF9]/95 px-3.5 py-1.5 text-xs font-medium text-[#116E63] shadow-sm">
             <span>请点选地面绿环确定转镜站位</span>
             <button

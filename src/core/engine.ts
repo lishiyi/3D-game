@@ -34,24 +34,44 @@ import {
   type ValidationResult,
 } from './types';
 
-export function initState(level: LevelDefinition): GameState {
+function buildRawInitialState(level: LevelDefinition): GameState {
   const prismFacings: Record<string, PrismFacing> = {};
   for (const prism of level.prisms) {
     prismFacings[prism.id] = prism.facing;
+  }
+
+  const splitterFacings: Record<string, PrismFacing> = {};
+  for (const splitter of level.splitters ?? []) {
+    splitterFacings[splitter.id] = splitter.facing;
+  }
+
+  const liftStates: Record<string, boolean> = {};
+  for (const tile of level.tiles) {
+    if (tile.type === 'lightLift') {
+      liftStates[coordKey(tile.pos)] = false;
+    }
   }
 
   return {
     levelId: level.id,
     playerPos: cloneCoord(level.playerStart),
     prismFacings,
+    splitterFacings,
+    liftStates,
     blocks: level.blocks.map((b) => ({ id: b.id, pos: cloneCoord(b.pos) })),
     moves: 0,
     isWon: coordEquals(level.playerStart, level.goal),
   };
 }
 
+export function initState(level: LevelDefinition): GameState {
+  const raw = buildRawInitialState(level);
+  const resolved = resolveFixedPoint(level, raw);
+  return resolved.ok ? resolved.state : raw;
+}
+
 /**
- * Computes the settled DerivedWorld (beams, litCoords, activeBridges) for `state`.
+ * Computes the settled DerivedWorld (beams, litCoords, activeBridges, activeLifts) for `state`.
  */
 export function deriveWorld(level: LevelDefinition, state: GameState): DerivedWorld {
   let world = computeOpticsWorld(level, state);
@@ -69,9 +89,9 @@ export function deriveWorld(level: LevelDefinition, state: GameState): DerivedWo
 }
 
 /**
- * Applies a player action (move, rotatePrism, or pushBlock) to `state`.
+ * Applies a player action (move, rotatePrism, rotateSplitter, or pushBlock) to `state`.
  * - Move costs 0 moves and does not alter optics.
- * - RotatePrism and PushBlock increment `moves` by 1 and execute the full
+ * - RotatePrism, RotateSplitter, and PushBlock increment `moves` by 1 and execute the full
  *   16-round fixed-point resolution loop with atomic rollback on any failure.
  * - PushBlock enforces the Stay rule: player stays at `blockPos - dir`.
  */
@@ -123,6 +143,45 @@ export function applyAction(
     draft.playerPos = cloneCoord(standPos!);
     const curFacing = draft.prismFacings[prism.id] ?? prism.facing;
     draft.prismFacings[prism.id] = rotatePrismFacing(curFacing);
+    draft.moves += 1;
+
+    const resolved = resolveFixedPoint(level, draft, currentWorld.activeBridges);
+    if (!resolved.ok) {
+      return { ok: false, state, world: currentWorld, reason: resolved.reason };
+    }
+
+    return { ok: true, state: resolved.state, world: resolved.world, path };
+  }
+
+  if (action.type === 'rotateSplitter') {
+    const splitter = (level.splitters ?? []).find((s) => s.id === action.splitterId);
+    if (!splitter) {
+      return { ok: false, state, world: currentWorld, reason: 'INVALID_ACTION' };
+    }
+
+    const bfs = computeReachable(level, currentWorld, state.playerPos);
+    let standPos: Coord3D | undefined = action.standPos;
+
+    if (standPos) {
+      const isAdjacentSameY = ALL_DIRS.some((dir) =>
+        coordEquals(stepCoord(splitter.pos, dir), standPos!),
+      );
+      if (!isAdjacentSameY || !bfs.reachable.has(coordKey(standPos))) {
+        return { ok: false, state, world: currentWorld, reason: 'UNREACHABLE' };
+      }
+    } else {
+      const candidates = getReachablePrismStandPositions(bfs, splitter.pos);
+      if (candidates.length === 0) {
+        return { ok: false, state, world: currentWorld, reason: 'UNREACHABLE' };
+      }
+      standPos = candidates[0];
+    }
+
+    const path = reconstructPath(bfs, standPos!) ?? [cloneCoord(standPos!)];
+    const draft = cloneGameState(state);
+    draft.playerPos = cloneCoord(standPos!);
+    const curFacing = draft.splitterFacings[splitter.id] ?? splitter.facing;
+    draft.splitterFacings[splitter.id] = rotatePrismFacing(curFacing);
     draft.moves += 1;
 
     const resolved = resolveFixedPoint(level, draft, currentWorld.activeBridges);
@@ -223,7 +282,13 @@ export function validateLevel(level: LevelDefinition): ValidationResult {
   }
 
   const entityOccupancy = new Map<string, string>();
-  const registerEntity = (label: string, pos: Coord3D, allowStair = false) => {
+  const staticOrganOccupancy = new Map<string, string>();
+  const registerEntity = (
+    label: string,
+    pos: Coord3D,
+    allowStair = false,
+    isStaticOrgan = true,
+  ) => {
     if (!inBounds(pos, level.gridSize)) {
       errors.push(`${label} at (${pos.join(',')}) is out of bounds`);
       return;
@@ -245,6 +310,9 @@ export function validateLevel(level: LevelDefinition): ValidationResult {
       }
     } else {
       entityOccupancy.set(key, label);
+    }
+    if (isStaticOrgan && !staticOrganOccupancy.has(key)) {
+      staticOrganOccupancy.set(key, label);
     }
   };
 
@@ -280,24 +348,93 @@ export function validateLevel(level: LevelDefinition): ValidationResult {
     requireSolidBelow(`prism:${prism.id}`, prism.pos);
   }
 
+  // Validate splitters
+  const splitterIds = new Set<string>();
+  for (const splitter of level.splitters ?? []) {
+    if (splitterIds.has(splitter.id)) errors.push(`Duplicate splitter id "${splitter.id}"`);
+    splitterIds.add(splitter.id);
+    if (![0, 1, 2, 3].includes(splitter.facing)) {
+      errors.push(`Splitter "${splitter.id}" has invalid facing ${String(splitter.facing)}`);
+    }
+    registerEntity(`splitter:${splitter.id}`, splitter.pos);
+    requireSolidBelow(`splitter:${splitter.id}`, splitter.pos);
+  }
+
   // Validate blocks
   const blockIds = new Set<string>();
   for (const block of level.blocks) {
     if (blockIds.has(block.id)) errors.push(`Duplicate block id "${block.id}"`);
     blockIds.add(block.id);
-    registerEntity(`block:${block.id}`, block.pos);
+    registerEntity(`block:${block.id}`, block.pos, false, false);
   }
 
   // Validate goal & playerStart
-  registerEntity('goal', level.goal);
+  registerEntity('goal', level.goal, false, true);
   requireSolidBelow('goal', level.goal);
-  registerEntity('playerStart', level.playerStart, true);
+  registerEntity('playerStart', level.playerStart, true, false);
+
+  // Track decorations by coord for overlap and lightLift clearance checks
+  const decorationMap = new Map<string, string>();
+  if (level.decorations) {
+    for (const dec of level.decorations) {
+      if (!inBounds(dec.pos, level.gridSize)) {
+        errors.push(`Decoration ${dec.kind} at (${dec.pos.join(',')}) is out of bounds`);
+        continue;
+      }
+      const key = coordKey(dec.pos);
+      if (tileMap.has(key)) {
+        errors.push(`Decoration ${dec.kind} at (${dec.pos.join(',')}) overlaps tile`);
+      }
+      if (entityOccupancy.has(key)) {
+        errors.push(`Decoration ${dec.kind} at (${dec.pos.join(',')}) overlaps ${entityOccupancy.get(key)}`);
+      }
+      decorationMap.set(key, `decoration:${dec.kind}`);
+    }
+  }
+
+  // Validate lightLift clearance (§3.2 footnote 3):
+  // - y + 2 < gridSize[1]
+  // - (x, y + 1, z) and (x, y + 2, z) must NOT contain static tiles, emitter, prism, splitter, goal, or decorations
+  //   (initial playerStart / block allowed at (x, y + 1, z))
+  for (const tile of level.tiles) {
+    if (tile.type !== 'lightLift') continue;
+    const [lx, ly, lz] = tile.pos;
+    if (ly + 2 >= gy) {
+      errors.push(
+        `lightLift at (${tile.pos.join(',')}) requires y + 2 < gridSize[1] (${gy})`,
+      );
+      continue;
+    }
+
+    for (const offsetY of [1, 2] as const) {
+      const abovePos: Coord3D = [lx, ly + offsetY, lz];
+      const aboveKey = coordKey(abovePos);
+      const aboveTile = tileMap.get(aboveKey);
+      if (aboveTile) {
+        errors.push(
+          `lightLift at (${tile.pos.join(',')}) clearance cell (${abovePos.join(',')}) cannot contain tile ${aboveTile.type}`,
+        );
+      }
+      const staticOrgan = staticOrganOccupancy.get(aboveKey);
+      if (staticOrgan) {
+        errors.push(
+          `lightLift at (${tile.pos.join(',')}) clearance cell (${abovePos.join(',')}) cannot contain ${staticOrgan}`,
+        );
+      }
+      const decLabel = decorationMap.get(aboveKey);
+      if (decLabel) {
+        errors.push(
+          `lightLift at (${tile.pos.join(',')}) clearance cell (${abovePos.join(',')}) cannot contain ${decLabel}`,
+        );
+      }
+    }
+  }
 
   // Validate stairs (§3.1):
   // - Base below stair must be permanent solid
   // - Low and high entries must be in bounds, must NOT be stairs (no direct chaining),
-  //   must NOT contain solid/bridge tiles, and must sit directly above a potential support
-  //   tile (solid / lightBridge / shadowBridge, regardless of initial solid/virtual state).
+  //   must NOT contain solid/bridge/lightLift tiles, and must sit directly above a potential support
+  //   tile (solid / lightBridge / shadowBridge / lightLift).
   for (const tile of level.tiles) {
     if (tile.type !== 'stair' || !tile.climbDir) continue;
     requireSolidBelow(`stair(${tile.pos.join(',')})`, tile.pos);
@@ -327,9 +464,16 @@ export function validateLevel(level: LevelDefinition): ValidationResult {
       }
       const belowEntryPos: Coord3D = [entryPos[0], entryPos[1] - 1, entryPos[2]];
       const belowEntryTile = tileMap.get(coordKey(belowEntryPos));
-      if (!belowEntryTile || !isPotentialSupportType(belowEntryTile.type)) {
+      const below2EntryTile =
+        entryPos[1] >= 2
+          ? tileMap.get(coordKey([entryPos[0], entryPos[1] - 2, entryPos[2]]))
+          : undefined;
+      const hasPotentialSupport =
+        (belowEntryTile !== undefined && isPotentialSupportType(belowEntryTile.type)) ||
+        below2EntryTile?.type === 'lightLift';
+      if (!hasPotentialSupport) {
         errors.push(
-          `Stair at (${tile.pos.join(',')}) ${kind} entry (${entryPos.join(',')}) requires solid/lightBridge/shadowBridge below at (${belowEntryPos.join(',')})`,
+          `Stair at (${tile.pos.join(',')}) ${kind} entry (${entryPos.join(',')}) requires solid/lightBridge/shadowBridge/lightLift below at (${belowEntryPos.join(',')})`,
         );
       }
     };
@@ -338,38 +482,25 @@ export function validateLevel(level: LevelDefinition): ValidationResult {
     validateEndpoint('high', highEntry);
   }
 
-  // Validate decorations (§3.2 footnote 2)
-  if (level.decorations) {
-    for (const dec of level.decorations) {
-      if (!inBounds(dec.pos, level.gridSize)) {
-        errors.push(`Decoration ${dec.kind} at (${dec.pos.join(',')}) is out of bounds`);
-        continue;
-      }
-      const key = coordKey(dec.pos);
-      if (tileMap.has(key)) {
-        errors.push(`Decoration ${dec.kind} at (${dec.pos.join(',')}) overlaps tile`);
-      }
-      if (entityOccupancy.has(key)) {
-        errors.push(`Decoration ${dec.kind} at (${dec.pos.join(',')}) overlaps ${entityOccupancy.get(key)}`);
-      }
-    }
-  }
-
-  // Validate initial runtime support for playerStart and blocks
+  // Validate initial runtime settlement & support for playerStart and blocks
   if (errors.length === 0) {
-    const initial = initState(level);
-    const world = deriveWorld(level, initial);
+    const rawInitial = buildRawInitialState(level);
+    const resolved = resolveFixedPoint(level, rawInitial);
+    if (!resolved.ok) {
+      errors.push(`Initial state failed to settle: ${resolved.reason}`);
+    } else {
+      const { state: initial, world } = resolved;
+      if (!canPlayerStandAt(level, world, initial.playerPos)) {
+        errors.push(`playerStart at (${initial.playerPos.join(',')}) has no active support in initial state`);
+      }
 
-    if (!canPlayerStandAt(level, world, initial.playerPos)) {
-      errors.push(`playerStart at (${initial.playerPos.join(',')}) has no active support in initial state`);
-    }
-
-    for (const block of initial.blocks) {
-      const tileAtBlock = world.tileMap.get(coordKey(block.pos));
-      if (tileAtBlock && isBridgeType(tileAtBlock.type)) {
-        errors.push(`Block "${block.id}" cannot start inside bridge cell (${block.pos.join(',')})`);
-      } else if (!isBlockSupportedAt(world, block.pos)) {
-        errors.push(`Block "${block.id}" at (${block.pos.join(',')}) has no active support in initial state`);
+      for (const block of initial.blocks) {
+        const tileAtBlock = world.tileMap.get(coordKey(block.pos));
+        if (tileAtBlock && isBridgeType(tileAtBlock.type)) {
+          errors.push(`Block "${block.id}" cannot start inside bridge cell (${block.pos.join(',')})`);
+        } else if (!isBlockSupportedAt(world, block.pos)) {
+          errors.push(`Block "${block.id}" at (${block.pos.join(',')}) has no active support in initial state`);
+        }
       }
     }
   }

@@ -253,4 +253,116 @@ describe('engine: stairs, virtual bridges, stay push, cut-bridge solver, validat
     expect(useGameStore.getState().state.moves).toBe(0);
     expect(useGameStore.getState().undoStack.length).toBe(0);
   });
+
+  it('validates lightLift clearance, splitter solid support, and lightLift stair potential support', () => {
+    // 1. lightLift y+2 out of bounds
+    const lowCeilingLift: LevelDefinition = {
+      id: 'bad-lift-ceiling',
+      name: 'Low Ceiling Lift',
+      gridSize: [3, 2, 1],
+      expectedMinMoves: 0,
+      parMoves: 0,
+      tiles: [
+        { pos: [0, 0, 0], type: 'solid' },
+        { pos: [1, 0, 0], type: 'lightLift' },
+        { pos: [2, 0, 0], type: 'solid' },
+      ],
+      emitters: [],
+      prisms: [],
+      blocks: [],
+      playerStart: [0, 1, 0],
+      goal: [2, 1, 0],
+    };
+    const resCeiling = validateLevel(lowCeilingLift);
+    expect(resCeiling.valid).toBe(false);
+    expect(resCeiling.errors.some((e) => e.includes('y + 2 < gridSize[1]'))).toBe(true);
+
+    // 2. lightLift clearance cell occupied by static tile at y+2
+    const blockedClearanceLift: LevelDefinition = {
+      ...lowCeilingLift,
+      id: 'bad-lift-clearance',
+      gridSize: [3, 4, 1],
+      tiles: [
+        { pos: [0, 0, 0], type: 'solid' },
+        { pos: [1, 0, 0], type: 'lightLift' },
+        { pos: [1, 2, 0], type: 'solid' },
+        { pos: [2, 0, 0], type: 'solid' },
+      ],
+    };
+    const resClearance = validateLevel(blockedClearanceLift);
+    expect(resClearance.valid).toBe(false);
+    expect(resClearance.errors.some((e) => e.includes('clearance cell'))).toBe(true);
+
+    // 3. splitter without permanent solid base
+    const splitterOnBridge: LevelDefinition = {
+      id: 'bad-splitter-base',
+      name: 'Bad Splitter Base',
+      gridSize: [3, 2, 1],
+      expectedMinMoves: 0,
+      parMoves: 0,
+      tiles: [
+        { pos: [0, 0, 0], type: 'solid' },
+        { pos: [1, 0, 0], type: 'shadowBridge' },
+        { pos: [2, 0, 0], type: 'solid' },
+      ],
+      emitters: [],
+      prisms: [],
+      splitters: [{ id: 's1', pos: [1, 1, 0], facing: 0 }],
+      blocks: [],
+      playerStart: [0, 1, 0],
+      goal: [2, 1, 0],
+    };
+    const resSplitter = validateLevel(splitterOnBridge);
+    expect(resSplitter.valid).toBe(false);
+    expect(resSplitter.errors.some((e) => e.includes('permanent solid'))).toBe(true);
+
+    // 4. stair low entry supported by lightLift is valid
+    const stairOntoLift: LevelDefinition = {
+      id: 'valid-stair-lift',
+      name: 'Stair On Lift',
+      gridSize: [4, 3, 1],
+      expectedMinMoves: 0,
+      parMoves: 0,
+      tiles: [
+        { pos: [0, 0, 0], type: 'solid' },
+        { pos: [1, 0, 0], type: 'lightLift' },
+        { pos: [2, 0, 0], type: 'solid' },
+        { pos: [3, 0, 0], type: 'solid' },
+        { pos: [2, 1, 0], type: 'stair', climbDir: 'E' },
+        { pos: [3, 1, 0], type: 'solid' },
+      ],
+      emitters: [],
+      prisms: [],
+      blocks: [],
+      playerStart: [1, 1, 0],
+      goal: [3, 2, 0],
+    };
+    const resStairLift = validateLevel(stairOntoLift);
+    expect(resStairLift.errors).toEqual([]);
+    expect(resStairLift.valid).toBe(true);
+  });
+
+  it('restores player to pre-pathfinding stand position on Undo for rotateSplitter', () => {
+    const store = useGameStore.getState();
+    store.loadLevel('level04');
+
+    // Move player to (2,1,3) -> 0 moves, undoStack empty
+    expect(useGameStore.getState().moveTo([2, 1, 3])).toBe(true);
+    expect(useGameStore.getState().state.playerPos).toEqual([2, 1, 3]);
+    expect(useGameStore.getState().undoStack.length).toBe(0);
+
+    // Rotate splitter s1 at (3,1,2) from initial facing 3 -> 0; player auto-walks to adjacent standPos
+    expect(useGameStore.getState().interactSplitter('s1')).toBe(true);
+    expect(useGameStore.getState().state.moves).toBe(1);
+    expect(useGameStore.getState().state.splitterFacings['s1']).toBe(0);
+    expect(useGameStore.getState().state.playerPos).not.toEqual([2, 1, 3]);
+    expect(useGameStore.getState().undoStack.length).toBe(1);
+
+    // Undo restores BOTH splitter facing AND pre-pathfinding playerPos (2,1,3)
+    expect(useGameStore.getState().undo()).toBe(true);
+    expect(useGameStore.getState().state.playerPos).toEqual([2, 1, 3]);
+    expect(useGameStore.getState().state.splitterFacings['s1']).toBe(3);
+    expect(useGameStore.getState().state.moves).toBe(0);
+    expect(useGameStore.getState().undoStack.length).toBe(0);
+  });
 });

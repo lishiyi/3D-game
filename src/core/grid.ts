@@ -68,19 +68,41 @@ export function isBridgeType(type: TileType): boolean {
 }
 
 export function isPotentialSupportType(type: TileType): boolean {
-  return type === 'solid' || type === 'lightBridge' || type === 'shadowBridge';
+  return (
+    type === 'solid' ||
+    type === 'lightBridge' ||
+    type === 'shadowBridge' ||
+    type === 'lightLift'
+  );
+}
+
+/**
+ * Whether `pos = (x, y, z)` is occupied by a raised lightLift pillar
+ * whose base tile is at `(x, y - 1, z)` with `activeLifts.has(coordKey(base))`.
+ */
+export function isRaisedLiftPillarAt(
+  pos: Coord3D,
+  world: Pick<DerivedWorld, 'tileMap' | 'activeLifts'>,
+): boolean {
+  if (pos[1] <= 0) return false;
+  const baseKey = coordKey([pos[0], pos[1] - 1, pos[2]]);
+  const baseTile = world.tileMap.get(baseKey);
+  return baseTile?.type === 'lightLift' && world.activeLifts.has(baseKey);
 }
 
 export function isActiveSupportAt(
   pos: Coord3D,
-  world: Pick<DerivedWorld, 'tileMap' | 'activeBridges'>,
+  world: Pick<DerivedWorld, 'tileMap' | 'activeBridges' | 'activeLifts'>,
 ): boolean {
   const key = coordKey(pos);
   const tile = world.tileMap.get(key);
-  if (!tile) return false;
-  if (tile.type === 'solid') return true;
-  if (isBridgeType(tile.type)) return world.activeBridges.has(key);
-  return false;
+  if (tile) {
+    if (tile.type === 'solid') return true;
+    if (isBridgeType(tile.type)) return world.activeBridges.has(key);
+    if (tile.type === 'lightLift') return !world.activeLifts.has(key);
+    return false;
+  }
+  return isRaisedLiftPillarAt(pos, world);
 }
 
 /**
@@ -102,8 +124,8 @@ export function getStairEndpoints(pos: Coord3D, climbDir: Dir): {
 /**
  * Whether a player can legally occupy and stand stably at `pos`.
  * - Stairs provide self-support at the same cell (and never support y+1).
- * - Solid tiles and bridges (both real and virtual) cannot be entered.
- * - Emitters, prisms, and blocks cannot be entered.
+ * - Solid tiles, bridges (real and virtual), lightLift bases, and raised lift pillars cannot be entered.
+ * - Emitters, prisms, splitters, and blocks cannot be entered.
  * - Goal cells are enterable when supported below.
  */
 export function canPlayerStandAt(
@@ -114,13 +136,19 @@ export function canPlayerStandAt(
   if (!inBounds(pos, level.gridSize)) return false;
   const key = coordKey(pos);
 
-  if (world.emitterMap.has(key) || world.prismMap.has(key) || world.blockMap.has(key)) {
+  if (
+    world.emitterMap.has(key) ||
+    world.prismMap.has(key) ||
+    world.splitterMap.has(key) ||
+    world.blockMap.has(key) ||
+    isRaisedLiftPillarAt(pos, world)
+  ) {
     return false;
   }
 
   const tile = world.tileMap.get(key);
   if (tile) {
-    // Player may occupy a stair cell (self-supported); cannot enter solid or any bridge cell
+    // Player may occupy a stair cell (self-supported); cannot enter solid, bridge, or lightLift base
     return tile.type === 'stair';
   }
 
@@ -132,10 +160,10 @@ export function canPlayerStandAt(
 
 /**
  * Whether a block currently at `pos` has valid support directly beneath it.
- * Blocks cannot be supported by stairs, other blocks, prisms, emitters, goal, or player.
+ * Blocks cannot be supported by stairs, other blocks, prisms, splitters, emitters, goal, or player.
  */
 export function isBlockSupportedAt(
-  world: Pick<DerivedWorld, 'tileMap' | 'activeBridges'>,
+  world: Pick<DerivedWorld, 'tileMap' | 'activeBridges' | 'activeLifts'>,
   pos: Coord3D,
 ): boolean {
   if (pos[1] <= 0) return false;
@@ -147,7 +175,8 @@ export function isBlockSupportedAt(
  * Whether a block can be horizontally pushed into `target`.
  * Per §3.2:
  * - Out of bounds -> OUT_OF_BOUNDS
- * - Solid, real/virtual bridge (reserved volume), stair, emitter, prism, block, goal, player -> COLLISION_OR_OCCUPIED
+ * - Solid, real/virtual bridge (reserved volume), lightLift base/raised pillar, stair,
+ *   emitter, prism, splitter, block, goal, player -> COLLISION_OR_OCCUPIED
  */
 export function checkBlockHorizontalEntry(
   level: LevelDefinition,
@@ -159,13 +188,14 @@ export function checkBlockHorizontalEntry(
     return 'OUT_OF_BOUNDS';
   }
   const key = coordKey(target);
-  if (world.tileMap.has(key)) {
-    // Any tile (solid, lightBridge, shadowBridge [real or virtual], stair) blocks horizontal entry
+  if (world.tileMap.has(key) || isRaisedLiftPillarAt(target, world)) {
+    // Any tile (solid, lightBridge, shadowBridge [real or virtual], stair, lightLift) or raised pillar blocks entry
     return 'COLLISION_OR_OCCUPIED';
   }
   if (
     world.emitterMap.has(key) ||
     world.prismMap.has(key) ||
+    world.splitterMap.has(key) ||
     world.blockMap.has(key) ||
     coordEquals(target, level.goal) ||
     coordEquals(target, state.playerPos)
@@ -248,6 +278,8 @@ export function cloneGameState(state: GameState): GameState {
     levelId: state.levelId,
     playerPos: cloneCoord(state.playerPos),
     prismFacings: { ...state.prismFacings },
+    splitterFacings: { ...state.splitterFacings },
+    liftStates: { ...state.liftStates },
     blocks: state.blocks.map((b) => ({ id: b.id, pos: cloneCoord(b.pos) })),
     moves: state.moves,
     isWon: state.isWon,

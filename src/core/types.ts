@@ -1,13 +1,13 @@
 export type Dir = 'N' | 'E' | 'S' | 'W';
 
-/** 0: NE, 1: ES, 2: SW, 3: WN */
+/** L-prism: 0: NE, 1: ES, 2: SW, 3: WN | Splitter: 0: N, 1: E, 2: S, 3: W */
 export type PrismFacing = 0 | 1 | 2 | 3;
 
 export type CameraPreset = 'iso-ne' | 'iso-se' | 'iso-sw' | 'iso-nw';
 
 export type Coord3D = [number, number, number]; // [x, y, z]
 
-export type TileType = 'solid' | 'lightBridge' | 'shadowBridge' | 'stair';
+export type TileType = 'solid' | 'lightBridge' | 'shadowBridge' | 'stair' | 'lightLift';
 
 export interface LevelTile {
   pos: Coord3D;
@@ -23,6 +23,12 @@ export interface EmitterDef {
 }
 
 export interface PrismDef {
+  id: string;
+  pos: Coord3D;
+  facing: PrismFacing;
+}
+
+export interface SplitterDef {
   id: string;
   pos: Coord3D;
   facing: PrismFacing;
@@ -49,6 +55,7 @@ export interface LevelDefinition {
   tiles: LevelTile[];
   emitters: EmitterDef[];
   prisms: PrismDef[];
+  splitters?: SplitterDef[];
   blocks: BlockDef[];
   playerStart: Coord3D;
   goal: Coord3D;
@@ -64,6 +71,9 @@ export interface GameState {
   levelId: string;
   playerPos: Coord3D;
   prismFacings: Record<string, PrismFacing>;
+  splitterFacings: Record<string, PrismFacing>;
+  /** Keys are coordKey(pos) of lightLift tiles; true = raised (y+2 support), false = low (y+1 support) */
+  liftStates: Record<string, boolean>;
   blocks: BlockState[];
   moves: number;
   isWon: boolean;
@@ -74,10 +84,16 @@ export interface BeamSegment {
   to: Coord3D;
   dir: Dir;
   cells: Coord3D[];
-  terminatedBy: 'block' | 'prism' | 'bounds' | 'cycle';
+  terminatedBy: 'block' | 'prism' | 'splitter' | 'bounds' | 'cycle';
 }
 
 export interface PrismRuntime {
+  id: string;
+  pos: Coord3D;
+  facing: PrismFacing;
+}
+
+export interface SplitterRuntime {
   id: string;
   pos: Coord3D;
   facing: PrismFacing;
@@ -87,10 +103,13 @@ export interface DerivedWorld {
   tileMap: Map<string, LevelTile>;
   emitterMap: Map<string, EmitterDef>;
   prismMap: Map<string, PrismRuntime>;
+  splitterMap: Map<string, SplitterRuntime>;
   blockMap: Map<string, BlockState>;
   litCoords: Set<string>;
   /** Keys of lightBridge/shadowBridge tiles that are currently solid (real) */
   activeBridges: Set<string>;
+  /** Keys of lightLift tiles that are currently raised */
+  activeLifts: Set<string>;
   beams: BeamSegment[];
 }
 
@@ -114,6 +133,7 @@ export const REJECT_MESSAGES: Record<RejectReason, string> = {
 export type Action =
   | { type: 'move'; target: Coord3D }
   | { type: 'rotatePrism'; prismId: string; standPos?: Coord3D }
+  | { type: 'rotateSplitter'; splitterId: string; standPos?: Coord3D }
   | { type: 'pushBlock'; blockId: string; dir: Dir };
 
 export type ApplyActionResult =
@@ -136,6 +156,12 @@ export type SolutionStep =
   | {
       type: 'rotatePrism';
       prismId: string;
+      standPos: Coord3D;
+      path: Coord3D[];
+    }
+  | {
+      type: 'rotateSplitter';
+      splitterId: string;
       standPos: Coord3D;
       path: Coord3D[];
     }

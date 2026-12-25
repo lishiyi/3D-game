@@ -53,8 +53,11 @@ function computeBeamVisuals(beams: BeamSegment[]): ComputedBeamVisual[] {
       length,
       quaternion,
       endPoint: [end.x, end.y, end.z],
-      showEndGlow: seg.terminatedBy === 'prism' || seg.terminatedBy === 'block',
-      isPrismHit: seg.terminatedBy === 'prism',
+      showEndGlow:
+        seg.terminatedBy === 'prism' ||
+        seg.terminatedBy === 'splitter' ||
+        seg.terminatedBy === 'block',
+      isPrismHit: seg.terminatedBy === 'prism' || seg.terminatedBy === 'splitter',
     });
   });
 

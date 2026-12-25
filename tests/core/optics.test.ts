@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyAction, deriveWorld, initState } from '../../src/core/engine';
 import { coordKey } from '../../src/core/grid';
-import { reflectPrism, resolveFixedPoint } from '../../src/core/optics';
+import { reflectPrism, reflectSplitter, resolveFixedPoint } from '../../src/core/optics';
 import {
   MAX_FIXED_POINT_ROUNDS,
   type Dir,
@@ -382,6 +382,204 @@ describe('optics: reflection table, transparency, cycle guard, and resolution', 
 
     // Block 0 is unsupported (no bridge at i=0), triggering a 17-round cascade (> MAX_FIXED_POINT_ROUNDS = 16)
     const res = resolveFixedPoint(cascadeLevel, initState(cascadeLevel));
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.reason).toBe('OSCILLATION_LIMIT');
+    }
+  });
+
+  it('enforces all 16 inputs of the 4-facing T-splitter reflection table (§3.3.4)', () => {
+    const expected: Record<PrismFacing, Record<Dir, readonly Dir[]>> = {
+      0: { S: ['E', 'W'], W: ['N'], E: ['N'], N: [] }, // N
+      1: { W: ['N', 'S'], N: ['E'], S: ['E'], E: [] }, // E
+      2: { N: ['E', 'W'], E: ['S'], W: ['S'], S: [] }, // S
+      3: { E: ['N', 'S'], S: ['W'], N: ['W'], W: [] }, // W
+    };
+
+    for (const facing of [0, 1, 2, 3] as PrismFacing[]) {
+      for (const inDir of ['N', 'E', 'S', 'W'] as Dir[]) {
+        expect(reflectSplitter(facing, inDir)).toEqual(expected[facing][inDir]);
+      }
+    }
+  });
+
+  it('guards infinite beam cycles across multiple T-splitters', () => {
+    // Two facing T-splitters bounce split beams into L-prisms and back into their wings
+    const loopLevel: LevelDefinition = {
+      id: 'test-splitter-cycle',
+      name: 'Splitter Cycle',
+      gridSize: [5, 2, 5],
+      expectedMinMoves: 0,
+      parMoves: 0,
+      tiles: makeFlatFloor(5, 5),
+      emitters: [{ id: 'e1', pos: [2, 1, 0], dir: 'S' }],
+      prisms: [
+        { id: 'p1', pos: [1, 1, 2], facing: 1 }, // ES: W -> S
+        { id: 'p2', pos: [3, 1, 2], facing: 2 }, // SW: E -> S
+        { id: 'p3', pos: [1, 1, 3], facing: 0 }, // NE: S -> E
+        { id: 'p4', pos: [3, 1, 3], facing: 3 }, // WN: S -> W
+      ],
+      splitters: [
+        { id: 's1', pos: [2, 1, 2], facing: 0 }, // N: S -> [E, W]
+        { id: 's2', pos: [2, 1, 3], facing: 0 }, // N: E/W -> N back into s1 backplate
+      ],
+      blocks: [],
+      playerStart: [0, 1, 0],
+      goal: [4, 1, 4],
+    };
+
+    const world = deriveWorld(loopLevel, initState(loopLevel));
+    expect(world.litCoords.has(coordKey([1, 1, 2]))).toBe(true);
+    expect(world.litCoords.has(coordKey([3, 1, 2]))).toBe(true);
+    expect(world.litCoords.has(coordKey([2, 1, 3]))).toBe(true);
+    expect(world.beams.length).toBeGreaterThan(0);
+  });
+
+  it('maintains self-stable raised lightLift and blocks same-layer beams behind its pillar', () => {
+    const level: LevelDefinition = {
+      id: 'test-lift-shadow',
+      name: 'Lift Shadow',
+      gridSize: [6, 3, 2],
+      expectedMinMoves: 0,
+      parMoves: 0,
+      tiles: [
+        { pos: [0, 0, 0], type: 'solid' },
+        { pos: [1, 0, 0], type: 'solid' },
+        { pos: [2, 0, 0], type: 'lightLift' },
+        { pos: [3, 0, 0], type: 'shadowBridge' },
+        { pos: [4, 0, 0], type: 'solid' },
+        { pos: [5, 0, 0], type: 'solid' },
+      ],
+      emitters: [{ id: 'e1', pos: [0, 1, 0], dir: 'E' }],
+      prisms: [],
+      blocks: [],
+      playerStart: [1, 1, 0],
+      goal: [5, 1, 0],
+    };
+
+    // initState settles the lit lightLift at (2,0,0) to raised=true; its pillar at (2,1,0)
+    // stays lit (self-stable) AND blocks the beam from reaching (3,1,0), solidifying shadowBridge (3,0,0)!
+    const state = initState(level);
+    const world = deriveWorld(level, state);
+    expect(state.liftStates[coordKey([2, 0, 0])]).toBe(true);
+    expect(world.activeLifts.has(coordKey([2, 0, 0]))).toBe(true);
+    expect(world.litCoords.has(coordKey([2, 1, 0]))).toBe(true);
+    expect(world.litCoords.has(coordKey([3, 1, 0]))).toBe(false);
+    expect(world.activeBridges.has(coordKey([3, 0, 0]))).toBe(true);
+  });
+
+  it('carries player and block up and down smoothly on lightLift transitions', () => {
+    const level: LevelDefinition = {
+      id: 'test-lift-carry',
+      name: 'Lift Carry',
+      gridSize: [6, 3, 4],
+      expectedMinMoves: 0,
+      parMoves: 0,
+      tiles: [
+        { pos: [1, 0, 0], type: 'solid' },
+        { pos: [0, 0, 2], type: 'solid' },
+        { pos: [1, 0, 2], type: 'solid' },
+        { pos: [2, 0, 2], type: 'lightLift' },
+        { pos: [1, 0, 3], type: 'solid' },
+        { pos: [2, 0, 3], type: 'solid' },
+        { pos: [3, 0, 2], type: 'solid' },
+        { pos: [3, 1, 2], type: 'solid' },
+      ],
+      emitters: [{ id: 'e1', pos: [1, 1, 0], dir: 'S' }],
+      prisms: [{ id: 'p1', pos: [1, 1, 2], facing: 3 }], // WN: S -> W (lift unlit)
+      blocks: [{ id: 'b1', pos: [2, 1, 2] }], // block starts on low lightLift
+      playerStart: [1, 1, 3],
+      goal: [3, 2, 2],
+    };
+
+    const s0 = initState(level);
+    expect(s0.liftStates[coordKey([2, 0, 2])]).toBe(false);
+    expect(s0.blocks[0]?.pos).toEqual([2, 1, 2]);
+
+    // Rotate p1: WN(3) -> NE(0) [S -> E] lights lift -> raises block b1 from (2,1,2) to (2,2,2)
+    const r1 = applyAction(level, s0, { type: 'rotatePrism', prismId: 'p1', standPos: [1, 1, 3] });
+    expect(r1.ok).toBe(true);
+    if (!r1.ok) return;
+    expect(r1.state.liftStates[coordKey([2, 0, 2])]).toBe(true);
+    expect(r1.state.blocks[0]?.pos).toEqual([2, 2, 2]);
+
+    // Rotate p1 again: NE(0) -> ES(1) [S blocked] turns lift off -> lowers block b1 back to (2,1,2)
+    const r2 = applyAction(level, r1.state, {
+      type: 'rotatePrism',
+      prismId: 'p1',
+      standPos: [1, 1, 3],
+    });
+    expect(r2.ok).toBe(true);
+    if (!r2.ok) return;
+    expect(r2.state.liftStates[coordKey([2, 0, 2])]).toBe(false);
+    expect(r2.state.blocks[0]?.pos).toEqual([2, 1, 2]);
+  });
+
+  it('rolls back with COLLISION_OR_OCCUPIED when a rising lightLift would crush an occupied y+2 cell', () => {
+    const level: LevelDefinition = {
+      id: 'test-lift-crush',
+      name: 'Lift Crush',
+      gridSize: [5, 3, 3],
+      expectedMinMoves: 0,
+      parMoves: 0,
+      tiles: [
+        { pos: [1, 0, 0], type: 'solid' },
+        { pos: [1, 0, 1], type: 'solid' },
+        { pos: [1, 0, 2], type: 'solid' },
+        { pos: [2, 0, 2], type: 'lightLift' },
+        { pos: [2, 2, 2], type: 'solid' }, // artificial static roof to trigger crush on rise
+        { pos: [3, 0, 2], type: 'solid' },
+      ],
+      emitters: [{ id: 'e1', pos: [1, 1, 0], dir: 'S' }],
+      prisms: [{ id: 'p1', pos: [1, 1, 2], facing: 3 }], // WN: S -> W
+      blocks: [{ id: 'b1', pos: [2, 1, 2] }],
+      playerStart: [1, 1, 1],
+      goal: [3, 1, 2],
+    };
+
+    const s0 = initState(level);
+    const res = applyAction(level, s0, { type: 'rotatePrism', prismId: 'p1', standPos: [1, 1, 1] });
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.reason).toBe('COLLISION_OR_OCCUPIED');
+      expect(res.state.liftStates[coordKey([2, 0, 2])]).toBe(false);
+      expect(res.state.blocks[0]?.pos).toEqual([2, 1, 2]);
+      expect(res.state.moves).toBe(0);
+    }
+  });
+
+  it('rolls back with OSCILLATION_LIMIT on self-excited lightLift oscillation', () => {
+    // Top beam (y=2): E_top(0,2,0) -> E through (2,2,0) onto (3,2,0) [controls shadowBridge(3,1,0)]
+    // Mid beam (y=1): E_mid(4,1,0) -> W through shadowBridge(3,1,0) onto lightLift(2,0,0) sensor (2,1,0)
+    // Block b1 sits on lightLift(2,0,0):
+    //   Lift LOW -> b1 at (2,1,0) -> E_top lights (3,2,0) -> shadowBridge(3,1,0) virtual -> E_mid lights (2,1,0) -> Lift RISES!
+    //   Lift HIGH -> b1 at (2,2,0) blocks E_top -> (3,2,0) dark -> shadowBridge(3,1,0) real -> blocks E_mid -> (2,1,0) dark -> Lift LOWERS!
+    const oscLevel: LevelDefinition = {
+      id: 'test-lift-oscillation',
+      name: 'Lift Oscillation',
+      gridSize: [5, 3, 2],
+      expectedMinMoves: 0,
+      parMoves: 0,
+      tiles: [
+        { pos: [0, 0, 0], type: 'solid' },
+        { pos: [0, 1, 0], type: 'solid' },
+        { pos: [1, 0, 0], type: 'solid' },
+        { pos: [2, 0, 0], type: 'lightLift' },
+        { pos: [3, 1, 0], type: 'shadowBridge' },
+        { pos: [4, 0, 0], type: 'solid' },
+        { pos: [1, 0, 1], type: 'solid' },
+      ],
+      emitters: [
+        { id: 'eTop', pos: [0, 2, 0], dir: 'E' },
+        { id: 'eMid', pos: [4, 1, 0], dir: 'W' },
+      ],
+      prisms: [],
+      blocks: [{ id: 'b1', pos: [2, 1, 0] }],
+      playerStart: [1, 1, 1],
+      goal: [1, 1, 0],
+    };
+
+    const res = resolveFixedPoint(oscLevel, initState(oscLevel));
     expect(res.ok).toBe(false);
     if (!res.ok) {
       expect(res.reason).toBe('OSCILLATION_LIMIT');

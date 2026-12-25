@@ -4,66 +4,18 @@ import {
   coordKey,
   getStairEndpoints,
   isBridgeType,
+  isRaisedLiftPillarAt,
 } from '../core/grid';
 import { computeReachable } from '../core/pathfinding';
-import type { Coord3D, Dir, PrismFacing } from '../core/types';
+import type { Coord3D, Dir } from '../core/types';
 import { LEVELS } from '../levels';
 import { useGameStore } from '../store/useGameStore';
 import { WinModal } from '../ui/WinModal';
+import { PrismGlyph, SplitterGlyph } from './DebugGlyphs';
 import { LevelEditorPanel } from './LevelEditorPanel';
 
 const DIR_ARROWS: Record<Dir, string> = { N: '↑', E: '→', S: '↓', W: '←' };
 const DIR_LABELS: Record<Dir, string> = { N: '向北 ↑', E: '向东 →', S: '向南 ↓', W: '向西 ←' };
-
-function PrismGlyph({ facing }: { facing: PrismFacing }) {
-  // Opening sides: 0=NE, 1=ES, 2=SW, 3=WN; diagonal mirror reflects between those two edges
-  // Draw dark brass backplate on the two closed sides + cyan crystal triangle
-  const backplatePaths: Record<PrismFacing, string> = {
-    0: 'M 6 6 L 6 34 L 34 34', // NE open -> W & S closed
-    1: 'M 6 34 L 6 6 L 34 6', // ES open -> W & N closed
-    2: 'M 6 6 L 34 6 L 34 34', // SW open -> N & E closed
-    3: 'M 34 6 L 34 34 L 6 34', // WN open -> E & S closed
-  };
-  const mirrorLines: Record<PrismFacing, [number, number, number, number]> = {
-    0: [8, 8, 32, 32],
-    1: [32, 8, 8, 32],
-    2: [8, 8, 32, 32],
-    3: [32, 8, 8, 32],
-  };
-  const [x1, y1, x2, y2] = mirrorLines[facing];
-
-  return (
-    <svg viewBox="0 0 40 40" className="h-7 w-7" aria-hidden="true">
-      <circle cx="20" cy="20" r="15" fill="#C5A059" fillOpacity="0.32" />
-      <path
-        d={backplatePaths[facing]}
-        fill="none"
-        stroke="#4A4238"
-        strokeWidth="5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <line
-        x1={x1}
-        y1={y1}
-        x2={x2}
-        y2={y2}
-        stroke="#7FE7DC"
-        strokeWidth="5"
-        strokeLinecap="round"
-      />
-      <line
-        x1={x1}
-        y1={y1}
-        x2={x2}
-        y2={y2}
-        stroke="#FFFFFF"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
 
 export function Debug2DView() {
   const {
@@ -76,12 +28,14 @@ export function Debug2DView() {
     solverResult,
     hintStep,
     pendingPrismSelection,
+    pendingSplitterSelection,
     pendingBlockPush,
     completedStars,
     loadLevel,
     loadCustomLevel,
     moveTo,
     interactPrism,
+    interactSplitter,
     interactBlock,
     undo,
     resetLevel,
@@ -144,7 +98,7 @@ export function Debug2DView() {
     const pos: Coord3D = [x, y, z];
     const key = coordKey(pos);
 
-    // 1. If waiting for cut-bridge prism stand position, check if clicked cell is one of the candidates
+    // 1. If waiting for cut-bridge/lift-stand prism or splitter stand position
     if (pendingPrismSelection) {
       const match = pendingPrismSelection.standPositions.find((p) => coordEquals(p, pos));
       if (match) {
@@ -153,11 +107,24 @@ export function Debug2DView() {
       }
       clearSelections();
     }
+    if (pendingSplitterSelection) {
+      const match = pendingSplitterSelection.standPositions.find((p) => coordEquals(p, pos));
+      if (match) {
+        interactSplitter(pendingSplitterSelection.splitterId, match);
+        return;
+      }
+      clearSelections();
+    }
 
-    // 2. Clicking a prism rotates it (or prompts stand position on cut-bridge ambiguity)
+    // 2. Clicking a prism or splitter rotates it (or prompts stand position on ambiguity)
     const prism = world.prismMap.get(key);
     if (prism) {
       interactPrism(prism.id);
+      return;
+    }
+    const splitter = world.splitterMap.get(key);
+    if (splitter) {
+      interactSplitter(splitter.id);
       return;
     }
 
@@ -261,12 +228,14 @@ export function Debug2DView() {
                 Array.from({ length: gx }, (_, x) => {
                   const pos: Coord3D = [x, y, z];
                   const key = coordKey(pos);
-                  const belowKey = coordKey([x, y - 1, z]);
+                  const belowPos: Coord3D = [x, y - 1, z];
+                  const belowKey = coordKey(belowPos);
 
                   const tileHere = world.tileMap.get(key);
                   const tileBelow = world.tileMap.get(belowKey);
                   const emitter = world.emitterMap.get(key);
                   const prism = world.prismMap.get(key);
+                  const splitter = world.splitterMap.get(key);
                   const block = world.blockMap.get(key);
                   const isPlayer = coordEquals(state.playerPos, pos);
                   const isGoal = coordEquals(level.goal, pos);
@@ -276,14 +245,22 @@ export function Debug2DView() {
                     tileBelow !== undefined &&
                     isBridgeType(tileBelow.type) &&
                     world.activeBridges.has(belowKey);
+                  const isLiftPillarHere = isRaisedLiftPillarAt(pos, world);
+                  const isBelowRaisedLift = isRaisedLiftPillarAt(belowPos, world);
+                  const isBelowLowLift =
+                    tileBelow?.type === 'lightLift' && !world.activeLifts.has(belowKey);
 
                   const isPrismCandidate =
-                    pendingPrismSelection?.standPositions.some((p) => coordEquals(p, pos)) ?? false;
+                    (pendingPrismSelection?.standPositions.some((p) => coordEquals(p, pos)) ??
+                      false) ||
+                    (pendingSplitterSelection?.standPositions.some((p) => coordEquals(p, pos)) ??
+                      false);
                   const isSelectedBlock =
                     block !== undefined && pendingBlockPush?.blockId === block.id;
 
                   const isHintTarget =
                     (hintStep?.type === 'rotatePrism' && prism?.id === hintStep.prismId) ||
+                    (hintStep?.type === 'rotateSplitter' && splitter?.id === hintStep.splitterId) ||
                     (hintStep?.type === 'pushBlock' && block?.id === hintStep.blockId) ||
                     (hintStep?.type === 'moveToGoal' && isGoal);
 
@@ -295,6 +272,9 @@ export function Debug2DView() {
                     // Elevated solid platform occupying this layer y (wall from y's perspective)
                     cellClass = 'bg-[#C4B9A8] border-[#968A79] shadow-inner';
                     badge = '高台';
+                  } else if (isLiftPillarHere) {
+                    cellClass = 'bg-[#D8A84E] border-[#5E6B68] border-2 text-[#2B303A]';
+                    badge = '浮柱';
                   } else if (tileHere?.type === 'stair') {
                     cellClass = 'bg-[#C86D51] border-[#8E4630] text-white';
                     badge = `阶${DIR_ARROWS[tileHere.climbDir ?? 'E']}`;
@@ -305,6 +285,12 @@ export function Debug2DView() {
                       : 'bg-transparent border-dashed border-2 border-[#8C5A2B]/60';
                   } else if (tileBelow?.type === 'solid') {
                     cellClass = 'bg-[#F4F1EA] border-[#C9BFB1]';
+                  } else if (isBelowLowLift) {
+                    cellClass = 'bg-[#EFE8D8] border-[#5E6B68] border-2 text-[#465250]';
+                    badge = '浮低';
+                  } else if (isBelowRaisedLift) {
+                    cellClass = 'bg-[#FFF3CF] border-[#D8A84E] border-2 text-[#8C5A2B]';
+                    badge = '浮高';
                   } else if (tileBelow?.type === 'lightBridge') {
                     cellClass = isBelowBridgeActive
                       ? 'bg-[#F6C667] border-[#8C5A2B] border-2'
@@ -320,6 +306,7 @@ export function Debug2DView() {
                   const isClickable =
                     isReachable ||
                     Boolean(prism) ||
+                    Boolean(splitter) ||
                     Boolean(block) ||
                     isPrismCandidate;
 
@@ -354,6 +341,7 @@ export function Debug2DView() {
                         !isPlayer &&
                         !isGoal &&
                         !prism &&
+                        !splitter &&
                         !block &&
                         !emitter &&
                         tileHere?.type !== 'stair' && (
@@ -371,7 +359,7 @@ export function Debug2DView() {
                       )}
 
                       {/* Subtle terrain badge */}
-                      {badge && !emitter && !prism && !block && !isPlayer && !isGoal && (
+                      {badge && !emitter && !prism && !splitter && !block && !isPlayer && !isGoal && (
                         <span className="pointer-events-none z-10 text-[10px] font-semibold tracking-tight opacity-85">
                           {badge}
                         </span>
@@ -394,6 +382,16 @@ export function Debug2DView() {
                           aria-label={`棱镜 ${prism.id}`}
                         >
                           <PrismGlyph facing={prism.facing} />
+                        </span>
+                      )}
+
+                      {/* Splitter */}
+                      {splitter && (
+                        <span
+                          className="z-20 flex items-center justify-center"
+                          aria-label={`分光镜 ${splitter.id}`}
+                        >
+                          <SplitterGlyph facing={splitter.facing} />
                         </span>
                       )}
 
@@ -571,7 +569,7 @@ export function Debug2DView() {
             </div>
 
             {/* Context Interactive Prompts: Cut-Bridge Stand Picker / Multi-Dir Push Picker / Hint */}
-            {pendingPrismSelection && (
+            {(pendingPrismSelection || pendingSplitterSelection) && (
               <div className="flex items-center justify-between rounded-xl border border-emerald-400 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
                 <span>不同站位将改变连通岛屿，请点击绿色高亮站位执行转镜</span>
                 <button
@@ -619,6 +617,8 @@ export function Debug2DView() {
                 <strong>提示：</strong>
                 {hintStep.type === 'rotatePrism' &&
                   `前往 (${hintStep.standPos.join(',')}) 旋转棱镜 ${hintStep.prismId}`}
+                {hintStep.type === 'rotateSplitter' &&
+                  `前往 (${hintStep.standPos.join(',')}) 旋转分光镜 ${hintStep.splitterId}`}
                 {hintStep.type === 'pushBlock' &&
                   `将遮光石 ${hintStep.blockId} ${DIR_LABELS[hintStep.dir]} 推动一格`}
                 {hintStep.type === 'moveToGoal' && `点击终点神龛 (${hintStep.target.join(',')}) 即可通关`}

@@ -153,6 +153,14 @@ export function getPlayerFootY(level: LevelDefinition, pos: Coord3D): number {
   return isStairAt(level, pos) ? pos[1] + 0.5 : pos[1];
 }
 
+/**
+ * Shared cubic ease-out curve for LightLift vertical motion and carried entities
+ * so player feet and inkstone blocks stay locked to the rising/lowering dais.
+ */
+export function easeLift(t: number): number {
+  return 1 - Math.pow(1 - t, 3);
+}
+
 let cachedSandTexture: THREE.CanvasTexture | null = null;
 
 /**

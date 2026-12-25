@@ -15,23 +15,34 @@ Create or modify puzzle levels without reading the 35 KB `plan.md` in full.
 
 - **Grid coordinates**: `[x, y, z]` (`gridSize: [X, Y, Z]`).
 - **Direction vectors** (`src/core/grid.ts`): `N: [0,0,-1]`, `E: [1,0,0]`, `S: [0,0,1]`, `W: [-1,0,0]`.
-- **Tile types** (`src/core/types.ts`): `solid` | `lightBridge` | `shadowBridge` | `stair` (requires `climbDir`).
+- **Tile types** (`src/core/types.ts`): `solid` | `lightBridge` | `shadowBridge` | `stair` (requires `climbDir`) | `lightLift`.
   - `lightBridge` at `(x, y, z)` is active (walkable/supporting) when the walking cell directly above it `(x, y + 1, z)` is lit (`litCoords`).
   - `shadowBridge` at `(x, y, z)` is active when the walking cell directly above it `(x, y + 1, z)` is unlit.
-  - Entities (player, emitter, prism, block, goal) sit at `y + 1` above their supporting tile at `y`.
+  - `lightLift` at `(x, y, z)` senses light at `(x, y + 1, z)`:
+    - Low (`raised = false`): supports `(x, y + 1, z)`.
+    - Raised (`raised = true`): solid pillar occupies `(x, y + 1, z)` (blocks entry; lights first to stay self-stable, then blocks same-layer beams behind it) and supports `(x, y + 2, z)`.
+    - Vertical carry: rising/lowering carries a player or block between `y + 1` and `y + 2` (rolls back with `COLLISION_OR_OCCUPIED` if target cell is blocked).
+    - **Mandatory clearance** (`validateLevel`): `y + 2 < gridSize[1]`, and `(x, y + 1, z)` & `(x, y + 2, z)` must NOT contain static `tiles`, `emitter`, `prism`, `splitter`, `goal`, or `decorations` (initial `playerStart` / `block` allowed at `y + 1`).
+  - Entities (player, emitter, prism, splitter, block, goal) sit at `y + 1` above their supporting tile at `y` (`emitter`, `prism`, `splitter`, `goal`, `stair` require permanent `solid` below).
 - **4-facing L-prism reflection table** (`src/core/optics.ts`, `inDir -> outDir`, else blocked by backplate):
   - `0` (NE): `S -> E`, `W -> N`
   - `1` (ES): `W -> S`, `N -> E`
   - `2` (SW): `N -> W`, `E -> S`
   - `3` (WN): `E -> N`, `S -> W`
   - Rotating increments `(facing + 1) % 4`.
+- **4-facing T-splitter reflection table** (`src/core/optics.ts`, `facing` = main central opening, `inDir -> outDirs[]`):
+  - `0` (N): `S -> [E, W]`, `W -> [N]`, `E -> [N]`, `N -> []`
+  - `1` (E): `W -> [N, S]`, `N -> [E]`, `S -> [E]`, `E -> []`
+  - `2` (S): `N -> [E, W]`, `E -> [S]`, `W -> [S]`, `S -> []`
+  - `3` (W): `E -> [N, S]`, `S -> [W]`, `N -> [W]`, `W -> []`
+  - Rotating increments `(facing + 1) % 4`.
 
 ## 2. Authoring Steps
 
-1. Inspect `src/core/types.ts` (`LevelDefinition`) and an existing level (e.g., `src/levels/level01.json`) if needed.
+1. Inspect `src/core/types.ts` (`LevelDefinition`) and an existing level (e.g., `src/levels/level04.json`, `level05.json`) if needed.
 2. Add or edit `src/levels/levelXX.json` with:
-   - Unique `id` (e.g., `"level04"`), `name`, optional `subtitle`, `gridSize`, `expectedMinMoves`, `parMoves`, optional `initialCameraPreset`.
-   - `tiles`, `emitters`, `prisms`, `blocks`, `playerStart`, `goal`, optional `decorations`.
+   - Unique `id` (e.g., `"level06"`), `name`, optional `subtitle`, `gridSize`, `expectedMinMoves`, `parMoves`, optional `initialCameraPreset`.
+   - `tiles`, `emitters`, `prisms`, optional `splitters`, `blocks`, `playerStart`, `goal`, optional `decorations`.
 3. Register new levels in `src/levels/index.ts` (`LEVELS` array) in progression order.
 4. Keep `parMoves >= minInteractions >= expectedMinMoves`.
 

@@ -11,18 +11,19 @@
 - **Media & screenshot hygiene**: Delegate bulk screenshot/QA checks to a read-only subagent returning text-only findings; compact context before switching back to heavy coding.
 
 ## 2. Architecture Map
-- `plan.md` — Master design & phase roadmap (v1.3: Phase 1A + Phase 1B 3D/E2E done; next: Phase 2 mechanisms & 10 levels).
+- `plan.md` — Master design & phase roadmap (v1.4: Phase 1 + Phase 2A `splitter` / `lightLift` / worker / L04–L05 done; next: Phase 2B L06–L10).
 - `src/main.tsx`, `src/App.tsx`, `src/index.css` — React entry (default 3D view; `?debug=1` lazy-loads 2D debug/editor), `vite:preloadError` fallback, iOS safe-area & `touch-action: none` styles.
 - `src/core/` — 100% pure TypeScript logic (strictly zero React / Zustand / Three.js / DOM globals; enforced by `.agents/hooks.json`): `types.ts`, `grid.ts`, `optics.ts`, `pathfinding.ts`, `engine.ts`, `solver.ts`.
-- `src/levels/` — JSON level definitions (`level01.json`–`level03.json`) and typed registry (`index.ts`).
-- `src/store/useGameStore.ts` — Zustand state: pre-pathfinding Undo snapshots, animation queue + snap-forward, `isIdle`, camera commands, deterministic mode, three-state dead-end check, disambiguation, star persistence.
-- `src/scene/` — Phase 1B R3F 3D diorama: `GameCanvas.tsx` (adaptive ortho camera + OrbitControls), `DioramaBoard.tsx`, `InteractiveLayer.tsx`, `BeamRenderer.tsx`, `PlayerAvatar.tsx`, `sceneUtils.ts`, `debugBridge.ts` (`window.__GAME_DEBUG__`).
-- `src/debug/` — Lazy-loaded (`?debug=1`) 2D layered playtest (`Debug2DView.tsx`) & level editor (`LevelEditorPanel.tsx`).
-- `src/ui/` — Directly-bundled iOS thumb HUD (`HUD.tsx`) and `WinModal.tsx`.
+- `src/workers/` — Background BFS solver Web Worker (`solver.worker.ts`) and stale-response-guarded client (`solverClient.ts`).
+- `src/levels/` — JSON level definitions (`level01.json`–`level05.json`) and typed registry (`index.ts`).
+- `src/store/useGameStore.ts` — Zustand state: pre-pathfinding Undo snapshots, animation queue (`prismAnim`, `splitterAnim`, `liftAnims`, `playerLiftAnim`, `blockAnims`), `isIdle`, camera commands, deterministic mode, async/sync dead-end check, disambiguation, star persistence.
+- `src/scene/` — R3F 3D diorama: `GameCanvas.tsx`, `DioramaBoard.tsx`, `InteractiveLayer.tsx`, `Phase2Mechanisms.tsx` (`SplitterMesh`, `LightLiftMesh`), `BeamRenderer.tsx`, `PlayerAvatar.tsx`, `sceneUtils.ts`, `three-slim.ts`, `debugBridge.ts`.
+- `src/debug/` — Lazy-loaded (`?debug=1`) 2D layered playtest (`Debug2DView.tsx`, `DebugGlyphs.tsx`) & level editor (`LevelEditorPanel.tsx`).
+- `src/ui/` — Directly-bundled iOS thumb HUD (`HUD.tsx`), `useAppUpdate.ts`, and `WinModal.tsx`.
 - `public/` — Static iOS Standalone PWA manifest (`manifest.webmanifest`) and icons (`icon.svg`, `apple-touch-icon.png`).
 - `tests/core/` — Vitest unit & solver gate suites (`optics.test.ts`, `engine.test.ts`, `levels.solver.test.ts`).
-- `e2e/visual-and-input.spec.ts` & `playwright.config.ts` — SwiftShader WebGL E2E (`?testMode=1` deterministic L01–L03 screenshots + 390×844 real pointer drag/click win).
-- `.github/workflows/deploy.yml` — CI (`typecheck`, `lint`, `test`, `build`) and GitHub Pages deploy on `main`.
+- `e2e/visual-and-input.spec.ts` & `playwright.config.ts` — SwiftShader WebGL E2E (`?testMode=1` deterministic L01–L05 screenshots + 390×844 real pointer drag/click win).
+- `.github/workflows/deploy.yml` — CI (`typecheck`, `lint`, `test`, `build`, `check:bundle`, `test:e2e`) and GitHub Pages deploy on `main`.
 - `.agents/` — Cloud VM bootstrap (`environment.json`), `src/core/` purity hook (`hooks.json`), and project skills (`level-authoring`, `verify-and-ship`).
 
 ## 3. Test, Bundle & Architecture Hygiene

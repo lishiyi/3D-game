@@ -231,10 +231,12 @@ export function DioramaBoard() {
   const activeAnimation = useGameStore((s) => s.activeAnimation);
   const visualPhase = useGameStore((s) => s.visualPhase);
   const pendingPrismSelection = useGameStore((s) => s.pendingPrismSelection);
+  const pendingSplitterSelection = useGameStore((s) => s.pendingSplitterSelection);
   const firstPushAnchor = useGameStore((s) => s.firstPushAnchor);
   const hintStep = useGameStore((s) => s.hintStep);
   const moveTo = useGameStore((s) => s.moveTo);
   const interactPrism = useGameStore((s) => s.interactPrism);
+  const interactSplitter = useGameStore((s) => s.interactSplitter);
   const clearFirstPushAnchor = useGameStore((s) => s.clearFirstPushAnchor);
 
   const displayWorld = visualPhase === 'walk' && activeAnimation ? activeAnimation.preWorld : world;
@@ -262,13 +264,16 @@ export function DioramaBoard() {
     [level.tiles],
   );
 
-  // Compute all lit walkable floor decal positions (above solid tiles and active bridges)
+  // Compute all lit walkable floor decal positions (above solid tiles, active bridges, and low lightLifts)
   const litDecalPositions = useMemo(() => {
     const positions: Array<{ key: string; pos: [number, number, number] }> = [];
     for (const tile of level.tiles) {
       if (tile.type === 'stair') continue;
+      const tileKey = coordKey(tile.pos);
       const isActive =
-        tile.type === 'solid' || displayWorld.activeBridges.has(coordKey(tile.pos));
+        tile.type === 'solid' ||
+        displayWorld.activeBridges.has(tileKey) ||
+        (tile.type === 'lightLift' && !displayWorld.activeLifts.has(tileKey));
       if (!isActive) continue;
       const above: Coord3D = [tile.pos[0], tile.pos[1] + 1, tile.pos[2]];
       const aboveKey = coordKey(above);
@@ -287,6 +292,10 @@ export function DioramaBoard() {
     if (hintStep.type === 'rotatePrism') {
       const p = level.prisms.find((item) => item.id === hintStep.prismId);
       return p ? [p.pos[0], p.pos[1] + 0.04, p.pos[2]] : null;
+    }
+    if (hintStep.type === 'rotateSplitter') {
+      const s = (level.splitters ?? []).find((item) => item.id === hintStep.splitterId);
+      return s ? [s.pos[0], s.pos[1] + 0.04, s.pos[2]] : null;
     }
     if (hintStep.type === 'pushBlock') {
       const b = useGameStore.getState().state.blocks.find((item) => item.id === hintStep.blockId);
@@ -351,7 +360,7 @@ export function DioramaBoard() {
         <BonsaiDecoration key={`${deco.kind}-${idx}-${deco.pos.join(',')}`} deco={deco} />
       ))}
 
-      {/* Cut-bridge disambiguation candidate stand rings */}
+      {/* Cut-bridge / lift-stand disambiguation candidate stand rings */}
       {pendingPrismSelection &&
         pendingPrismSelection.standPositions.map((pos) => (
           <group
@@ -379,6 +388,37 @@ export function DioramaBoard() {
             >
               <circleGeometry args={[0.24, 20]} />
               <meshBasicMaterial color="#7FE7DC" transparent opacity={0.38} depthWrite={false} />
+            </mesh>
+          </group>
+        ))}
+
+      {pendingSplitterSelection &&
+        pendingSplitterSelection.standPositions.map((pos) => (
+          <group
+            key={`splitter-stand-${coordKey(pos)}`}
+            position={[pos[0], getPlayerFootY(level, pos) + 0.04, pos[2]]}
+          >
+            <mesh
+              rotation={[-Math.PI / 2, 0, 0]}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (!pointerGesture.isCleanTap(e)) return;
+                interactSplitter(pendingSplitterSelection.splitterId, pos);
+              }}
+            >
+              <ringGeometry args={[0.24, 0.4, 24]} />
+              <meshBasicMaterial color="#189E8E" side={2} />
+            </mesh>
+            <mesh
+              rotation={[-Math.PI / 2, 0, 0]}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (!pointerGesture.isCleanTap(e)) return;
+                interactSplitter(pendingSplitterSelection.splitterId, pos);
+              }}
+            >
+              <circleGeometry args={[0.24, 20]} />
+              <meshBasicMaterial color="#6CE5E8" transparent opacity={0.38} depthWrite={false} />
             </mesh>
           </group>
         ))}

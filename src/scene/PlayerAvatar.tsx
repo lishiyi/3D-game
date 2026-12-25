@@ -2,7 +2,7 @@ import { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { animationClock, useGameStore } from '../store/useGameStore';
-import { getPlayerFootY, NOOP_RAYCAST } from './sceneUtils';
+import { easeLift, getPlayerFootY, NOOP_RAYCAST } from './sceneUtils';
 
 export function PlayerAvatar() {
   const level = useGameStore((s) => s.level);
@@ -29,38 +29,47 @@ export function PlayerAvatar() {
     let worldZ = playerPos[2];
     let hopOffset = 0;
 
-    if (
-      activeAnimation &&
-      activeAnimation.playerPath.length > 1 &&
-      activeAnimation.walkDurationSec > 0 &&
-      animationClock.animId === activeAnimation.id
-    ) {
-      const path = activeAnimation.playerPath;
-      const walkProgress = THREE.MathUtils.clamp(
-        animationClock.elapsed / activeAnimation.walkDurationSec,
-        0,
-        1,
-      );
-      const segments = path.length - 1;
-      const scaled = walkProgress * segments;
-      const segIdx = Math.min(segments - 1, Math.floor(scaled));
-      const localT = scaled - segIdx;
-      const from = path[segIdx]!;
-      const to = path[segIdx + 1]!;
+    if (activeAnimation && animationClock.animId === activeAnimation.id) {
+      if (
+        activeAnimation.playerPath.length > 1 &&
+        activeAnimation.walkDurationSec > 0 &&
+        animationClock.elapsed < activeAnimation.walkDurationSec
+      ) {
+        const path = activeAnimation.playerPath;
+        const walkProgress = THREE.MathUtils.clamp(
+          animationClock.elapsed / activeAnimation.walkDurationSec,
+          0,
+          1,
+        );
+        const segments = path.length - 1;
+        const scaled = walkProgress * segments;
+        const segIdx = Math.min(segments - 1, Math.floor(scaled));
+        const localT = scaled - segIdx;
+        const from = path[segIdx]!;
+        const to = path[segIdx + 1]!;
 
-      const fromY = getPlayerFootY(level, from);
-      const toY = getPlayerFootY(level, to);
+        const fromY = getPlayerFootY(level, from);
+        const toY = getPlayerFootY(level, to);
 
-      worldX = THREE.MathUtils.lerp(from[0], to[0], localT);
-      worldY = THREE.MathUtils.lerp(fromY, toY, localT);
-      worldZ = THREE.MathUtils.lerp(from[2], to[2], localT);
+        worldX = THREE.MathUtils.lerp(from[0], to[0], localT);
+        worldY = THREE.MathUtils.lerp(fromY, toY, localT);
+        worldZ = THREE.MathUtils.lerp(from[2], to[2], localT);
 
-      hopOffset = Math.sin(localT * Math.PI) * 0.085;
+        hopOffset = Math.sin(localT * Math.PI) * 0.085;
 
-      const dx = to[0] - from[0];
-      const dz = to[2] - from[2];
-      if (Math.abs(dx) > 0.001 || Math.abs(dz) > 0.001) {
-        facingAngleRef.current = Math.atan2(dx, dz);
+        const dx = to[0] - from[0];
+        const dz = to[2] - from[2];
+        if (Math.abs(dx) > 0.001 || Math.abs(dz) > 0.001) {
+          facingAngleRef.current = Math.atan2(dx, dz);
+        }
+      } else if (activeAnimation.playerLiftAnim && activeAnimation.actionDurationSec > 0) {
+        const actionElapsed = Math.max(0, animationClock.elapsed - activeAnimation.walkDurationSec);
+        const t = THREE.MathUtils.clamp(actionElapsed / activeAnimation.actionDurationSec, 0, 1);
+        const eased = easeLift(t);
+        const { from, to } = activeAnimation.playerLiftAnim;
+        worldX = THREE.MathUtils.lerp(from[0], to[0], eased);
+        worldY = THREE.MathUtils.lerp(getPlayerFootY(level, from), getPlayerFootY(level, to), eased);
+        worldZ = THREE.MathUtils.lerp(from[2], to[2], eased);
       }
     }
 

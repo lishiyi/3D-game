@@ -20,8 +20,36 @@ import {
 } from './types';
 
 /**
+ * Deterministic state hash used to reject stale async solver worker responses.
+ */
+export function computeStateHash(level: LevelDefinition, state: GameState): string {
+  const prismPart = [...level.prisms]
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .map((p) => String(state.prismFacings[p.id] ?? p.facing))
+    .join(',');
+
+  const splitterPart = [...(level.splitters ?? [])]
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .map((s) => String(state.splitterFacings[s.id] ?? s.facing))
+    .join(',');
+
+  const liftPart = level.tiles
+    .filter((t) => t.type === 'lightLift')
+    .sort((a, b) => compareCoords(a.pos, b.pos))
+    .map((t) => (state.liftStates[coordKey(t.pos)] ? '1' : '0'))
+    .join('');
+
+  const blockPart = [...state.blocks]
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .map((b) => `${b.id}:${coordKey(b.pos)}`)
+    .join(';');
+
+  return `${state.levelId}|${state.moves}|${coordKey(state.playerPos)}|${prismPart}|${splitterPart}|${liftPart}|${blockPart}`;
+}
+
+/**
  * Connected-component canonical state key (§5.2):
- * `minCoord(R) | prismFacings.join(',') | sortedBlockCoords.join(';')`
+ * `minCoord(R) | prismFacings | splitterFacings | liftStates | sortedBlockCoords`
  */
 export function canonicalStateKey(
   level: LevelDefinition,
@@ -38,9 +66,21 @@ export function canonicalStateKey(
     }
   }
 
-  const prismPart = level.prisms
+  const prismPart = [...level.prisms]
+    .sort((a, b) => a.id.localeCompare(b.id))
     .map((p) => String(state.prismFacings[p.id] ?? p.facing))
     .join(',');
+
+  const splitterPart = [...(level.splitters ?? [])]
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .map((s) => String(state.splitterFacings[s.id] ?? s.facing))
+    .join(',');
+
+  const liftPart = level.tiles
+    .filter((t) => t.type === 'lightLift')
+    .sort((a, b) => compareCoords(a.pos, b.pos))
+    .map((t) => (state.liftStates[coordKey(t.pos)] ? '1' : '0'))
+    .join('');
 
   const blockPart = [...state.blocks]
     .map((b) => b.pos)
@@ -48,7 +88,7 @@ export function canonicalStateKey(
     .map(coordKey)
     .join(';');
 
-  return `${coordKey(minCoord)}|${prismPart}|${blockPart}`;
+  return `${coordKey(minCoord)}|${prismPart}|${splitterPart}|${liftPart}|${blockPart}`;
 }
 
 interface SearchNode {
@@ -60,8 +100,8 @@ interface SearchNode {
 
 /**
  * Complete three-state macro-action BFS solver (§5.2):
- * - Deduplicates via connected-component canonical key
- * - Expands prism rotation from EVERY reachable same-y adjacent cell (prevents cut-bridge misses)
+ * - Deduplicates via connected-component canonical key (including splitters and lifts)
+ * - Expands prism & splitter rotations from EVERY reachable same-y adjacent cell (prevents cut-bridge & lift-stand misses)
  * - Appends final `{ type: 'moveToGoal', target, path }` step upon reaching goal so replaying closes `isWon === true`
  * - Returns `'solvable' | 'unsolvable' | 'unknown'` (hitting `maxVisitedStates` returns `'unknown'`)
  */
@@ -116,7 +156,7 @@ export function solveFromState(
   while (head < queue.length) {
     const node = queue[head++]!;
 
-    // 1. Expand prism rotations from EVERY reachable same-y adjacent cell
+    // 1. Expand L-prism rotations from EVERY reachable same-y adjacent cell
     for (const prism of level.prisms) {
       for (const dir of ALL_DIRS) {
         const standPos = stepCoord(prism.pos, dir);
@@ -173,7 +213,64 @@ export function solveFromState(
       }
     }
 
-    // 2. Expand block pushes across all blocks and all 4 directions
+    // 2. Expand T-splitter rotations from EVERY reachable same-y adjacent cell
+    for (const splitter of level.splitters ?? []) {
+      for (const dir of ALL_DIRS) {
+        const standPos = stepCoord(splitter.pos, dir);
+        if (!node.bfs.reachable.has(coordKey(standPos))) continue;
+
+        const res = applyAction(level, node.state, {
+          type: 'rotateSplitter',
+          splitterId: splitter.id,
+          standPos,
+        });
+        if (!res.ok) continue;
+
+        const nextBfs = computeReachable(level, res.world, res.state.playerPos);
+        const step: SolutionStep = {
+          type: 'rotateSplitter',
+          splitterId: splitter.id,
+          standPos: cloneCoord(standPos),
+          path: res.path ?? [],
+        };
+
+        if (nextBfs.reachable.has(goalKey)) {
+          const goalPath = reconstructPath(nextBfs, level.goal) ?? [cloneCoord(level.goal)];
+          const steps: SolutionStep[] = [
+            ...node.steps,
+            step,
+            {
+              type: 'moveToGoal',
+              target: cloneCoord(level.goal),
+              path: goalPath,
+            },
+          ];
+          return {
+            status: 'solvable',
+            minInteractions: node.steps.length + 1,
+            steps,
+            visitedStates: visitedStates + 1,
+          };
+        }
+
+        const key = canonicalStateKey(level, res.state, nextBfs.reachable);
+        if (!visited.has(key)) {
+          visited.add(key);
+          visitedStates += 1;
+          if (visitedStates >= maxVisitedStates) {
+            return { status: 'unknown', visitedStates };
+          }
+          queue.push({
+            state: res.state,
+            world: res.world,
+            bfs: nextBfs,
+            steps: [...node.steps, step],
+          });
+        }
+      }
+    }
+
+    // 3. Expand block pushes across all blocks and all 4 directions
     for (const block of node.state.blocks) {
       for (const dir of ALL_DIRS) {
         const standPos = stepCoord(block.pos, OPPOSITE_DIR[dir]);
@@ -258,6 +355,14 @@ export function replaySolution(
       const res = applyAction(level, state, {
         type: 'rotatePrism',
         prismId: step.prismId,
+        standPos: step.standPos,
+      });
+      if (!res.ok) return { ok: false, failedStepIndex: i, reason: res.reason };
+      state = res.state;
+    } else if (step.type === 'rotateSplitter') {
+      const res = applyAction(level, state, {
+        type: 'rotateSplitter',
+        splitterId: step.splitterId,
         standPos: step.standPos,
       });
       if (!res.ok) return { ok: false, failedStepIndex: i, reason: res.reason };
