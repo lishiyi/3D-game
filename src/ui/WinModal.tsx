@@ -20,10 +20,12 @@ export function WinModal({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-[#2B303A]/32 p-4"
+      className="pointer-events-auto fixed inset-0 z-40 flex touch-none items-center justify-center bg-[#2B303A]/32 p-4"
       role="dialog"
       aria-modal="true"
       aria-label="通关结算"
+      onPointerDown={(e) => e.stopPropagation()}
+      onTouchStart={(e) => e.stopPropagation()}
     >
       <div className="w-full max-w-xs rounded-2xl border border-[#D8CFC2] bg-[#F8F5EE] p-6 text-center shadow-xl">
         <p className="text-xs tracking-[0.2em] text-[#8C5A2B] uppercase">
@@ -60,7 +62,7 @@ export function WinModal({
           <button
             type="button"
             onClick={onReplay}
-            className="flex-1 rounded-xl border border-[#C7BEB0] bg-white px-4 py-2.5 text-sm font-medium text-[#2B303A] active:scale-95"
+            className="flex-1 cursor-pointer touch-manipulation rounded-xl border border-[#C7BEB0] bg-white px-4 py-2.5 text-sm font-medium text-[#2B303A] active:scale-95"
           >
             重玩本关
           </button>
@@ -68,7 +70,7 @@ export function WinModal({
             <button
               type="button"
               onClick={onNextLevel}
-              className="flex-1 rounded-xl bg-[#C86D51] px-4 py-2.5 text-sm font-medium text-white shadow-xs active:scale-95"
+              className="flex-1 cursor-pointer touch-manipulation rounded-xl bg-[#C86D51] px-4 py-2.5 text-sm font-medium text-white shadow-xs active:scale-95"
             >
               下一关
             </button>

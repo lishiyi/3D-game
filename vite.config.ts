@@ -20,9 +20,41 @@ function threeSlimAliasPlugin(): Plugin {
   };
 }
 
+function resolveAppVersion(): { version: string; builtAt: string } {
+  const builtAt = new Date().toISOString();
+  const sha = process.env.GITHUB_SHA?.trim().slice(0, 7);
+  const version = sha && sha.length > 0
+    ? sha
+    : builtAt.replace(/[-:T.Z]/g, '').slice(0, 14);
+  return { version, builtAt };
+}
+
+function appVersionManifestPlugin(version: string, builtAt: string): Plugin {
+  return {
+    name: 'app-version-manifest',
+    generateBundle() {
+      this.emitFile({
+        type: 'asset',
+        fileName: 'version.json',
+        source: `${JSON.stringify({ version, builtAt }, null, 2)}\n`,
+      });
+    },
+  };
+}
+
+const { version: APP_VERSION, builtAt: APP_BUILT_AT } = resolveAppVersion();
+
 export default defineConfig({
   base: './',
-  plugins: [threeSlimAliasPlugin(), react(), tailwindcss()],
+  define: {
+    __APP_VERSION__: JSON.stringify(APP_VERSION),
+  },
+  plugins: [
+    threeSlimAliasPlugin(),
+    appVersionManifestPlugin(APP_VERSION, APP_BUILT_AT),
+    react(),
+    tailwindcss(),
+  ],
   esbuild: {
     legalComments: 'none',
   },

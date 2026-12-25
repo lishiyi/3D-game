@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { GameCanvas } from './scene/GameCanvas';
 import { HUD } from './ui/HUD';
+import { reloadWithVersion } from './ui/useAppUpdate';
 
 const LazyDebug2DView = lazy(() =>
   import('./debug/Debug2DView').then((mod) => ({ default: mod.Debug2DView })),
@@ -51,7 +52,7 @@ export function App() {
 
       {preloadError && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#2B303A]/60 p-4 backdrop-blur-xs"
+          className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-[#2B303A]/60 p-4 backdrop-blur-xs"
           role="alertdialog"
           aria-modal="true"
           aria-label="发现新版本"
@@ -63,8 +64,8 @@ export function App() {
             </p>
             <button
               type="button"
-              onClick={() => window.location.reload()}
-              className="mt-4 w-full rounded-xl bg-[#C86D51] px-4 py-2.5 text-sm font-medium text-white active:scale-95"
+              onClick={() => reloadWithVersion(String(Date.now()))}
+              className="mt-4 w-full cursor-pointer touch-manipulation rounded-xl bg-[#C86D51] px-4 py-2.5 text-sm font-medium text-white active:scale-95"
             >
               立即刷新
             </button>

@@ -233,12 +233,22 @@ test('Case 2: iOS 390x844 real pointer drag (>20px) + real screen clicks solve L
   expect(wonState.moves).toBe(2);
   expect(wonState.playerPos).toEqual([5, 2, 2]);
 
-  await expect(page.getByRole('dialog', { name: '通关结算' })).toBeVisible();
+  const winDialog = page.getByRole('dialog', { name: '通关结算' });
+  await expect(winDialog).toBeVisible();
 
   await page.screenshot({
     path: path.join(SCREENSHOT_DIR, 'level01-real-input-won.png'),
     animations: 'disabled',
   });
+
+  // 4. Regression: click "下一关" inside WinModal and verify transition to level02
+  await winDialog.getByRole('button', { name: '下一关' }).click();
+  await page.evaluate(() => window.__GAME_DEBUG__!.waitForIdle(5000));
+
+  const nextLevelState = await page.evaluate(() => window.__GAME_DEBUG__!.getState());
+  expect(nextLevelState.levelId).toBe('level02');
+  expect(nextLevelState.isWon).toBe(false);
+  await expect(winDialog).toBeHidden();
 
   expect(errors).toEqual([]);
 });

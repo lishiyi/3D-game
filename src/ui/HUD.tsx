@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { LEVELS } from '../levels';
 import { useGameStore } from '../store/useGameStore';
 import { WinModal } from './WinModal';
+import { useAppUpdate } from './useAppUpdate';
 
 const DIR_LABELS: Record<string, string> = {
   N: '北',
@@ -31,6 +32,8 @@ export function HUD() {
   const dismissToast = useGameStore((s) => s.dismissToast);
 
   const [levelDrawerOpen, setLevelDrawerOpen] = useState(false);
+  const { currentVersion, availableVersion, manualStatus, checkNow, applyUpdate } =
+    useAppUpdate();
 
   // Auto-dismiss reject toast after 1.8s
   useEffect(() => {
@@ -81,38 +84,52 @@ export function HUD() {
 
   return (
     <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between select-none">
-      {/* Top Safe-Area Minimal Info Bar */}
-      <header className="safe-top flex items-start justify-between px-4">
-        <div className="pointer-events-auto rounded-2xl border border-[#D8CFC2]/90 bg-[#F8F5EE]/88 px-3.5 py-2 shadow-xs backdrop-blur-sm">
-          <div className="flex items-baseline gap-2">
-            <span className="text-[11px] font-semibold tracking-wider text-[#8C5A2B] uppercase">
-              {level.id.replace('level', 'L')}
-            </span>
-            <h1 className="text-base font-semibold tracking-tight text-[#2B303A]">
-              {level.name}
-            </h1>
+      {/* Top Safe-Area Minimal Info Bar & Optional Update Capsule */}
+      <div className="safe-top flex flex-col gap-2 px-4">
+        <header className="flex items-start justify-between">
+          <div className="pointer-events-auto rounded-2xl border border-[#D8CFC2]/90 bg-[#F8F5EE]/88 px-3.5 py-2 shadow-xs backdrop-blur-sm">
+            <div className="flex items-baseline gap-2">
+              <span className="text-[11px] font-semibold tracking-wider text-[#8C5A2B] uppercase">
+                {level.id.replace('level', 'L')}
+              </span>
+              <h1 className="text-base font-semibold tracking-tight text-[#2B303A]">
+                {level.name}
+              </h1>
+            </div>
+            {level.subtitle && (
+              <p className="text-[11px] text-[#6B645A]">{level.subtitle}</p>
+            )}
           </div>
-          {level.subtitle && (
-            <p className="text-[11px] text-[#6B645A]">{level.subtitle}</p>
-          )}
-        </div>
 
-        <div className="pointer-events-auto flex items-center gap-3 rounded-2xl border border-[#D8CFC2]/90 bg-[#F8F5EE]/88 px-3.5 py-2 text-right shadow-xs backdrop-blur-sm">
-          <div>
-            <div className="text-[10px] text-[#6B645A]">步数</div>
-            <div className="text-base leading-tight font-semibold text-[#2B303A]" data-testid="hud-moves">
-              {state.moves}
+          <div className="pointer-events-auto flex items-center gap-3 rounded-2xl border border-[#D8CFC2]/90 bg-[#F8F5EE]/88 px-3.5 py-2 text-right shadow-xs backdrop-blur-sm">
+            <div>
+              <div className="text-[10px] text-[#6B645A]">步数</div>
+              <div className="text-base leading-tight font-semibold text-[#2B303A]" data-testid="hud-moves">
+                {state.moves}
+              </div>
+            </div>
+            <div className="h-6 w-px bg-[#D8CFC2]" />
+            <div>
+              <div className="text-[10px] text-[#8C5A2B]">三星目标</div>
+              <div className="text-sm leading-tight font-semibold text-[#8C5A2B]">
+                ★ ≤ {level.parMoves}
+              </div>
             </div>
           </div>
-          <div className="h-6 w-px bg-[#D8CFC2]" />
-          <div>
-            <div className="text-[10px] text-[#8C5A2B]">三星目标</div>
-            <div className="text-sm leading-tight font-semibold text-[#8C5A2B]">
-              ★ ≤ {level.parMoves}
-            </div>
+        </header>
+
+        {availableVersion && (
+          <div className="flex justify-center">
+            <button
+              type="button"
+              onClick={applyUpdate}
+              className="pointer-events-auto cursor-pointer touch-manipulation rounded-full border border-[#C86D51]/45 bg-[#F8F5EE]/95 px-3.5 py-1.5 text-xs font-medium text-[#8C5A2B] shadow-sm backdrop-blur-sm transition active:scale-95"
+            >
+              发现新版本 · <span className="font-semibold text-[#C86D51]">立即更新</span>
+            </button>
           </div>
-        </div>
-      </header>
+        )}
+      </div>
 
       {/* Center-Bottom Contextual Banners & Floating Thumb Bar */}
       <div className="safe-bottom flex flex-col items-center gap-2 px-3">
@@ -318,14 +335,36 @@ export function HUD() {
               })}
             </div>
 
-            <div className="mt-3 flex items-center justify-between border-t border-[#E3DDD1] pt-2.5 text-[11px] text-[#6B645A]">
-              <span>单指拖动旋转 · 双指缩放 · 轻点交互</span>
-              <a
-                href="?debug=1"
-                className="font-medium text-[#8C5A2B] underline underline-offset-2"
-              >
-                2D 调试
-              </a>
+            <div className="mt-3 space-y-2 border-t border-[#E3DDD1] pt-2.5 text-[11px] text-[#6B645A]">
+              <div className="flex items-center justify-between">
+                <span>单指拖动旋转 · 双指缩放 · 轻点交互</span>
+                <a
+                  href="?debug=1"
+                  className="font-medium text-[#8C5A2B] underline underline-offset-2"
+                >
+                  2D 调试
+                </a>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-[10px] text-[#8C8275]">
+                  v{currentVersion}
+                </span>
+                <div className="flex items-center gap-2">
+                  {manualStatus === 'up-to-date' && (
+                    <span role="status" className="text-[11px] font-medium text-[#189E8E]">
+                      已是最新版本
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void checkNow()}
+                    disabled={manualStatus === 'checking'}
+                    className="cursor-pointer touch-manipulation rounded-lg border border-[#D8CFC2] bg-white px-2.5 py-1 text-[11px] font-medium text-[#2B303A] transition active:scale-95 disabled:opacity-50"
+                  >
+                    {manualStatus === 'checking' ? '检查中…' : '检查更新'}
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         </div>
