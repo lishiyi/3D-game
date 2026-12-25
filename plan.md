@@ -1,6 +1,6 @@
 # 《棱镜枯山水》（Helio-Terrarium）项目设计开发计划（plan.md）
 
-> **文档状态**：已修订（v1.1，已吸收首轮架构与规则评审意见）  
+> **文档状态**：已修订（v1.2，已吸收二轮增量分包架构、核心契约补漏与 3D 拾取/E2E 评审意见）  
 > **目标平台**：Web（桌面端 + 移动端触控），GitHub Pages 纯静态托管  
 > **核心定位**：日式枯山水 × 极简几何微缩箱庭 × 离散 3D 光影实体化寻路解谜  
 
@@ -14,13 +14,14 @@
 ### 1.2 技术与工程约束
 | 维度 | 约束规范 |
 | :--- | :--- |
-| **前端与 3D 栈** | `Vite + React + TypeScript + Tailwind CSS + Three.js + @react-three/fiber + @react-three/drei + Zustand + Vitest` |
-| **静态部署要求** | GitHub Pages 纯静态托管（无后端、无 `COOP/COEP` 响应头），Vite 构建必须配置 `base: './'`，所有资源相对路径加载；**Phase 1 即接入 GitHub Actions 自动部署 CI**，支持尽早真机试玩 |
+| **前端与 3D 栈** | `Vite + React + TypeScript + Tailwind CSS + Three.js + @react-three/fiber + @react-three/drei + Zustand + Vitest + Playwright` |
+| **静态部署要求** | GitHub Pages 纯静态托管（无后端、无 `COOP/COEP` 响应头），Vite 构建必须配置 `base: './'`，所有资源相对路径加载；**Phase 1 即接入 GitHub Actions 自动部署 CI**（含 `typecheck + lint + test + build`），支持尽早真机试玩 |
+| **分包与增量热更** | `vite.config.ts` 通过 `manualChunks` 拆分 `vendor-react`、`vendor-three`，非首屏面板（`Debug2DView`、`DebugPanel`、`WinModal`）采用 `React.lazy` 按需加载（主入口 `< 350 KB` raw）；构建产出 `version.json`（请求强制 `cache: 'no-store'`）配合 `public/sw.js` 三层隔离缓存（`shell` Network-First / `chunks` 永久 Cache-First / `media` 按 SHA-256 增量同步 + `SYNC_DELTA` 后台预热），SW 注册与作用域严格使用 `./sw.js` 相对路径适配 GitHub Pages 子目录 |
 | **架构解耦原则** | `src/core/` 为 **100% 纯 TypeScript 逻辑层**（严禁引入 Three.js / React / DOM API）；`src/scene/` 与 `src/ui/` 仅消费状态并执行平滑插值动画 |
 | **无重型物理引擎** | 全离散 3D 整数网格状态机 + 渲染层 Lerp / Spring 插值，零穿模、零 WASM 体积负担 |
 | **零外部资产起步** | 全部几何体由 Three.js 基础体素程序化拼接，枯山水砂纹通过 Canvas 程序化生成，音效通过 Web Audio API 实时合成 |
 | **数学级验关门禁** | 所有关卡为纯 JSON 数据，内置完备宏动作 BFS 求解器（`solver.ts`），经 Vitest 自动验证 **100% 可解、最优交互步数达标、无死循环光路** |
-| **自动化视觉验收** | 暴露标准调试句柄 `window.__GAME_DEBUG__`（含 `waitForIdle()` 动画空闲信号），支持无头浏览器切关、锁定机位并零抖动自动截图 |
+| **自动化视觉验收** | 暴露标准调试句柄 `window.__GAME_DEBUG__`（含 `waitForIdle()` 与直达神龛通关步），通过 Playwright 无头浏览器（Linux CI 启用 `--use-angle=swiftshader --enable-webgl` 软渲染防黑屏）自动切关、锁机位并零抖动截图验收 |
 
 ---
 
@@ -44,11 +45,11 @@
 ### 2.2 逻辑光照与环境阴影的视觉解耦（关键可读性规范）
 为彻底避免玩家将场景太阳光投下的装饰性“环境阴影”误解为可激活幽影桥的“逻辑断光”：
 1. **压低环境阴影对比度**：主平行光（`DirectionalLight`）配合偏亮的半球光（`HemisphereLight`），使建筑阴影呈柔和暖灰，仅承担立体空间层次感，不营造强烈明暗割裂。
-2. **明确的地面受光印记（Lit Floor Decal）**：凡属于逻辑层 `litCoords` 的可站立地面与桥体正上方，均在地面叠加清晰的**暖金色发光光斑/方框纹样**（与光束同色系）。
+2. **明确的地面受光印记（Lit Floor Decal）**：凡属于逻辑层 `litCoords` 的可站立地面与桥体正上方，均在地面叠加清晰的**暖金色发光光斑/方框纹样（`#F6C667` 填充 + `#B87A28` 深琥珀细内描边）**，确保在 `#F4F1EA` 素白建筑块上依然具备高明度边界对比、绝不泛白消失。
 3. **直观语义约定**：玩家无需区分太阳阴影，只需看**“有金色光束和地面光斑 = 受光（光藤实、幽影虚）；无光束无光斑 = 断光（幽影实、光藤虚）”**。
 
 ### 2.3 镜头与程序化音效
-* **镜头系统**：`OrthographicCamera`（等轴测俯角约 $35.26^\circ$），支持 360° 水平阻尼旋转（快捷键 `Q/E` 快速旋转 90°）与有限范围缩放。
+* **镜头系统**：`OrthographicCamera`（等轴测俯角约 $35.26^\circ$），支持 360° 水平阻尼旋转（快捷键 `Q/E` 快速旋转 90°）与有限范围缩放；**依据关卡 `gridSize` 包围球与视口短边（兼容移动端竖屏窄宽比）自适应计算初始 `zoom`**，并拉远相机距离 / 配置安全 `near` 裁剪面（如 `near = -50` 或大视距），杜绝宽幅箱庭在手机竖屏左右出界或 360° 旋转时高台边角被近平面切穿。
 * **光束特效**：内芯高亮细柱 + 外层半透明泛光柱，折射点与截光面附带轻量级光晕。
 * **Web Audio API 实时合成（Phase 3 完整接入）**：五声音阶（C/D/E/G/A）木琴脚步、玻璃风铃转镜、低频石块推擦、光藤泛音/幽影铜钵、通关风铃和弦。
 
@@ -64,9 +65,9 @@
   * 静态地形块（`solid`、`lightBridge`、`shadowBridge`）占据 `(x, y, z)`；站在其上的实体（主角、棱镜、遮光石、光源塔、终点）占据正上方行走格 `(x, y + 1, z)`。
 * **阶梯（`stair`）严格定义**：
   * 放置于 `(x, y, z)` 且带爬升朝向 `climbDir = (dx, 0, dz)` 的赤陶阶梯：
-    * **自带支撑**：主角处于 `(x, y, z)` 时视为合法稳固站立，不额外依赖 `(x, y - 1, z)`（同时关卡静态校验要求阶梯下方有底座美观承托）；
-    * **低位出入口**：`(x - dx, y, z - dz)`（必须有支撑且无阻挡）；
-    * **高位出入口**：`(x + dx, y + 1, z + dz)`（必须有支撑且无阻挡）；
+    * **同格自支撑、顶面无支撑**：主角处于 `(x, y, z)` 时视为合法稳固站立，不额外依赖 `(x, y - 1, z)`（同时关卡静态校验要求阶梯下方 `(x, y - 1, z)` 有底座美观承托）；阶梯**不为正上方 `(x, y + 1, z)` 提供顶面站立支撑**（`y + 1` 层光束可正常穿过阶梯正上方空域）；
+    * **低位出入口**：`(x - dx, y, z - dz)`（必须为有水平支撑且无阻挡的普通行走格）；
+    * **高位出入口**：`(x + dx, y + 1, z + dz)`（必须为有水平支撑且无阻挡的普通行走格；**禁止两段阶梯在无水平过渡平台的情况下直接首尾相接**）；
     * **通行限制**：仅允许沿 `climbDir` 向上、沿 `-climbDir` 向下双向通行，**严禁侧面切入/切出**；
     * **光学与推石限制**：阶梯属于实体地形块，阻断同层 `y` 的光束；**禁止**推动石块进入或落入阶梯格，**禁止**放置棱镜/光源塔/终点。
 
@@ -76,19 +77,21 @@
 | **`solid`（建筑块）** | ❌ | ❌ | ✅ | ✅ | 先标亮，后阻断 |
 | **`lightBridge` / `shadowBridge`（实态）** | ❌（保留机关体积） | ❌（保留机关体积） | ✅ | ✅ | 先标亮，后阻断 |
 | **`lightBridge` / `shadowBridge`（虚态）** | ❌（**禁止进入，防凝实穿模**） | ❌（**禁止停驻，防凝实穿模**） | ❌ | ❌ | 穿透 |
-| **`stair`（赤陶阶梯）** | ✅（仅沿 `±climbDir`） | ❌ | 自带支撑（站于同格） | ❌ | 先标亮，后阻断 |
-| **`emitter`（光源塔）** | ❌ | ❌ | ❌ | ❌ | 发射端/背身阻断 |
+| **`stair`（赤陶阶梯）** | ✅（仅沿 `±climbDir`） | ❌ | 仅同格自支撑（顶面 `y+1` ❌） | ❌ | 先标亮，后阻断 |
+| **`emitter`（光源塔）** | ❌ | ❌ | ❌ | ❌ | 对任意射入光束先标亮后阻断（发射自 `pos + dir` 起步） |
 | **`prism`（折光棱镜）** | ❌ | ❌ | ❌ | ❌ | 先标亮，按反射表折射或背板阻断 |
 | **`block`（墨玉遮光石）** | ❌ | ❌（禁止叠放/砸中） | ❌（主角不可踩石块） | ❌（禁止叠放） | 先标亮，后阻断 |
-| **`goal`（终点神龛）** | ✅（进入即通关） | ❌（禁止堵住终点） | 依赖下方地形 | ❌ | 穿透 |
+| **`goal`（终点神龛）** | ✅（进入即通关） | ❌（禁止堵住终点） | 依赖下方永久 `solid` | ❌ | 穿透 |
 | **`player`（折纸灯灵）** | — | ❌（禁止砸中主角） | — | — | **穿透（不挡光）** |
 
-> **虚态桥禁入规则说明**：无论光藤桥或幽影桥当前为实态还是虚态，其网格坐标 `(x, y, z)` 均视为“保留机关体积”。主角不得步入，石块不得水平推入，也不得从高处下落并**停驻**在虚态桥所在格内（若某石块从高处垂直落入虚态桥格且正下方有支撑会停留在桥格内，直接触发事务回滚；若石块彻底穿过悬空虚态桥并落到下方合法空闲支撑面上则允许）。
+> **虚态桥禁入与静态机关支撑约束**：
+> 1. **虚态桥保留体积**：无论光藤桥或幽影桥当前为实态还是虚态，其网格坐标 `(x, y, z)` 均视为“保留机关体积”。主角不得步入，石块不得水平推入，也不得从高处下落并**停驻**在虚态桥所在格内（若某石块垂直落入虚态桥格且正下方有支撑会停留在桥格内，直接触发事务回滚；若石块彻底穿过悬空虚态桥并落到下方合法空闲支撑面上则允许）。
+> 2. **静态机关永久支撑（`validateLevel` 强制校验）**：Phase 1 中 `emitter`、`prism`、`goal` 正下方必须为永久 `solid`（严禁置于光藤/幽影桥或阶梯上方，杜绝桥虚化导致静态机关悬空）；外围 `decorations` 严禁与任何 `tiles` 或实体坐标越界/重叠。
 
 ### 3.3 光束传播与 4 朝向 L 型棱镜反射表
 1. **先照亮、后阻断**：光束沿水平层 `y` 步进进入格 `p` 时，**先将 `p` 加入 `litCoords`**，再依据 §3.2 矩阵判定穿透、折射或终止（因此**墨玉石脚下本身受光，其身后断光**；**主角透光不挡光**）。
 2. **防无限循环**：记录已访问状态 `(x, y, z, dir)`，重复命中立即终止该光束分支。
-3. **4 朝向 L 型棱镜反射表**（每次交互顺时针旋转 90°：`(facing + 1) % 4`）：
+3. **4 朝向 L 型棱镜反射表**（每次交互顺时针旋转 90°：`(facing + 1) % 4`；注：下表中 **`inDir` 表示入射光束的行进方向向量**，而非来向方位——例如光束自北向南射入棱镜北开口时 `inDir = S`）：
    * `NE (0)`（开口朝 N/E）：`inDir = S -> outDir = E`；`inDir = W -> outDir = N`；其余命中黄铜背板终止。
    * `ES (1)`（开口朝 E/S）：`inDir = W -> outDir = S`；`inDir = N -> outDir = E`；其余终止。
    * `SW (2)`（开口朝 S/W）：`inDir = N -> outDir = W`；`inDir = E -> outDir = S`；其余终止。
@@ -102,19 +105,19 @@
    * 当主角位于推动格 `p = b - dir` 且沿 `dir` 推动位于 `b` 的墨玉遮光石时：**主角原地保持在 `p` 不跟进**，石块尝试从 `b` 水平移至 `t = b + dir`。
    * 校验 `t` 格在推动瞬间必须为空闲可入格（依据 §3.2：无地形块、无虚态/实态桥体积、无阶梯、无其他实体、无终点）。
 2. **不动点结算循环（Fixed-Point Resolution）**：
-   * 任何交互动作（旋转棱镜、推动石块，以及 Phase 2 的升降台触发）执行初始位移/转向后，进入确定性结算循环（上限 **16 轮**）：
-     1. 计算当前所有光束与 `litCoords`，更新所有光藤/幽影桥实虚态（Phase 2 同步更新升降台目标高度）；
-     2. 检查所有遮光石下方支撑：若某石块下方无合法支撑，沿 `-y` 垂直下落直至首次遇到支撑或落出边界（`y < 0`）；
-     3. 若本轮中无任何石块位移且无桥体/升降台状态变化，则结算收敛退出；否则进入下一轮。
+   * 结算函数以完整 `GameState` 为输入输出（为 Phase 2 `LightLift` 升降连带搬运台面上的 `playerPos` / `blocks` 预留统一契约）。任何交互动作执行初始位移/转向后，进入确定性结算循环（上限 **16 轮**）：
+     1. 计算当前所有光束与 `litCoords`，更新所有光藤/幽影桥实虚态（Phase 2 同步更新升降台目标高度并连带抬升/降落台面实体）；
+     2. **按石块当前 `y` 坐标从小到大（自下而上）排序**，依次检查所有遮光石下方支撑：若某石块下方无合法支撑，沿 `-y` 垂直下落直至首次遇到支撑或落出边界（`y < 0`）；
+     3. 若本轮中无任何实体位移且无桥体/升降台状态变化，则结算收敛退出；否则进入下一轮。
 3. **统一事务回滚（原子化非法动作拦截）**：
    * 在克隆态上执行上述结算后，**只要触发以下任一条件，整个动作判为非法并原子回滚至动作前状态**（表现层播放轻晃反馈与拒绝提示）：
      1. **任意实体落出地图**：任何遮光石（或主角）在结算中跌出地图底界（`y < 0`）或无支撑坠入虚空（无论由推动还是旋转棱镜/桥体消散引发）；
      2. **主角失稳**：结算收敛后，主角当前位置 `playerPos` 既非 `stair` 格，且正下方无合法实态支撑；
-     3. **实体重叠/穿模**：任意石块坠落路径中砸中主角、棱镜、光源塔、其他石块、终点、阶梯，或最终停驻在任意桥体（含虚态桥）保留体积内；
+     3. **实体重叠/穿模/挤压**：任意石块坠落路径中砸中主角、棱镜、光源塔、其他石块、终点、阶梯，或最终停驻在任意桥体（含虚态桥）保留体积内（Phase 2 含升降台上升顶撞上方障碍挤压回滚）；
      4. **振荡未收敛**：超过 **16 轮** 不动点迭代仍未稳定（例如 Phase 2 光感升降台“受光升起→挡光→落下→受光”的自激振荡）。
-4. **策略级死局（Dead-End）与兜底策略**：
-   * 上述事务回滚保证不会出现规则级损坏，但因石块**只能推不能拉、高台推落后无法推回**，玩家在策略上仍可能把石块推进墙角或错误落点导致无解。
-   * 兜底机制：① 全程无限步 `Undo`（快捷键 `Z`）与一键 `Reset`（快捷键 `R`）；② 提示系统调用 `solver.ts` 从当前状态即时求解，若返回无解则明确提示**“当前布局已进入死局，建议撤回或重置”**。
+4. **步数契约、宏交互 `Undo` 与异步死局兜底策略**：
+   * **步数与 `Undo` 粒度对齐**：玩家纯点击空地寻路行走计 `0` 步且不单独污染撤回栈；`moves` 与 `Undo`（快捷键 `Z`）严格以**机关宏交互（旋转棱镜 / 推动石块）为原子单位 1:1 对齐**——每次 `Undo` 回退最近一次机关交互，并将 `playerPos` 同步恢复至该次交互触发前的站立格（辅以 `R` 键一键 `Reset`）。
+   * **后台异步死局检测（防主线程卡顿）**：因无解局面需穷举可达状态图才能证伪，局内自动死局检测必须在每次宏交互结算后通过 **`Web Worker`（配合 `maxVisitedStates` 状态预算上限）异步调用 `solveFromState`**，严禁阻塞主线程 60fps 动画；确认 `solvable: false` 时在 HUD 温和提示**“当前布局已进入死局，建议撤回（Z）或重置（R）”**。
 
 ### 3.5 机关分阶段演进表（精简聚焦）
 | 阶段 | 包含机关 | 说明 |
@@ -131,6 +134,7 @@
 ```ts
 type Dir = 'N' | 'E' | 'S' | 'W';
 type PrismFacing = 0 | 1 | 2 | 3; // 0: NE, 1: ES, 2: SW, 3: WN
+type CameraPreset = 'iso-ne' | 'iso-se' | 'iso-sw' | 'iso-nw';
 type Coord3D = [number, number, number]; // [x, y, z]
 
 interface LevelTile {
@@ -146,6 +150,7 @@ interface LevelDefinition {
   gridSize: [number, number, number]; // [X, Y, Z]
   expectedMinMoves: number;   // Vitest 验关下限（防逃课）
   parMoves: number;           // 三星推荐交互步数（须 >= expectedMinMoves）
+  initialCameraPreset?: CameraPreset; // 关卡最佳初始观察朝向（默认 'iso-se'）
   tiles: LevelTile[];
   emitters: Array<{ id: string; pos: Coord3D; dir: Dir }>;
   prisms: Array<{ id: string; pos: Coord3D; facing: PrismFacing }>;
@@ -232,66 +237,82 @@ z\x 0 1 2 3 4 5 6 7           z\x 0 1 2 3 4 5 6 7             z\x 0 1 2 3 4 5 6 
 
 ### 5.1 目录结构
 ```text
+public/
+└── sw.js                     # 三层隔离缓存 Service Worker（shell / chunks / media + SYNC_DELTA，相对作用域兼容子路径）
 src/
 ├── core/                     # 【纯 TS 逻辑层：严禁依赖 React / Three.js / DOM】
 │   ├── types.ts              # LevelDefinition, GameState, DerivedWorld, Action, SolverResult
 │   ├── grid.ts               # 坐标编码、支撑/占据矩阵、阶梯连通判定
-│   ├── optics.ts             # 光束追踪、棱镜反射、16 轮不动点收敛与事务回滚校验
+│   ├── optics.ts             # 光束追踪、棱镜反射、16 轮不动点收敛（自下而上落石）与事务回滚校验
 │   ├── pathfinding.ts        # 局部 BFS 可达域计算与最短路径回溯
 │   ├── engine.ts             # 纯函数状态机：initState / deriveWorld / applyAction / validateLevel
-│   └── solver.ts             # 完备宏动作 BFS 求解器（验关 + 死局检测 + 提示共用）
+│   └── solver.ts             # 完备宏动作 BFS 求解器（含末步 moveToGoal 收尾、状态预算熔断）
+├── workers/
+│   └── solver.worker.ts      # 后台异步执行死局检测与提示求解，严防阻塞主线程 60fps 动画
+├── pwa/
+│   └── registerSW.ts         # ./sw.js 相对路径注册、version.json (no-store) 轮询与 SYNC_DELTA 后台预热
 ├── levels/                   # JSON 驱动关卡数据与索引
 │   ├── index.ts
 │   ├── level01.json
 │   ├── level02.json
 │   └── level03.json
 ├── store/
-│   └── useGameStore.ts       # Zustand：关卡、历史栈(Undo)、动画队列、isIdle 标志、星级进度
+│   └── useGameStore.ts       # Zustand：关卡、宏交互历史栈(Undo)、动画队列、isIdle 标志、星级进度
 ├── scene/                    # 【Phase 1B：R3F 3D 表现层】
-│   ├── GameCanvas.tsx        # OrthographicCamera、低对比柔和光影、移动端手势兼容 OrbitControls
-│   ├── DioramaBoard.tsx      # 静态地形、阶梯、底座、砂池、受光地面光斑（Lit Floor Decal）
-│   ├── InteractiveLayer.tsx  # 光藤/幽影桥（含虚态深色虚线描边）、棱镜、遮光石、终点神龛
-│   ├── BeamRenderer.tsx      # 双层光柱渲染与折射光点
-│   ├── PlayerAvatar.tsx      # 折纸灯灵路径插值移动与浮沉动画
-│   └── debugBridge.ts        # 暴露 window.__GAME_DEBUG__（含 isIdle / waitForIdle）
-├── debug/                    # 【Phase 1A 优先构建】
+│   ├── GameCanvas.tsx        # 自适应视口 OrthographicCamera、低对比柔和光影、移动端手势兼容 OrbitControls
+│   ├── DioramaBoard.tsx      # 静态地形（仅顶面响应行走拾取）、阶梯、底座、砂池、深琥珀描边受光光斑
+│   ├── InteractiveLayer.tsx  # 光藤/幽影桥（虚态禁用拾取 + 深色虚线描边）、棱镜、遮光石、终点神龛
+│   ├── BeamRenderer.tsx      # 双层光柱渲染与折射光点（raycast 置空防挡点击）
+│   ├── PlayerAvatar.tsx      # 折纸灯灵路径插值移动与浮沉动画（raycast 置空）
+│   └── debugBridge.ts        # 暴露 window.__GAME_DEBUG__（含 isIdle / waitForIdle / 自动通关步进）
+├── debug/                    # 【Phase 1A 优先构建，React.lazy 按需分包加载】
 │   └── Debug2DView.tsx       # 极简 2D 分层俯视交互视图，在 3D 美术前先跑通全部规则与三关
 ├── audio/                    # 【Phase 3】Web Audio API 五声音阶程序化合成器
 │   └── synth.ts
 ├── ui/
-│   ├── HUD.tsx               # 极简和风 UI：关名、步数、撤回/重置/提示(含死局检测)/选关
-│   ├── WinModal.tsx          # 通关评价与下一关
-│   └── DebugPanel.tsx        # 【Phase 2】?debug=1 调关面板与 JSON 导入/导出
+│   ├── HUD.tsx               # 极简和风 UI：关名、宏交互步数、撤回/重置/提示(含异步死局提示)/选关/热更提示
+│   ├── WinModal.tsx          # 【React.lazy】通关评价与下一关
+│   └── DebugPanel.tsx        # 【Phase 2，React.lazy】?debug=1 调关面板与 JSON 导入/导出
 └── App.tsx
 tests/
 ├── core/
-│   ├── optics.test.ts        # 反射表、主角透光、死循环防护、遮光石截光、振荡回滚测试
-│   ├── engine.test.ts        # 阶梯、原地推石、高台落石、虚态桥禁入、全实体防坠落回滚测试
-│   └── levels.solver.test.ts # 强制校验全部关卡 JSON：100% 可解、防逃课下限、parMoves 合法性
+│   ├── optics.test.ts        # 反射表、主角透光、死循环防护、遮光石截光、自下而上落石、振荡回滚测试
+│   ├── engine.test.ts        # 阶梯顶面禁站/禁直连、原地推石、虚态桥禁入、静态机关永久支撑与回滚测试
+│   └── levels.solver.test.ts # 强制校验全部关卡 JSON：validateLevel、100% 可解、防逃课下限、末步达终点
+e2e/
+└── visual-levels.spec.ts     # Playwright + SwiftShader WebGL 无头验收：3 关初始态与通关态（isWon=true）零抖动截图
+vite.config.ts                # base: './'、manualChunks (vendor-react / vendor-three) 与构建期生成 dist/version.json
+playwright.config.ts          # 配置 --use-angle=swiftshader --enable-webgl 防 Linux 无头黑屏
 .github/
 └── workflows/
-    └── deploy.yml            # 【Phase 1 提前落地】自动 test + build + 部署 GitHub Pages
+    └── deploy.yml            # 【Phase 1 提前落地】自动 typecheck + lint + test + build (+ E2E) 并部署 GitHub Pages
 ```
 
-### 5.2 完备宏动作 BFS 求解器（`solver.ts`）—— 杜绝漏解
-采用**连通分量规范键去重 + 全站位宏动作展开**，在保持毫秒级速度的同时确保数学完备性：
+### 5.2 完备宏动作 BFS 求解器（`solver.ts`）—— 杜绝漏解与闭环入龛
+采用**连通分量规范键去重 + 全站位宏动作展开 + 末步自动寻路入龛**，在保持毫秒级速度的同时确保数学完备性与自动化通关闭环：
 1. **状态去重规范键（Canonical Key）**：
    * 给定 `GameState`，调用 `computeReachable(world, playerPos)` 算出主角不触发机关时可达的全部格子集合 $R$；
    * 取 $R$ 中字典序最小坐标 `minCoord(R)` 代表主角当前所在的连通岛屿；
-   * 规范键 = `minCoord(R) | prismFacings.join(',') | sortedBlockCoords.join(';')`。
-2. **全站位后继展开（修复割桥漏解）**：
-   * 若 `goalPos ∈ R` → 立即命中终点，回溯最优宏动作序列与最优步数 `minInteractions`；
+   * 规范键 = `minCoord(R) | prismFacings.join(',') | sortedBlockCoords.join(';')`（Phase 2 引入分光镜朝向或升降台历史相关状态时同步纳入规范键）。
+2. **全站位后继展开与终点收尾步（修复割桥漏解 & 闭合 `isWon`）**：
+   * **命中终点收尾**：若 `goalPos ∈ R` → 立即终止搜索，回溯最优宏动作序列（记宏动作数为 `minInteractions`，对应玩家交互步数 `moves`），并在序列末尾**自动追加收尾移动步 `{ type: 'moveToGoal', target: goalPos, path }`**（计 `0` 交互步），确保回放完所有求解步骤后主角精确踏入终点神龛触发 `isWon = true`；
    * **旋转棱镜**：对每个棱镜 `p`，枚举其**每一个**满足 `standPos ∈ R` 的合法同层邻格 `standPos`，分别生成独立后继动作 `{ type: 'rotatePrism', prismId: p.id, standPos }` 并执行完整事务校验！
      * *原理*：如果旋转前后桥体通断把连通域切开，站在 `standPosA` 与 `standPosB` 会得到不同的新连通分量 `minCoord(R')`，求解器会分别保留；如果站在哪一侧旋转后仍在同一连通域，规范键会自动去重，无额外爆炸开销。
    * **推动遮光石**：对每个遮光石 `b` 及 4 个方向 `dir`，若对应推动位 `standPos = b.pos - dir` 属于 $R$，生成后继动作 `{ type: 'pushBlock', blockId: b.id, dir, standPos }` 并执行完整事务校验。
-3. **支持任意局面求解（死局识别 & 提示）**：
-   * 暴露 `solveFromState(level, currentState)`：不仅用于 Vitest 初始验关，也直接用于局内“提示”按钮与死局检测（返回 `solvable: false` 时提示玩家撤回或重置）。
+3. **支持任意局面求解与预算熔断（死局识别 & 提示）**：
+   * 暴露 `solveFromState(level, currentState, { maxVisitedStates = 50_000 })`：不仅用于 Vitest 初始验关，也由 `solver.worker.ts` 在后台异步调用以驱动局内“提示”与死局检测（返回 `solvable: false` 时提示玩家撤回或重置，绝不卡死 UI 主线程）。
 
-### 5.3 交互手感与移动端触控规范（提前至 Phase 1）
+### 5.3 交互手感、3D 射线拾取与移动端触控规范（提前至 Phase 1）
 * **桌面与移动端手势防冲突**：
   * `pointerDown` 记录起点屏幕坐标，若 `pointerUp` 时位移 `< 8px` 且非双指操作，判为**点击拾取（选地块/交互机关）**；位移 `>= 8px` 判为**拖拽旋转箱庭视角**；双指捏合映射为正交镜头缩放。
-* **点击折光棱镜（防站错侧误切桥）**：
-  * 若主角当前已站在该棱镜邻格 → 直接原地旋转；
+* **3D 多层箱庭射线拾取防遮挡（Raycasting Hygiene）**：
+  * **非交互层透传**：`BeamRenderer`（双层光柱）、处于**虚态**的光藤/幽影桥网格、地面受光光斑（Lit Floor Decal）、`PlayerAvatar` 及外围 `decorations` 必须显式置空射线检测（`raycast={() => null}`），严防半透明光束或虚态桥拦截后方地块的点击；
+  * **顶面精准拾取**：`solid` 与**实态**光影桥仅在命中**顶面法线（`face.normal.y > 0.9`）**或独立顶面拾取层时映射至行走格 `(x, y + 1, z)`，杜绝点击高台侧面立面时误寻路至高台顶层；`stair` 与 `goal` 直接绑定各自交互碰撞盒。
+* **动画期输入一致性（防连点竞态）**：
+  * 当 `!isIdle`（角色寻路移动或机关旋转/落石过渡动画播放中）收到新的合法玩家输入时，立即将当前过渡动画**快进吸附至目标逻辑稳态**后再执行新指令（`waitForIdle()` 仅在动画队列彻底清空后 resolve），保证 `core` 状态机与 3D 表现层严格同步。
+* **点击折光棱镜（顺时针提示 + 防站错侧误切桥）**：
+  * 棱镜悬停或选中时在底座显示简洁**顺时针 `+90°` 弧形箭头**，明确传达“单次点击顺时针转 90° 计 1 步”；
+  * 若主角当前已站在该棱镜邻格 → 直接原地顺时针旋转 90°；
   * 若未站在邻格 → 计算所有可达且旋转后不会触发回滚的安全邻格集合 `validStands`：
     * 若 `validStands` 为空 → 播放拒绝轻晃提示；
     * 若所有 `validStands` 旋转后对应的主角连通域相同（或仅 1 个候选格）→ **自动寻路至最近邻格并立即旋转**；
@@ -302,6 +323,11 @@ tests/
 
 ### 5.4 自动化验收抓手（`window.__GAME_DEBUG__`）
 ```ts
+type SolutionStep =
+  | { type: 'rotatePrism'; prismId: string; standPos: Coord3D }
+  | { type: 'pushBlock'; blockId: string; dir: Dir; standPos: Coord3D }
+  | { type: 'moveToGoal'; target: Coord3D; path: Coord3D[] };
+
 interface GameDebugBridge {
   loadLevel: (levelId: string) => void;
   setCameraPreset: (preset: 'iso-ne' | 'iso-se' | 'iso-sw' | 'iso-nw' | 'top') => void;
@@ -315,8 +341,8 @@ interface GameDebugBridge {
   };
   isIdle: () => boolean;
   waitForIdle: (timeoutMs?: number) => Promise<void>; // 等待寻路移动与机关过渡动画彻底静止
-  solveCurrentLevel: () => { solvable: boolean; minInteractions: number; steps: unknown[] };
-  applyDebugSolutionStep: () => boolean; // 单步执行求解动作，配合 waitForIdle() 实现自动通关截屏
+  solveCurrentLevel: () => { solvable: boolean; minInteractions: number; steps: SolutionStep[] };
+  applyDebugSolutionStep: () => boolean; // 单步执行求解动作（含末步走入终点使 isWon=true），配合 waitForIdle() 实现自动通关截屏
 }
 ```
 
@@ -324,43 +350,44 @@ interface GameDebugBridge {
 
 ## 6. 分阶段研发里程碑与验收标准
 
-### Phase 1A：核心逻辑内核、完备验关、2D 调试视图与部署 CI
-**目标**：先在零 3D 美术负担下把规则引擎、完备 BFS 验关、3 关玩法与自动部署跑通验证。
+### Phase 1A：核心逻辑内核、完备验关、增量分包骨架、2D 调试视图与部署 CI
+**目标**：先在零 3D 美术负担下把规则引擎、完备 BFS 验关、分包与增量缓存骨架、3 关玩法与自动部署跑通验证。
 
-* **工程与 CI**：初始化 Vite + React + TS + Tailwind + Zustand + Vitest（`base: './'`）；配置 `.github/workflows/deploy.yml` 推送即跑 `npm test` + `npm run build` 并部署 GitHub Pages；补全 `AGENTS.md`。
-* **纯逻辑层与测试**：完成 `src/core/` 全部 6 个模块（严格遵循 §3 规则与 §5.2 全站位 BFS），写入 `level01.json`–`level03.json`，全部单测与验关测试 100% 通过。
-* **2D 分层调试视图（`Debug2DView`）**：提供按 `y` 层切换的极简俯视格网交互页，能直接点击寻路、转棱镜、推石块、Undo/Reset、查看光束与受光格，把 3 关完整玩通确认规则零漏洞。
+* **工程、增量 PWA 与 CI**：初始化 Vite + React + TS + Tailwind + Zustand + Vitest（`base: './'`）；配置 `manualChunks` 代码分包、`React.lazy` 非首屏懒加载、构建期生成 `dist/version.json` 与 `./sw.js` 三层隔离增量缓存；配置 `.github/workflows/deploy.yml` 推送即跑 `typecheck + lint + test + build` 并部署 GitHub Pages；同步更新 `AGENTS.md`。
+* **纯逻辑层与测试**：完成 `src/core/` 全部 6 个模块（严格遵循 §3 完备契约、静态机关支撑校验 `validateLevel` 与 §5.2 含 `moveToGoal` 的全站位 BFS）及 `solver.worker.ts`，写入 `level01.json`–`level03.json`，全部单测与验关测试 100% 通过。
+* **2D 分层调试视图（`Debug2DView`）**：提供按 `y` 层切换的极简俯视格网交互页，能直接点击寻路、转棱镜、推石块、宏交互 Undo/Reset、查看光束与受光格，把 3 关完整玩通确认规则零漏洞。
 
-### Phase 1B：3D 正交微缩表现、移动端手势与自动截图验收
-**目标**：在稳定内核上交付精致可玩的 3D 微缩箱庭 MVP，支持手机与桌面真机试玩。
+### Phase 1B：3D 正交微缩表现、射线拾取防遮挡、移动端手势与 Playwright 截图验收
+**目标**：在稳定内核上交付精致可玩的 3D 微缩箱庭 MVP，支持手机与桌面真机试玩及无头 WebGL 自动验收。
 
-* **3D 渲染与可读性**：接入 R3F + Drei 正交镜头、阻尼 360° 旋转、低对比柔和光影、全部 Phase 1 程序化几何体、**受光地面暖金光斑**、**虚态桥深色虚线描边**与双层光柱。
-* **交互与手势**：实现一键平滑寻路、防割桥站位选择、多向推石箭标、移动端 `< 8px` 点击/拖拽区分与双指缩放、极简和风 HUD（含撤回/重置/基于 `solver.ts` 的死局提示）。
-* **自动化验收（DoD）**：暴露 `window.__GAME_DEBUG__`（含 `waitForIdle()`）；无头浏览器验证 3 关初始态与通关态截屏无穿模、无黑屏、光斑与虚态桥清晰，且 GitHub Pages 线上地址可正常访问与触控游玩。
+* **3D 渲染与高对比可读性**：接入 R3F + Drei 自适应视口正交镜头（兼容手机竖屏窄宽比与安全 `near` 裁剪面）、阻尼 360° 旋转、低对比柔和光影、全部 Phase 1 程序化几何体、**带深琥珀细内描边的受光地面暖金光斑**、**虚态桥深色虚线描边**与双层光柱。
+* **交互、拾取与手势**：实现非交互层 `raycast` 透传与支撑块顶面法线拾取、动画期输入快进吸附、一键平滑寻路、顺时针转镜提示与防割桥站位选择、多向推石箭标、移动端 `< 8px` 点击/拖拽区分与双指缩放、极简和风 HUD（含宏交互撤回/重置/基于 `solver.worker.ts` 的异步死局提示）。
+* **自动化验收（DoD）**：暴露 `window.__GAME_DEBUG__`（含 `waitForIdle()` 与末步入龛）；Playwright（启用 SwiftShader WebGL）自动验证 3 关初始态与通关态（`isWon === true`）截屏无穿模、无黑屏、光斑与虚态桥清晰，主入口 chunk `< 350 KB`（raw），且 GitHub Pages 线上地址可正常访问与触控游玩。
 
 ### Phase 2：核心机制扩展（分光镜 + 光感升降台）、10 关与关卡调试器
 **目标**：围绕单一轴向光路深化立体谜题，扩展至 10 关完整体验。
 
-* **新增机关**：
+* **新增机关与严密契约**：
   1. **分光棱镜（Splitter）**：将入射光拆为左右两束正交光，引入“一光多用与误灭幽影桥”的取舍；
-  2. **光感升降台（LightLift）**：受光升起至 `y + 1`、断光降至 `y`，与 16 轮不动点振荡回滚规则严格集成；
+  2. **光感升降台（LightLift）**：固定底座感光点受光时台面升至 `y + 1`、断光降至 `y`，连带垂直搬运台面上的 `playerPos` 或 `block`（若上升顶撞上方障碍则触发挤压事务回滚），并与 16 轮不动点振荡回滚及 `solver.ts` 规范键严格集成；
   3. *(可选)* 竖直折光镜：视前两类机关 10 关丰富度决定是否纳入。
 * **10 关心流**：`L01–L03` 基础光影与高台落石 → `L04–L06` 分光取舍与石块站桥截后光 → `L07–L10` 光感升降台立体搬运与综合箱庭。
-* **关卡调试器（`?debug=1`）**：查看 `litCoords`、一键求解与单步提示、JSON 导入/导出，以及保留 `Debug2DView` 切换入口。
-* **DoD**：全部 10 关通过 Vitest 完备 BFS 验关与防逃课下限检查，单关求解耗时 `< 200ms`。
+* **关卡调试器（`?debug=1`）**：按需懒加载，查看 `litCoords`、一键求解与单步提示、JSON 导入/导出，以及保留 `Debug2DView` 切换入口。
+* **DoD**：全部 10 关通过 Vitest 完备 BFS 验关与防逃课下限检查，单关求解耗时 `< 200ms`，Worker 异步死局检测零掉帧。
 
 ### Phase 3：枯山水氛围精修与 Web Audio 五声音阶合成
 **目标**：打磨“可把玩的微缩艺术品”视听细节与通关仪式感。
 
 * **视觉精修**：Canvas 程序化白砂同心耙纹、浅青水池微波动效、折光点漂浮金尘粒子、桥体凝实/消散 Spring 波纹动画、通关镜头环绕特写。
 * **程序化音效**：纯 Web Audio API 五声音阶实时合成器（零外部音频文件），支持首次手势解锁与一键静音。
-* **持久化与扩展评估**：`localStorage` 存通关与三星星级；最终全量自动截图巡检，并评估是否在后续版本引入日晷仪（Sundial）。
+* **持久化与扩展评估**：`localStorage` 存通关与三星星级；最终全量 Playwright 自动截图巡检，并评估是否在后续版本引入日晷仪（Sundial）。
 
 ---
 
 ## 7. 审阅决策记录（已定稿）
 
-- [x] **核心光学规则**：采用“光束穿透主角灯灵”与“遮光石先受光、后阻断”，配合地面受光光斑与柔和环境阴影避免视觉歧义。
-- [x] **完备规则补漏**：明确“原地推石（Stay）”、全实体占据/支撑矩阵、虚态桥禁入防穿模、阶梯自支撑、16 轮振荡与任意坠落统一事务回滚、以及完备 BFS 全站位展开。
-- [x] **死局兜底策略**：区分规则级事务回滚与策略级死局，提供无限 Undo/Reset 与基于 `solver.ts` 的死局提示。
-- [x] **节奏与提前项**：Phase 1 拆分为 `1A（纯逻辑 + 2D 调试图 + 部署 CI）` → `1B（3D 微缩渲染 + 移动端点击/拖拽区分 + waitForIdle 截图验收）`；Phase 2 聚焦分光镜与光感升降台，日晷仪后置评估。
+- [x] **核心光学规则**：采用“光束穿透主角灯灵”与“遮光石先受光、后阻断”（明确 `inDir` 为光束行进向量），配合带深琥珀内描边的地面受光光斑与柔和环境阴影彻底消除视觉歧义。
+- [x] **完备规则补漏**：明确“原地推石（Stay）”、全实体占据/支撑矩阵、虚态桥禁入防穿模、阶梯仅同格自支撑（顶面禁站且禁无平台直连）、静态机关永久 `solid` 支撑、自下而上落石结算、16 轮振荡与挤压/坠落统一事务回滚、以及完备 BFS 全站位展开 + 末步 `moveToGoal` 闭环。
+- [x] **步数、撤回与异步死局兜底**：`moves` 与 `Undo` 严格按机关宏交互 1:1 对齐（纯行走计 0 步且撤回时同步回退交互前站位）；自动死局检测移入 `Web Worker` 异步执行防主线程掉帧。
+- [x] **3D 拾取、镜头与增量工程架构**：非交互视觉层（光柱/虚态桥/光斑/装饰）置空 `raycast` 并限定地形顶面法线拾取，动画期输入快进吸附，正交镜头自适应手机竖屏短边；全量接入 `manualChunks` 代码分包、`version.json` + `./sw.js` 三层增量热更，以及 Playwright + SwiftShader 无头 WebGL 截图门禁。
+- [x] **节奏与提前项**：Phase 1 拆分为 `1A（纯逻辑 + 增量分包骨架 + 2D 调试图 + 部署 CI）` → `1B（3D 微缩渲染 + 顶面拾取/移动端手势 + Playwright 截图验收）`；Phase 2 聚焦分光镜与光感升降台（预留 `GameState` 连带搬运契约），日晷仪后置评估。
