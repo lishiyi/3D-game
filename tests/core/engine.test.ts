@@ -365,4 +365,126 @@ describe('engine: stairs, virtual bridges, stay push, cut-bridge solver, validat
     expect(useGameStore.getState().state.moves).toBe(0);
     expect(useGameStore.getState().undoStack.length).toBe(0);
   });
+
+  it('validates verticalPrism support, downward well clearance, overlaps, and lightLift clearance', () => {
+    const base: LevelDefinition = {
+      id: 'vp-val-base',
+      name: 'VP Validation',
+      gridSize: [5, 4, 3],
+      expectedMinMoves: 0,
+      parMoves: 0,
+      tiles: [
+        { pos: [0, 0, 1], type: 'solid' },
+        { pos: [1, 0, 1], type: 'solid' },
+        { pos: [2, 0, 1], type: 'lightBridge' },
+        { pos: [3, 0, 1], type: 'lightLift' },
+        { pos: [4, 0, 1], type: 'solid' },
+      ],
+      emitters: [],
+      prisms: [],
+      verticalPrisms: [],
+      blocks: [],
+      playerStart: [0, 1, 1],
+      goal: [4, 1, 1],
+    };
+
+    // 1. tilt === 'up' without permanent solid below (above lightBridge) -> invalid
+    const upOnBridge: LevelDefinition = {
+      ...base,
+      verticalPrisms: [{ id: 'vp1', pos: [2, 1, 1], facing: 0, tilt: 'up' }],
+    };
+    const r1 = validateLevel(upOnBridge);
+    expect(r1.valid).toBe(false);
+    expect(r1.errors.some((e) => e.includes('permanent solid'))).toBe(true);
+
+    // 2. tilt === 'down' at y < 2 -> invalid
+    const downTooLow: LevelDefinition = {
+      ...base,
+      verticalPrisms: [{ id: 'vp1', pos: [2, 1, 1], facing: 0, tilt: 'down' }],
+    };
+    const r2 = validateLevel(downTooLow);
+    expect(r2.valid).toBe(false);
+    expect(r2.errors.some((e) => e.includes('requires y >= 2'))).toBe(true);
+
+    // 3. tilt === 'down' directly above solid or stair -> invalid
+    const downAboveSolid: LevelDefinition = {
+      ...base,
+      tiles: [...base.tiles, { pos: [1, 1, 1], type: 'solid' }],
+      verticalPrisms: [{ id: 'vp1', pos: [1, 2, 1], facing: 0, tilt: 'down' }],
+    };
+    const r3 = validateLevel(downAboveSolid);
+    expect(r3.valid).toBe(false);
+    expect(r3.errors.some((e) => e.includes('cannot sit above solid'))).toBe(true);
+
+    const downAboveStair: LevelDefinition = {
+      ...base,
+      tiles: [
+        { pos: [0, 0, 1], type: 'solid' },
+        { pos: [1, 0, 1], type: 'solid' },
+        { pos: [2, 0, 1], type: 'solid' },
+        { pos: [1, 1, 1], type: 'stair', climbDir: 'E' },
+        { pos: [2, 1, 1], type: 'solid' },
+        { pos: [4, 0, 1], type: 'solid' },
+      ],
+      verticalPrisms: [{ id: 'vp1', pos: [1, 2, 1], facing: 0, tilt: 'down' }],
+    };
+    const r3b = validateLevel(downAboveStair);
+    expect(r3b.valid).toBe(false);
+    expect(r3b.errors.some((e) => e.includes('cannot sit above stair'))).toBe(true);
+
+    // 4. verticalPrism inside lightLift clearance (y+1 or y+2) -> invalid
+    const vpInLiftClearance: LevelDefinition = {
+      ...base,
+      verticalPrisms: [{ id: 'vp1', pos: [3, 2, 1], facing: 0, tilt: 'down' }],
+    };
+    const r4 = validateLevel(vpInLiftClearance);
+    expect(r4.valid).toBe(false);
+    expect(r4.errors.some((e) => e.includes('clearance cell'))).toBe(true);
+
+    // 5. verticalPrism overlapping decoration -> invalid
+    const vpOnDec: LevelDefinition = {
+      ...base,
+      verticalPrisms: [{ id: 'vp1', pos: [1, 1, 1], facing: 0, tilt: 'up' }],
+      decorations: [{ pos: [1, 1, 1], kind: 'lantern' }],
+    };
+    const r5 = validateLevel(vpOnDec);
+    expect(r5.valid).toBe(false);
+    expect(r5.errors.some((e) => e.includes('overlaps'))).toBe(true);
+
+    // 6. Valid pair: up at (1,1,1) above solid + down at (1,2,1) above up
+    const validPair: LevelDefinition = {
+      ...base,
+      verticalPrisms: [
+        { id: 'vpUp', pos: [1, 1, 1], facing: 0, tilt: 'up' },
+        { id: 'vpDown', pos: [1, 2, 1], facing: 1, tilt: 'down' },
+      ],
+    };
+    const rValid = validateLevel(validPair);
+    expect(rValid.errors).toEqual([]);
+    expect(rValid.valid).toBe(true);
+  });
+
+  it('restores player to pre-pathfinding stand position on Undo for rotateVerticalPrism', () => {
+    const store = useGameStore.getState();
+    store.loadLevel('level11');
+
+    // Move player to (0,1,3) -> 0 moves, undoStack empty
+    expect(useGameStore.getState().moveTo([0, 1, 3])).toBe(true);
+    expect(useGameStore.getState().state.playerPos).toEqual([0, 1, 3]);
+    expect(useGameStore.getState().undoStack.length).toBe(0);
+
+    // Rotate verticalPrism vp1 at (3,1,4) from initial facing 2 -> 3; player auto-walks adjacent
+    expect(useGameStore.getState().interactVerticalPrism('vp1')).toBe(true);
+    expect(useGameStore.getState().state.moves).toBe(1);
+    expect(useGameStore.getState().state.verticalPrismFacings['vp1']).toBe(3);
+    expect(useGameStore.getState().state.playerPos).not.toEqual([0, 1, 3]);
+    expect(useGameStore.getState().undoStack.length).toBe(1);
+
+    // Undo restores BOTH verticalPrism facing AND pre-pathfinding playerPos (0,1,3)
+    expect(useGameStore.getState().undo()).toBe(true);
+    expect(useGameStore.getState().state.playerPos).toEqual([0, 1, 3]);
+    expect(useGameStore.getState().state.verticalPrismFacings['vp1']).toBe(2);
+    expect(useGameStore.getState().state.moves).toBe(0);
+    expect(useGameStore.getState().undoStack.length).toBe(0);
+  });
 });

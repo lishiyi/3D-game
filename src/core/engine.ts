@@ -45,6 +45,11 @@ function buildRawInitialState(level: LevelDefinition): GameState {
     splitterFacings[splitter.id] = splitter.facing;
   }
 
+  const verticalPrismFacings: Record<string, PrismFacing> = {};
+  for (const vp of level.verticalPrisms ?? []) {
+    verticalPrismFacings[vp.id] = vp.facing;
+  }
+
   const liftStates: Record<string, boolean> = {};
   for (const tile of level.tiles) {
     if (tile.type === 'lightLift') {
@@ -57,6 +62,7 @@ function buildRawInitialState(level: LevelDefinition): GameState {
     playerPos: cloneCoord(level.playerStart),
     prismFacings,
     splitterFacings,
+    verticalPrismFacings,
     liftStates,
     blocks: level.blocks.map((b) => ({ id: b.id, pos: cloneCoord(b.pos) })),
     moves: 0,
@@ -89,9 +95,9 @@ export function deriveWorld(level: LevelDefinition, state: GameState): DerivedWo
 }
 
 /**
- * Applies a player action (move, rotatePrism, rotateSplitter, or pushBlock) to `state`.
+ * Applies a player action (move, rotatePrism, rotateSplitter, rotateVerticalPrism, or pushBlock) to `state`.
  * - Move costs 0 moves and does not alter optics.
- * - RotatePrism, RotateSplitter, and PushBlock increment `moves` by 1 and execute the full
+ * - RotatePrism, RotateSplitter, RotateVerticalPrism, and PushBlock increment `moves` by 1 and execute the full
  *   16-round fixed-point resolution loop with atomic rollback on any failure.
  * - PushBlock enforces the Stay rule: player stays at `blockPos - dir`.
  */
@@ -114,9 +120,18 @@ export function applyAction(
     return { ok: true, state: nextState, world: currentWorld, path };
   }
 
-  if (action.type === 'rotatePrism') {
-    const prism = level.prisms.find((p) => p.id === action.prismId);
-    if (!prism) {
+  if (
+    action.type === 'rotatePrism' ||
+    action.type === 'rotateSplitter' ||
+    action.type === 'rotateVerticalPrism'
+  ) {
+    const target =
+      action.type === 'rotatePrism'
+        ? level.prisms.find((p) => p.id === action.prismId)
+        : action.type === 'rotateSplitter'
+          ? (level.splitters ?? []).find((s) => s.id === action.splitterId)
+          : (level.verticalPrisms ?? []).find((v) => v.id === action.verticalPrismId);
+    if (!target) {
       return { ok: false, state, world: currentWorld, reason: 'INVALID_ACTION' };
     }
 
@@ -125,13 +140,13 @@ export function applyAction(
 
     if (standPos) {
       const isAdjacentSameY = ALL_DIRS.some((dir) =>
-        coordEquals(stepCoord(prism.pos, dir), standPos!),
+        coordEquals(stepCoord(target.pos, dir), standPos!),
       );
       if (!isAdjacentSameY || !bfs.reachable.has(coordKey(standPos))) {
         return { ok: false, state, world: currentWorld, reason: 'UNREACHABLE' };
       }
     } else {
-      const candidates = getReachablePrismStandPositions(bfs, prism.pos);
+      const candidates = getReachablePrismStandPositions(bfs, target.pos);
       if (candidates.length === 0) {
         return { ok: false, state, world: currentWorld, reason: 'UNREACHABLE' };
       }
@@ -141,47 +156,13 @@ export function applyAction(
     const path = reconstructPath(bfs, standPos!) ?? [cloneCoord(standPos!)];
     const draft = cloneGameState(state);
     draft.playerPos = cloneCoord(standPos!);
-    const curFacing = draft.prismFacings[prism.id] ?? prism.facing;
-    draft.prismFacings[prism.id] = rotatePrismFacing(curFacing);
-    draft.moves += 1;
-
-    const resolved = resolveFixedPoint(level, draft, currentWorld.activeBridges);
-    if (!resolved.ok) {
-      return { ok: false, state, world: currentWorld, reason: resolved.reason };
-    }
-
-    return { ok: true, state: resolved.state, world: resolved.world, path };
-  }
-
-  if (action.type === 'rotateSplitter') {
-    const splitter = (level.splitters ?? []).find((s) => s.id === action.splitterId);
-    if (!splitter) {
-      return { ok: false, state, world: currentWorld, reason: 'INVALID_ACTION' };
-    }
-
-    const bfs = computeReachable(level, currentWorld, state.playerPos);
-    let standPos: Coord3D | undefined = action.standPos;
-
-    if (standPos) {
-      const isAdjacentSameY = ALL_DIRS.some((dir) =>
-        coordEquals(stepCoord(splitter.pos, dir), standPos!),
-      );
-      if (!isAdjacentSameY || !bfs.reachable.has(coordKey(standPos))) {
-        return { ok: false, state, world: currentWorld, reason: 'UNREACHABLE' };
-      }
-    } else {
-      const candidates = getReachablePrismStandPositions(bfs, splitter.pos);
-      if (candidates.length === 0) {
-        return { ok: false, state, world: currentWorld, reason: 'UNREACHABLE' };
-      }
-      standPos = candidates[0];
-    }
-
-    const path = reconstructPath(bfs, standPos!) ?? [cloneCoord(standPos!)];
-    const draft = cloneGameState(state);
-    draft.playerPos = cloneCoord(standPos!);
-    const curFacing = draft.splitterFacings[splitter.id] ?? splitter.facing;
-    draft.splitterFacings[splitter.id] = rotatePrismFacing(curFacing);
+    const facings =
+      action.type === 'rotatePrism'
+        ? draft.prismFacings
+        : action.type === 'rotateSplitter'
+          ? draft.splitterFacings
+          : draft.verticalPrismFacings;
+    facings[target.id] = rotatePrismFacing(facings[target.id] ?? target.facing);
     draft.moves += 1;
 
     const resolved = resolveFixedPoint(level, draft, currentWorld.activeBridges);
@@ -358,6 +339,34 @@ export function validateLevel(level: LevelDefinition): ValidationResult {
     }
     registerEntity(`splitter:${splitter.id}`, splitter.pos);
     requireSolidBelow(`splitter:${splitter.id}`, splitter.pos);
+  }
+
+  // Validate verticalPrisms
+  const verticalPrismIds = new Set<string>();
+  for (const vp of level.verticalPrisms ?? []) {
+    if (verticalPrismIds.has(vp.id)) errors.push(`Duplicate verticalPrism id "${vp.id}"`);
+    verticalPrismIds.add(vp.id);
+    if (![0, 1, 2, 3].includes(vp.facing)) {
+      errors.push(`VerticalPrism "${vp.id}" has invalid facing ${String(vp.facing)}`);
+    }
+    if (vp.tilt !== 'up' && vp.tilt !== 'down') {
+      errors.push(`VerticalPrism "${vp.id}" has invalid tilt "${String(vp.tilt)}"`);
+    }
+    registerEntity(`verticalPrism:${vp.id}`, vp.pos);
+    if (vp.tilt === 'up') {
+      requireSolidBelow(`verticalPrism:${vp.id}`, vp.pos);
+    } else if (vp.tilt === 'down') {
+      if (vp.pos[1] < 2) {
+        errors.push(`VerticalPrism "${vp.id}" (down) at (${vp.pos.join(',')}) requires y >= 2`);
+      } else {
+        const belowTile = tileMap.get(coordKey([vp.pos[0], vp.pos[1] - 1, vp.pos[2]]));
+        if (belowTile && (belowTile.type === 'solid' || belowTile.type === 'stair')) {
+          errors.push(
+            `VerticalPrism "${vp.id}" (down) at (${vp.pos.join(',')}) cannot sit above ${belowTile.type}`,
+          );
+        }
+      }
+    }
   }
 
   // Validate blocks

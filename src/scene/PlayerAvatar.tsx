@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { playStep } from '../audio/synth';
+import { playStep } from '../audio/client';
 import { animationClock, useGameStore } from '../store/useGameStore';
 import { easeLift, getPlayerFootY, NOOP_RAYCAST } from './sceneUtils';
 import { getContactShadowTexture, SHARED_UNIT_PLANE_GEOM } from './proceduralMaterials';

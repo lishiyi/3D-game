@@ -1,4 +1,4 @@
-import type { PrismFacing } from '../core/types';
+import type { PrismFacing, VerticalPrismTilt } from '../core/types';
 
 export function PrismGlyph({ facing }: { facing: PrismFacing }) {
   // Opening sides: 0=NE, 1=ES, 2=SW, 3=WN; diagonal mirror reflects between those two edges
@@ -65,6 +65,47 @@ export function SplitterGlyph({ facing }: { facing: PrismFacing }) {
         {/* Center ridge highlight */}
         <line x1="20" y1="10" x2="20" y2="25" stroke="#FFFFFF" strokeWidth="2" strokeLinecap="round" />
       </g>
+    </svg>
+  );
+}
+
+/**
+ * 4-facing Vertical Prism SVG glyph (0: N, 1: E, 2: S, 3: W horizontal aperture; up=↑ / down=↓).
+ */
+export function VerticalPrismGlyph({
+  facing,
+  tilt,
+}: {
+  facing: PrismFacing;
+  tilt: VerticalPrismTilt;
+}) {
+  const rotationDeg = facing * 90;
+  const isUp = tilt === 'up';
+  return (
+    <svg viewBox="0 0 40 40" className="h-7 w-7" aria-hidden="true">
+      <g transform={`rotate(${rotationDeg} 20 20)`}>
+        <circle
+          cx="20"
+          cy="20"
+          r="15"
+          fill={isUp ? '#C5A059' : '#3B2D25'}
+          fillOpacity={isUp ? '0.4' : '0.82'}
+          stroke={isUp ? '#35312E' : '#D8A84E'}
+          strokeWidth="2.5"
+        />
+        {/* Open horizontal aperture notch toward N (-Y in SVG) */}
+        <polygon points="20,4 27,13 13,13" fill={isUp ? '#7CEAD0' : '#FFE18C'} />
+      </g>
+      <text
+        x="20"
+        y="26"
+        textAnchor="middle"
+        fontSize="14"
+        fontWeight="bold"
+        fill={isUp ? '#116E63' : '#FFE49E'}
+      >
+        {isUp ? '↑' : '↓'}
+      </text>
     </svg>
   );
 }

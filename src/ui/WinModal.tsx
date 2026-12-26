@@ -1,5 +1,6 @@
 import { calcStars } from '../core/engine';
 import type { LevelDefinition } from '../core/types';
+import { LEVELS } from '../levels';
 import { getSceneTheme, type ThemeId } from '../scene/themes';
 
 interface WinModalProps {
@@ -50,7 +51,7 @@ export function WinModal({
         </h2>
         {!hasNextLevel && (
           <p className={`mt-1.5 text-xs font-medium ${theme.ui.accent}`}>
-            全十关已通关 · 光影圆满
+            全 {LEVELS.length} 关已通关 · 光影圆满
           </p>
         )}
 

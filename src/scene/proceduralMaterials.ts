@@ -17,7 +17,7 @@ const cache: {
   contactShadow?: THREE.CanvasTexture;
   opticalFlare?: THREE.CanvasTexture;
   brassMat?: Record<string, THREE.MeshStandardMaterial>;
-  fresnelCrystal?: Record<'prism' | 'splitter', THREE.ShaderMaterial>;
+  fresnelCrystal?: Record<'prism' | 'splitter' | 'verticalPrism', THREE.ShaderMaterial>;
 } = {};
 
 export function hashInt(n: number): number {
@@ -353,19 +353,29 @@ const FRESNEL_CRYSTAL_VERT =
 const FRESNEL_CRYSTAL_FRAG =
   'uniform vec3 uBase,uRim,uSheen;uniform float uOpacity,uPower;varying vec3 vN,vV;void main(){vec3 n=normalize(vN);vec3 v=normalize(vV);float ndv=abs(dot(n,v));float f=pow(1.-clamp(ndv,0.,1.),uPower);float topSpec=pow(clamp(dot(n,normalize(vec3(.3,.85,.45))),0.,1.),4.)*.35;vec3 col=mix(uBase,uRim,clamp(f*.88+.08,0.,1.))+uSheen*topSpec;float a=clamp(uOpacity+f*.34,0.,0.96);gl_FragColor=vec4(col,a);\n#include <colorspace_fragment>\n}';
 
-/** Lightweight cached Fresnel rim-glow ShaderMaterial for glazed L-prism & T-splitter crystals. */
-export function getSharedFresnelCrystalMaterial(variant: 'prism' | 'splitter'): THREE.ShaderMaterial {
-  cache.fresnelCrystal ??= {} as Record<'prism' | 'splitter', THREE.ShaderMaterial>;
+/** Lightweight cached Fresnel rim-glow ShaderMaterial for glazed L-prism, T-splitter & verticalPrism crystals. */
+export function getSharedFresnelCrystalMaterial(
+  variant: 'prism' | 'splitter' | 'verticalPrism',
+): THREE.ShaderMaterial {
+  cache.fresnelCrystal ??= {} as Record<
+    'prism' | 'splitter' | 'verticalPrism',
+    THREE.ShaderMaterial
+  >;
   if (cache.fresnelCrystal[variant]) return cache.fresnelCrystal[variant];
-  const isPrism = variant === 'prism';
+  const palette =
+    variant === 'prism'
+      ? { base: '#5BD4C9', rim: '#E2FFF9', sheen: '#B8FFF6', opacity: 0.56 }
+      : variant === 'splitter'
+        ? { base: '#40CED9', rim: '#E6FEFF', sheen: '#C6FCFF', opacity: 0.62 }
+        : { base: '#4ED3B0', rim: '#F2FFF6', sheen: '#FFF0B8', opacity: 0.6 };
   const mat = new THREE.ShaderMaterial({
     vertexShader: FRESNEL_CRYSTAL_VERT,
     fragmentShader: FRESNEL_CRYSTAL_FRAG,
     uniforms: {
-      uBase: { value: new THREE.Color(isPrism ? '#5BD4C9' : '#40CED9') },
-      uRim: { value: new THREE.Color(isPrism ? '#E2FFF9' : '#E6FEFF') },
-      uSheen: { value: new THREE.Color(isPrism ? '#B8FFF6' : '#C6FCFF') },
-      uOpacity: { value: isPrism ? 0.56 : 0.62 },
+      uBase: { value: new THREE.Color(palette.base) },
+      uRim: { value: new THREE.Color(palette.rim) },
+      uSheen: { value: new THREE.Color(palette.sheen) },
+      uOpacity: { value: palette.opacity },
       uPower: { value: 1.9 },
     },
     transparent: true,

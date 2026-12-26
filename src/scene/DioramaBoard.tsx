@@ -283,11 +283,13 @@ export function DioramaBoard() {
   const themeId = useGameStore((s) => s.theme);
   const pendingPrismSelection = useGameStore((s) => s.pendingPrismSelection);
   const pendingSplitterSelection = useGameStore((s) => s.pendingSplitterSelection);
+  const pendingVerticalPrismSelection = useGameStore((s) => s.pendingVerticalPrismSelection);
   const firstPushAnchor = useGameStore((s) => s.firstPushAnchor);
   const hintStep = useGameStore((s) => s.hintStep);
   const moveTo = useGameStore((s) => s.moveTo);
   const interactPrism = useGameStore((s) => s.interactPrism);
   const interactSplitter = useGameStore((s) => s.interactSplitter);
+  const interactVerticalPrism = useGameStore((s) => s.interactVerticalPrism);
   const clearFirstPushAnchor = useGameStore((s) => s.clearFirstPushAnchor);
   const theme = getSceneTheme(themeId);
 
@@ -347,6 +349,10 @@ export function DioramaBoard() {
       const s = (level.splitters ?? []).find((item) => item.id === hintStep.splitterId);
       return s ? [s.pos[0], s.pos[1] + 0.04, s.pos[2]] : null;
     }
+    if (hintStep.type === 'rotateVerticalPrism') {
+      const vp = (level.verticalPrisms ?? []).find((item) => item.id === hintStep.verticalPrismId);
+      return vp ? [vp.pos[0], vp.pos[1] + (vp.tilt === 'down' ? 0.14 : 0.04), vp.pos[2]] : null;
+    }
     if (hintStep.type === 'pushBlock') {
       const b = useGameStore.getState().state.blocks.find((item) => item.id === hintStep.blockId);
       return b ? [b.pos[0], b.pos[1] + 0.04, b.pos[2]] : null;
@@ -400,10 +406,34 @@ export function DioramaBoard() {
       )}
 
       {/* Cut-bridge / lift-stand disambiguation candidate stand rings */}
-      {pendingPrismSelection &&
-        pendingPrismSelection.standPositions.map((pos) => (
+      {(() => {
+        const activeStandSelection = pendingPrismSelection
+          ? {
+              prefix: 'stand',
+              fill: '#7FE7DC',
+              positions: pendingPrismSelection.standPositions,
+              onPick: (pos: Coord3D) => interactPrism(pendingPrismSelection.prismId, pos),
+            }
+          : pendingSplitterSelection
+            ? {
+                prefix: 'splitter-stand',
+                fill: '#6CE5E8',
+                positions: pendingSplitterSelection.standPositions,
+                onPick: (pos: Coord3D) => interactSplitter(pendingSplitterSelection.splitterId, pos),
+              }
+            : pendingVerticalPrismSelection
+              ? {
+                  prefix: 'vprism-stand',
+                  fill: '#7CEAD0',
+                  positions: pendingVerticalPrismSelection.standPositions,
+                  onPick: (pos: Coord3D) =>
+                    interactVerticalPrism(pendingVerticalPrismSelection.verticalPrismId, pos),
+                }
+              : null;
+        if (!activeStandSelection) return null;
+        return activeStandSelection.positions.map((pos) => (
           <group
-            key={`stand-${coordKey(pos)}`}
+            key={`${activeStandSelection.prefix}-${coordKey(pos)}`}
             position={[pos[0], getPlayerFootY(level, pos) + 0.04, pos[2]]}
           >
             <mesh
@@ -411,7 +441,7 @@ export function DioramaBoard() {
               onClick={(e) => {
                 e.stopPropagation();
                 if (!pointerGesture.isCleanTap(e)) return;
-                interactPrism(pendingPrismSelection.prismId, pos);
+                activeStandSelection.onPick(pos);
               }}
             >
               <ringGeometry args={[0.24, 0.4, 24]} />
@@ -422,45 +452,20 @@ export function DioramaBoard() {
               onClick={(e) => {
                 e.stopPropagation();
                 if (!pointerGesture.isCleanTap(e)) return;
-                interactPrism(pendingPrismSelection.prismId, pos);
+                activeStandSelection.onPick(pos);
               }}
             >
               <circleGeometry args={[0.24, 20]} />
-              <meshBasicMaterial color="#7FE7DC" transparent opacity={0.38} depthWrite={false} />
+              <meshBasicMaterial
+                color={activeStandSelection.fill}
+                transparent
+                opacity={0.38}
+                depthWrite={false}
+              />
             </mesh>
           </group>
-        ))}
-
-      {pendingSplitterSelection &&
-        pendingSplitterSelection.standPositions.map((pos) => (
-          <group
-            key={`splitter-stand-${coordKey(pos)}`}
-            position={[pos[0], getPlayerFootY(level, pos) + 0.04, pos[2]]}
-          >
-            <mesh
-              rotation={[-Math.PI / 2, 0, 0]}
-              onClick={(e) => {
-                e.stopPropagation();
-                if (!pointerGesture.isCleanTap(e)) return;
-                interactSplitter(pendingSplitterSelection.splitterId, pos);
-              }}
-            >
-              <ringGeometry args={[0.24, 0.4, 24]} />
-              <meshBasicMaterial color="#189E8E" side={2} />
-            </mesh>
-            <mesh
-              rotation={[-Math.PI / 2, 0, 0]}
-              onClick={(e) => {
-                e.stopPropagation();
-                if (!pointerGesture.isCleanTap(e)) return;
-                interactSplitter(pendingSplitterSelection.splitterId, pos);
-              }}
-            >
-              <circleGeometry args={[0.24, 20]} />
-              <meshBasicMaterial color="#6CE5E8" transparent opacity={0.38} depthWrite={false} />
-            </mesh>
-          </group>
-        ))}
+        ));
+      })()}
 
       {/* First-push steady anchor ring beneath player feet */}
       {firstPushAnchor && (

@@ -1,0 +1,69 @@
+{
+  "id": "level12",
+  "name": "天光落井",
+  "subtitle": "Skyward Well",
+  "gridSize": [7, 4, 6],
+  "expectedMinMoves": 4,
+  "parMoves": 4,
+  "initialCameraPreset": "iso-se",
+  "tiles": [
+    { "pos": [3, 0, 0], "type": "solid" },
+    { "pos": [0, 0, 1], "type": "solid" },
+    { "pos": [1, 0, 1], "type": "solid" },
+    { "pos": [2, 0, 1], "type": "solid" },
+    { "pos": [3, 0, 1], "type": "solid" },
+    { "pos": [4, 0, 1], "type": "solid" },
+    { "pos": [5, 0, 1], "type": "solid" },
+    { "pos": [0, 0, 2], "type": "solid" },
+    { "pos": [1, 0, 2], "type": "solid" },
+    { "pos": [3, 0, 2], "type": "solid" },
+    { "pos": [5, 0, 2], "type": "lightBridge" },
+    { "pos": [6, 0, 2], "type": "solid" },
+    { "pos": [0, 0, 3], "type": "solid" },
+    { "pos": [1, 0, 3], "type": "solid" },
+    { "pos": [5, 0, 3], "type": "solid" },
+    { "pos": [1, 0, 4], "type": "lightBridge" },
+    { "pos": [5, 0, 4], "type": "solid" },
+    { "pos": [1, 0, 5], "type": "solid" },
+    { "pos": [2, 0, 5], "type": "solid" },
+    { "pos": [3, 0, 5], "type": "solid" },
+    { "pos": [4, 0, 5], "type": "solid" },
+    { "pos": [5, 0, 5], "type": "solid" },
+    { "pos": [3, 1, 0], "type": "solid" },
+    { "pos": [0, 1, 1], "type": "solid" },
+    { "pos": [1, 1, 1], "type": "solid" },
+    { "pos": [2, 1, 1], "type": "solid" },
+    { "pos": [3, 1, 1], "type": "solid" },
+    { "pos": [4, 1, 1], "type": "solid" },
+    { "pos": [5, 1, 1], "type": "solid" },
+    { "pos": [0, 1, 2], "type": "stair", "climbDir": "N" },
+    { "pos": [3, 1, 2], "type": "solid" }
+  ],
+  "emitters": [
+    { "id": "e1", "pos": [3, 2, 0], "dir": "S" }
+  ],
+  "prisms": [],
+  "splitters": [
+    { "id": "s1", "pos": [3, 2, 2], "facing": 3 }
+  ],
+  "verticalPrisms": [
+    { "id": "vpDown1", "pos": [1, 2, 2], "facing": 0, "tilt": "down" },
+    { "id": "vpDown2", "pos": [5, 2, 2], "facing": 2, "tilt": "down" },
+    { "id": "vpUp1", "pos": [1, 1, 2], "facing": 1, "tilt": "up" }
+  ],
+  "blocks": [],
+  "playerStart": [0, 1, 3],
+  "goal": [6, 1, 2],
+  "decorations": [
+    { "pos": [0, 0, 0], "kind": "pine" },
+    { "pos": [6, 0, 0], "kind": "pine" },
+    { "pos": [0, 0, 5], "kind": "lantern" },
+    { "pos": [6, 0, 5], "kind": "lantern" },
+    { "pos": [2, 0, 3], "kind": "water" },
+    { "pos": [3, 0, 3], "kind": "water" },
+    { "pos": [4, 0, 3], "kind": "water" },
+    { "pos": [2, 0, 4], "kind": "water" },
+    { "pos": [3, 0, 4], "kind": "water" },
+    { "pos": [4, 0, 4], "kind": "water" }
+  ]
+}

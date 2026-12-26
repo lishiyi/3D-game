@@ -142,10 +142,10 @@ test.beforeAll(() => {
   fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 });
 
-test('Case 1: deterministic full-level screenshots (L01-L10 initial, active & won) with pixel validation', async ({
+test('Case 1: deterministic full-level screenshots (L01-L12 initial, active & won) with pixel validation', async ({
   page,
 }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(150_000);
 
   const errors: string[] = [];
   page.on('console', (msg) => {
@@ -173,6 +173,8 @@ test('Case 1: deterministic full-level screenshots (L01-L10 initial, active & wo
     { id: 'level08', preset: 'iso-se', expectedMoves: 4 },
     { id: 'level09', preset: 'iso-se', expectedMoves: 5 },
     { id: 'level10', preset: 'iso-se', expectedMoves: 7 },
+    { id: 'level11', preset: 'iso-se', expectedMoves: 3 },
+    { id: 'level12', preset: 'iso-se', expectedMoves: 4 },
   ];
 
   for (const lvl of levels) {
@@ -230,10 +232,10 @@ test('Case 1: deterministic full-level screenshots (L01-L10 initial, active & wo
     expect(finalState.isIdle).toBe(true);
     expect(finalState.moves).toBe(lvl.expectedMoves);
 
-    if (lvl.id === 'level10') {
+    if (lvl.id === 'level12') {
       const winDialog = page.getByRole('dialog', { name: '通关结算' });
       await expect(winDialog).toBeVisible();
-      await expect(winDialog).toContainText('全十关已通关');
+      await expect(winDialog).toContainText('全 12 关已通关');
       await expect(winDialog.getByRole('button', { name: '返回选关' })).toBeVisible();
       await expect(winDialog.getByRole('button', { name: '下一关' })).toHaveCount(0);
     }
@@ -478,7 +480,7 @@ test('Case 4: level persistence + new version.json shows update capsule without 
   expect(errors).toEqual([]);
 });
 
-test('Case 5: 10-level chapter drawer shows total stars, cleared count, 2-digit numbering (10 · 枯山幻境), and switches to L10', async ({
+test('Case 5: 12-level 4-chapter drawer shows dynamic total stars, cleared count, 2-digit numbering, and switches to Chapter 4', async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -497,24 +499,30 @@ test('Case 5: 10-level chapter drawer shows total stars, cleared count, 2-digit 
   const levelDialog = page.getByRole('dialog', { name: '选择关卡' });
   await expect(levelDialog).toBeVisible();
 
-  // Verify total star counter, cleared counter, and all 3 chapter headings
+  // Verify dynamic total star counter (12 * 3 = 36), cleared counter (/ 12), and all 4 chapter headings
   const totalStars = levelDialog.getByTestId('drawer-total-stars');
-  await expect(totalStars).toHaveText(/^★ \d+ \/ 30$/);
-  await expect(levelDialog.getByTestId('drawer-cleared-count')).toHaveText(/^已通 \d+ \/ 10$/);
+  await expect(totalStars).toHaveText(/^★ \d+ \/ 36$/);
+  await expect(levelDialog.getByTestId('drawer-cleared-count')).toHaveText(/^已通 \d+ \/ 12$/);
   await expect(levelDialog).toContainText('第一章');
   await expect(levelDialog).toContainText('第二章');
   await expect(levelDialog).toContainText('第三章');
+  await expect(levelDialog).toContainText('第四章');
+  await expect(levelDialog).toContainText('垂光秘境');
 
-  // Verify two-digit numbering fix: "10 · 枯山幻境" and never "010"
+  // Verify two-digit numbering: "10 · 枯山幻境" and Chapter 4 levels L11/L12
   const l10Option = levelDialog.getByTestId('level-option-level10');
   await l10Option.scrollIntoViewIfNeeded();
   await expect(l10Option).toContainText('10 · 枯山幻境');
   await expect(levelDialog).not.toContainText('010');
 
-  // Click L10 and confirm level title renders properly
-  await l10Option.click();
+  const l12Option = levelDialog.getByTestId('level-option-level12');
+  await l12Option.scrollIntoViewIfNeeded();
+  await expect(l12Option).toContainText('12 · 天光落井');
+
+  // Click L12 and confirm level title renders properly
+  await l12Option.click();
   await expect(levelDialog).toBeHidden();
-  await expect(page.getByRole('heading', { name: '枯山幻境' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '天光落井' })).toBeVisible();
   await expect(page.getByTestId('hud-moves')).toHaveText('0');
 
   expect(errors).toEqual([]);

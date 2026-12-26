@@ -12,6 +12,7 @@ import {
 import { computeReachable, reconstructPath, type ReachableResult } from './pathfinding';
 import {
   DEFAULT_MAX_VISITED_STATES,
+  type Coord3D,
   type DerivedWorld,
   type GameState,
   type LevelDefinition,
@@ -33,6 +34,11 @@ export function computeStateHash(level: LevelDefinition, state: GameState): stri
     .map((s) => String(state.splitterFacings[s.id] ?? s.facing))
     .join(',');
 
+  const verticalPrismPart = [...(level.verticalPrisms ?? [])]
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .map((v) => String(state.verticalPrismFacings[v.id] ?? v.facing))
+    .join(',');
+
   const liftPart = level.tiles
     .filter((t) => t.type === 'lightLift')
     .sort((a, b) => compareCoords(a.pos, b.pos))
@@ -44,12 +50,12 @@ export function computeStateHash(level: LevelDefinition, state: GameState): stri
     .map((b) => `${b.id}:${coordKey(b.pos)}`)
     .join(';');
 
-  return `${state.levelId}|${state.moves}|${coordKey(state.playerPos)}|${prismPart}|${splitterPart}|${liftPart}|${blockPart}`;
+  return `${state.levelId}|${state.moves}|${coordKey(state.playerPos)}|${prismPart}|${splitterPart}|${verticalPrismPart}|${liftPart}|${blockPart}`;
 }
 
 /**
  * Connected-component canonical state key (§5.2):
- * `minCoord(R) | prismFacings | splitterFacings | liftStates | sortedBlockCoords`
+ * `minCoord(R) | prismFacings | splitterFacings | verticalPrismFacings | liftStates | sortedBlockCoords`
  */
 export function canonicalStateKey(
   level: LevelDefinition,
@@ -76,6 +82,11 @@ export function canonicalStateKey(
     .map((s) => String(state.splitterFacings[s.id] ?? s.facing))
     .join(',');
 
+  const verticalPrismPart = [...(level.verticalPrisms ?? [])]
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .map((v) => String(state.verticalPrismFacings[v.id] ?? v.facing))
+    .join(',');
+
   const liftPart = level.tiles
     .filter((t) => t.type === 'lightLift')
     .sort((a, b) => compareCoords(a.pos, b.pos))
@@ -88,7 +99,7 @@ export function canonicalStateKey(
     .map(coordKey)
     .join(';');
 
-  return `${coordKey(minCoord)}|${prismPart}|${splitterPart}|${liftPart}|${blockPart}`;
+  return `${coordKey(minCoord)}|${prismPart}|${splitterPart}|${verticalPrismPart}|${liftPart}|${blockPart}`;
 }
 
 interface SearchNode {
@@ -100,8 +111,8 @@ interface SearchNode {
 
 /**
  * Complete three-state macro-action BFS solver (§5.2):
- * - Deduplicates via connected-component canonical key (including splitters and lifts)
- * - Expands prism & splitter rotations from EVERY reachable same-y adjacent cell (prevents cut-bridge & lift-stand misses)
+ * - Deduplicates via connected-component canonical key (including splitters, verticalPrisms, and lifts)
+ * - Expands prism, splitter & verticalPrism rotations from EVERY reachable same-y adjacent cell
  * - Appends final `{ type: 'moveToGoal', target, path }` step upon reaching goal so replaying closes `isWon === true`
  * - Returns `'solvable' | 'unsolvable' | 'unknown'` (hitting `maxVisitedStates` returns `'unknown'`)
  */
@@ -153,6 +164,48 @@ export function solveFromState(
   ];
   let head = 0;
 
+  const tryTransition = (
+    node: SearchNode,
+    action: Parameters<typeof applyAction>[2],
+    buildStep: (path: Coord3D[]) => SolutionStep,
+  ): SolverResult | null => {
+    const res = applyAction(level, node.state, action);
+    if (!res.ok) return null;
+
+    const nextBfs = computeReachable(level, res.world, res.state.playerPos);
+    const step = buildStep(res.path ?? []);
+
+    if (nextBfs.reachable.has(goalKey)) {
+      const goalPath = reconstructPath(nextBfs, level.goal) ?? [cloneCoord(level.goal)];
+      return {
+        status: 'solvable',
+        minInteractions: node.steps.length + 1,
+        steps: [
+          ...node.steps,
+          step,
+          { type: 'moveToGoal', target: cloneCoord(level.goal), path: goalPath },
+        ],
+        visitedStates: visitedStates + 1,
+      };
+    }
+
+    const key = canonicalStateKey(level, res.state, nextBfs.reachable);
+    if (!visited.has(key)) {
+      visited.add(key);
+      visitedStates += 1;
+      if (visitedStates >= maxVisitedStates) {
+        return { status: 'unknown', visitedStates };
+      }
+      queue.push({
+        state: res.state,
+        world: res.world,
+        bfs: nextBfs,
+        steps: [...node.steps, step],
+      });
+    }
+    return null;
+  };
+
   while (head < queue.length) {
     const node = queue[head++]!;
 
@@ -161,55 +214,12 @@ export function solveFromState(
       for (const dir of ALL_DIRS) {
         const standPos = stepCoord(prism.pos, dir);
         if (!node.bfs.reachable.has(coordKey(standPos))) continue;
-
-        const res = applyAction(level, node.state, {
-          type: 'rotatePrism',
-          prismId: prism.id,
-          standPos,
-        });
-        if (!res.ok) continue;
-
-        const nextBfs = computeReachable(level, res.world, res.state.playerPos);
-        const step: SolutionStep = {
-          type: 'rotatePrism',
-          prismId: prism.id,
-          standPos: cloneCoord(standPos),
-          path: res.path ?? [],
-        };
-
-        if (nextBfs.reachable.has(goalKey)) {
-          const goalPath = reconstructPath(nextBfs, level.goal) ?? [cloneCoord(level.goal)];
-          const steps: SolutionStep[] = [
-            ...node.steps,
-            step,
-            {
-              type: 'moveToGoal',
-              target: cloneCoord(level.goal),
-              path: goalPath,
-            },
-          ];
-          return {
-            status: 'solvable',
-            minInteractions: node.steps.length + 1,
-            steps,
-            visitedStates: visitedStates + 1,
-          };
-        }
-
-        const key = canonicalStateKey(level, res.state, nextBfs.reachable);
-        if (!visited.has(key)) {
-          visited.add(key);
-          visitedStates += 1;
-          if (visitedStates >= maxVisitedStates) {
-            return { status: 'unknown', visitedStates };
-          }
-          queue.push({
-            state: res.state,
-            world: res.world,
-            bfs: nextBfs,
-            steps: [...node.steps, step],
-          });
-        }
+        const done = tryTransition(
+          node,
+          { type: 'rotatePrism', prismId: prism.id, standPos },
+          (path) => ({ type: 'rotatePrism', prismId: prism.id, standPos: cloneCoord(standPos), path }),
+        );
+        if (done) return done;
       }
     }
 
@@ -218,55 +228,31 @@ export function solveFromState(
       for (const dir of ALL_DIRS) {
         const standPos = stepCoord(splitter.pos, dir);
         if (!node.bfs.reachable.has(coordKey(standPos))) continue;
+        const done = tryTransition(
+          node,
+          { type: 'rotateSplitter', splitterId: splitter.id, standPos },
+          (path) => ({ type: 'rotateSplitter', splitterId: splitter.id, standPos: cloneCoord(standPos), path }),
+        );
+        if (done) return done;
+      }
+    }
 
-        const res = applyAction(level, node.state, {
-          type: 'rotateSplitter',
-          splitterId: splitter.id,
-          standPos,
-        });
-        if (!res.ok) continue;
-
-        const nextBfs = computeReachable(level, res.world, res.state.playerPos);
-        const step: SolutionStep = {
-          type: 'rotateSplitter',
-          splitterId: splitter.id,
-          standPos: cloneCoord(standPos),
-          path: res.path ?? [],
-        };
-
-        if (nextBfs.reachable.has(goalKey)) {
-          const goalPath = reconstructPath(nextBfs, level.goal) ?? [cloneCoord(level.goal)];
-          const steps: SolutionStep[] = [
-            ...node.steps,
-            step,
-            {
-              type: 'moveToGoal',
-              target: cloneCoord(level.goal),
-              path: goalPath,
-            },
-          ];
-          return {
-            status: 'solvable',
-            minInteractions: node.steps.length + 1,
-            steps,
-            visitedStates: visitedStates + 1,
-          };
-        }
-
-        const key = canonicalStateKey(level, res.state, nextBfs.reachable);
-        if (!visited.has(key)) {
-          visited.add(key);
-          visitedStates += 1;
-          if (visitedStates >= maxVisitedStates) {
-            return { status: 'unknown', visitedStates };
-          }
-          queue.push({
-            state: res.state,
-            world: res.world,
-            bfs: nextBfs,
-            steps: [...node.steps, step],
-          });
-        }
+    // 2b. Expand VerticalPrism rotations from EVERY reachable same-y adjacent cell
+    for (const vPrism of level.verticalPrisms ?? []) {
+      for (const dir of ALL_DIRS) {
+        const standPos = stepCoord(vPrism.pos, dir);
+        if (!node.bfs.reachable.has(coordKey(standPos))) continue;
+        const done = tryTransition(
+          node,
+          { type: 'rotateVerticalPrism', verticalPrismId: vPrism.id, standPos },
+          (path) => ({
+            type: 'rotateVerticalPrism',
+            verticalPrismId: vPrism.id,
+            standPos: cloneCoord(standPos),
+            path,
+          }),
+        );
+        if (done) return done;
       }
     }
 
@@ -275,56 +261,18 @@ export function solveFromState(
       for (const dir of ALL_DIRS) {
         const standPos = stepCoord(block.pos, OPPOSITE_DIR[dir]);
         if (!node.bfs.reachable.has(coordKey(standPos))) continue;
-
-        const res = applyAction(level, node.state, {
-          type: 'pushBlock',
-          blockId: block.id,
-          dir,
-        });
-        if (!res.ok) continue;
-
-        const nextBfs = computeReachable(level, res.world, res.state.playerPos);
-        const step: SolutionStep = {
-          type: 'pushBlock',
-          blockId: block.id,
-          dir,
-          standPos: cloneCoord(standPos),
-          path: res.path ?? [],
-        };
-
-        if (nextBfs.reachable.has(goalKey)) {
-          const goalPath = reconstructPath(nextBfs, level.goal) ?? [cloneCoord(level.goal)];
-          const steps: SolutionStep[] = [
-            ...node.steps,
-            step,
-            {
-              type: 'moveToGoal',
-              target: cloneCoord(level.goal),
-              path: goalPath,
-            },
-          ];
-          return {
-            status: 'solvable',
-            minInteractions: node.steps.length + 1,
-            steps,
-            visitedStates: visitedStates + 1,
-          };
-        }
-
-        const key = canonicalStateKey(level, res.state, nextBfs.reachable);
-        if (!visited.has(key)) {
-          visited.add(key);
-          visitedStates += 1;
-          if (visitedStates >= maxVisitedStates) {
-            return { status: 'unknown', visitedStates };
-          }
-          queue.push({
-            state: res.state,
-            world: res.world,
-            bfs: nextBfs,
-            steps: [...node.steps, step],
-          });
-        }
+        const done = tryTransition(
+          node,
+          { type: 'pushBlock', blockId: block.id, dir },
+          (path) => ({
+            type: 'pushBlock',
+            blockId: block.id,
+            dir,
+            standPos: cloneCoord(standPos),
+            path,
+          }),
+        );
+        if (done) return done;
       }
     }
   }
@@ -363,6 +311,14 @@ export function replaySolution(
       const res = applyAction(level, state, {
         type: 'rotateSplitter',
         splitterId: step.splitterId,
+        standPos: step.standPos,
+      });
+      if (!res.ok) return { ok: false, failedStepIndex: i, reason: res.reason };
+      state = res.state;
+    } else if (step.type === 'rotateVerticalPrism') {
+      const res = applyAction(level, state, {
+        type: 'rotateVerticalPrism',
+        verticalPrismId: step.verticalPrismId,
         standPos: step.standPos,
       });
       if (!res.ok) return { ok: false, failedStepIndex: i, reason: res.reason };

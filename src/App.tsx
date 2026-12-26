@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { installAudioUnlockListeners } from './audio/synth';
+import { installAudioUnlockListeners } from './audio/client';
 import { GameCanvas } from './scene/GameCanvas';
 import { applyThemeToDocument, getSceneTheme } from './scene/themes';
 import { useGameStore } from './store/useGameStore';

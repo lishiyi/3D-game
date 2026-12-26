@@ -33,7 +33,7 @@ import {
   playRotateSplitter,
   playWin,
   setAudioTestMode,
-} from '../audio/synth';
+} from '../audio/client';
 import { getLevelById } from '../levels';
 import { applyThemeToDocument, getNextThemeId, type ThemeId } from '../scene/themes';
 import { invalidateSolverRequests, scheduleSolverCheck } from '../workers/solverClient';
@@ -69,7 +69,7 @@ export interface RejectToast {
 
 export interface RejectShake {
   id: number;
-  targetType: 'prism' | 'splitter' | 'block' | 'player';
+  targetType: 'prism' | 'splitter' | 'verticalPrism' | 'block' | 'player';
   targetId?: string;
 }
 
@@ -88,6 +88,11 @@ export interface PendingSplitterSelection {
   standPositions: Coord3D[];
 }
 
+export interface PendingVerticalPrismSelection {
+  verticalPrismId: string;
+  standPositions: Coord3D[];
+}
+
 export interface PendingBlockPush {
   blockId: string;
   dirs: Dir[];
@@ -101,6 +106,12 @@ export interface PrismAnim {
 
 export interface SplitterAnim {
   splitterId: string;
+  fromFacing: PrismFacing;
+  toFacing: PrismFacing;
+}
+
+export interface VerticalPrismAnim {
+  verticalPrismId: string;
   fromFacing: PrismFacing;
   toFacing: PrismFacing;
 }
@@ -127,13 +138,14 @@ export interface BlockAnim {
 
 export interface ActiveAnimation {
   id: number;
-  kind: 'move' | 'rotatePrism' | 'rotateSplitter' | 'pushBlock';
+  kind: 'move' | 'rotatePrism' | 'rotateSplitter' | 'rotateVerticalPrism' | 'pushBlock';
   playerPath: Coord3D[];
   preWorld: DerivedWorld;
   walkDurationSec: number;
   actionDurationSec: number;
   prismAnim?: PrismAnim;
   splitterAnim?: SplitterAnim;
+  verticalPrismAnim?: VerticalPrismAnim;
   liftAnims: LiftAnim[];
   playerLiftAnim?: PlayerLiftAnim;
   blockAnims: BlockAnim[];
@@ -154,7 +166,7 @@ export const animationClock: AnimationClockState = {
 };
 
 export interface BeamPreviewState {
-  kind: 'prism' | 'splitter';
+  kind: 'prism' | 'splitter' | 'verticalPrism';
   id: string;
   preview: RotationPreviewResult;
 }
@@ -195,6 +207,7 @@ interface GameStore {
   beamPreview: BeamPreviewState | null;
   pendingPrismSelection: PendingPrismSelection | null;
   pendingSplitterSelection: PendingSplitterSelection | null;
+  pendingVerticalPrismSelection: PendingVerticalPrismSelection | null;
   pendingBlockPush: PendingBlockPush | null;
   completedStars: Record<string, StarRating>;
   bestMoves: Record<string, number>;
@@ -222,6 +235,7 @@ interface GameStore {
   moveTo: (target: Coord3D) => boolean;
   interactPrism: (prismId: string, explicitStandPos?: Coord3D) => boolean;
   interactSplitter: (splitterId: string, explicitStandPos?: Coord3D) => boolean;
+  interactVerticalPrism: (verticalPrismId: string, explicitStandPos?: Coord3D) => boolean;
   interactBlock: (blockId: string, explicitDir?: Dir) => boolean;
   applyDebugSolutionStep: () => boolean;
   undo: () => boolean;
@@ -309,7 +323,7 @@ function triggerActionSfx(
   liftAnims: LiftAnim[],
   blockAnims: BlockAnim[],
 ): void {
-  if (kind === 'rotatePrism') {
+  if (kind === 'rotatePrism' || kind === 'rotateVerticalPrism') {
     playRotatePrism();
   } else if (kind === 'rotateSplitter') {
     playRotateSplitter();
@@ -437,6 +451,7 @@ function createAnimationPayload(
   opts: {
     prismAnim?: PrismAnim;
     splitterAnim?: SplitterAnim;
+    verticalPrismAnim?: VerticalPrismAnim;
     liftAnims?: LiftAnim[];
     playerLiftAnim?: PlayerLiftAnim;
     blockAnims?: BlockAnim[];
@@ -454,7 +469,7 @@ function createAnimationPayload(
   const walkDurationSec = steps > 0 ? Math.min(0.9, Math.max(0.11, steps * 0.115)) * speedScale : 0;
 
   let actionDurationSec = 0;
-  if (kind === 'rotatePrism' || kind === 'rotateSplitter') {
+  if (kind === 'rotatePrism' || kind === 'rotateSplitter' || kind === 'rotateVerticalPrism') {
     const hasVertical = blockAnims.length > 0 || liftAnims.length > 0;
     actionDurationSec = (hasVertical ? 0.34 : 0.22) * speedScale;
   } else if (kind === 'pushBlock') {
@@ -481,6 +496,7 @@ function createAnimationPayload(
       actionDurationSec,
       prismAnim: opts.prismAnim,
       splitterAnim: opts.splitterAnim,
+      verticalPrismAnim: opts.verticalPrismAnim,
       liftAnims,
       playerLiftAnim: opts.playerLiftAnim,
       blockAnims,
@@ -489,6 +505,194 @@ function createAnimationPayload(
     visualPhase: walkDurationSec > 0 ? 'walk' : 'action',
     isIdle: false,
   };
+}
+
+type RotatableKind = 'prism' | 'splitter' | 'verticalPrism';
+
+function runRotatableInteraction(
+  get: () => GameStore,
+  set: (partial: Partial<GameStore>) => void,
+  kind: RotatableKind,
+  targetId: string,
+  explicitStandPos?: Coord3D,
+): boolean {
+  const {
+    level,
+    state,
+    world,
+    undoStack,
+    completedStars,
+    bestMoves,
+    lastWinSummary,
+    isCustomLevel,
+    sceneMounted,
+    deterministicMode,
+    isIdle,
+  } = get();
+  if (!isIdle) {
+    set({ activeAnimation: null, visualPhase: 'idle', isIdle: true });
+  }
+
+  const target =
+    kind === 'prism'
+      ? level.prisms.find((p) => p.id === targetId)
+      : kind === 'splitter'
+        ? (level.splitters ?? []).find((s) => s.id === targetId)
+        : (level.verticalPrisms ?? []).find((v) => v.id === targetId);
+  if (!target) return false;
+
+  const makeAction = (standPos?: Coord3D) =>
+    kind === 'prism'
+      ? ({ type: 'rotatePrism', prismId: targetId, standPos } as const)
+      : kind === 'splitter'
+        ? ({ type: 'rotateSplitter', splitterId: targetId, standPos } as const)
+        : ({ type: 'rotateVerticalPrism', verticalPrismId: targetId, standPos } as const);
+
+  const rejectWith = (reason: RejectReason) => {
+    playReject();
+    set({
+      beamPreview: null,
+      pendingPrismSelection: null,
+      pendingSplitterSelection: null,
+      pendingVerticalPrismSelection: null,
+      pendingBlockPush: null,
+      rejectToast: { id: ++toastSeq, reason, message: REJECT_MESSAGES[reason] },
+      rejectShake: { id: ++shakeSeq, targetType: kind, targetId },
+    });
+  };
+
+  let chosenStandPos = explicitStandPos;
+  if (!chosenStandPos) {
+    const bfs = computeReachable(level, world, state.playerPos);
+    const standPositions = getReachablePrismStandPositions(bfs, target.pos);
+    if (standPositions.length === 0) {
+      rejectWith('UNREACHABLE');
+      return false;
+    }
+
+    if (standPositions.length > 1) {
+      const seenKeys = new Set<string>();
+      const succeedingAll: Coord3D[] = [];
+      let distinctCount = 0;
+
+      for (const pos of standPositions) {
+        const trial = applyAction(level, state, makeAction(pos));
+        if (!trial.ok) continue;
+        succeedingAll.push(pos);
+        const trialBfs = computeReachable(level, trial.world, trial.state.playerPos);
+        const cKey = canonicalStateKey(level, trial.state, trialBfs.reachable);
+        if (!seenKeys.has(cKey)) {
+          seenKeys.add(cKey);
+          distinctCount += 1;
+        }
+      }
+
+      if (distinctCount > 1) {
+        set({
+          beamPreview: null,
+          pendingPrismSelection:
+            kind === 'prism' ? { prismId: targetId, standPositions: succeedingAll } : null,
+          pendingSplitterSelection:
+            kind === 'splitter' ? { splitterId: targetId, standPositions: succeedingAll } : null,
+          pendingVerticalPrismSelection:
+            kind === 'verticalPrism'
+              ? { verticalPrismId: targetId, standPositions: succeedingAll }
+              : null,
+          pendingBlockPush: null,
+          hintStep: null,
+        });
+        return false;
+      }
+      chosenStandPos = succeedingAll[0] ?? standPositions[0];
+    } else {
+      chosenStandPos = standPositions[0];
+    }
+  }
+
+  const preSnapshot = cloneGameState(state);
+  const readFacing = (s: GameState) =>
+    kind === 'prism'
+      ? (s.prismFacings[targetId] ?? target.facing)
+      : kind === 'splitter'
+        ? (s.splitterFacings[targetId] ?? target.facing)
+        : (s.verticalPrismFacings[targetId] ?? target.facing);
+
+  const fromFacing = readFacing(state);
+  const res = applyAction(level, state, makeAction(chosenStandPos));
+  if (!res.ok) {
+    rejectWith(res.reason);
+    return false;
+  }
+
+  const scheduled = scheduleSolverCheck(level, res.state, deterministicMode, (result, hash) => {
+    const current = get();
+    if (computeStateHash(current.level, current.state) !== hash) return;
+    set({ solverResult: result, solverPending: false });
+  });
+
+  const winRecords = computeWinRecords({
+    level,
+    nextState: res.state,
+    prevWon: state.isWon,
+    isCustomLevel,
+    completedStars,
+    bestMoves,
+    prevSummary: lastWinSummary,
+  });
+
+  const newlyWon = !state.isWon && res.state.isWon;
+  const toFacing = readFacing(res.state);
+  const path = res.path ?? [];
+  const liftAnims = buildLiftAnims(level, state, res.state);
+  const playerLiftAnim = buildPlayerLiftAnim(path, res.state.playerPos);
+  const blockAnims = buildBlockAnims(state, res.state, liftAnims);
+  const animKind =
+    kind === 'prism'
+      ? 'rotatePrism'
+      : kind === 'splitter'
+        ? 'rotateSplitter'
+        : 'rotateVerticalPrism';
+  const anim = createAnimationPayload(sceneMounted, deterministicMode, animKind, path, world, {
+    prismAnim: kind === 'prism' ? { prismId: targetId, fromFacing, toFacing } : undefined,
+    splitterAnim: kind === 'splitter' ? { splitterId: targetId, fromFacing, toFacing } : undefined,
+    verticalPrismAnim:
+      kind === 'verticalPrism' ? { verticalPrismId: targetId, fromFacing, toFacing } : undefined,
+    liftAnims,
+    playerLiftAnim,
+    blockAnims,
+    pendingWinSfx: newlyWon,
+  });
+
+  if (!anim.activeAnimation || anim.visualPhase === 'action') {
+    if (anim.activeAnimation) lastActionSfxAnimId = anim.activeAnimation.id;
+    triggerActionSfx(level, world, res.world, animKind, liftAnims, blockAnims);
+  }
+  if (newlyWon && !anim.activeAnimation) {
+    playWin();
+  }
+
+  set({
+    state: res.state,
+    world: res.world,
+    undoStack: [...undoStack, preSnapshot],
+    lastPath: path,
+    activeAnimation: anim.activeAnimation,
+    visualPhase: anim.visualPhase,
+    isIdle: anim.isIdle,
+    solverResult: scheduled.syncResult ?? { status: 'unknown', visitedStates: 0 },
+    solverPending: scheduled.syncResult === null,
+    hintStep: null,
+    beamPreview: null,
+    pendingPrismSelection: null,
+    pendingSplitterSelection: null,
+    pendingVerticalPrismSelection: null,
+    pendingBlockPush: null,
+    rejectToast: null,
+    completedStars: winRecords.completedStars,
+    bestMoves: winRecords.bestMoves,
+    lastWinSummary: winRecords.lastWinSummary,
+  });
+  return true;
 }
 
 const initialLevel = resolveInitialLevel();
@@ -524,6 +728,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   beamPreview: null,
   pendingPrismSelection: null,
   pendingSplitterSelection: null,
+  pendingVerticalPrismSelection: null,
   pendingBlockPush: null,
   completedStars: readStoredStars(),
   bestMoves: readStoredBestMoves(),
@@ -709,6 +914,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       beamPreview: null,
       pendingPrismSelection: null,
       pendingSplitterSelection: null,
+      pendingVerticalPrismSelection: null,
       pendingBlockPush: null,
       lastWinSummary: null,
     });
@@ -741,6 +947,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       beamPreview: null,
       pendingPrismSelection: null,
       pendingSplitterSelection: null,
+      pendingVerticalPrismSelection: null,
       pendingBlockPush: null,
       lastWinSummary: null,
     });
@@ -785,6 +992,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         beamPreview: null,
         pendingPrismSelection: null,
         pendingSplitterSelection: null,
+      pendingVerticalPrismSelection: null,
         pendingBlockPush: null,
       });
       return false;
@@ -795,6 +1003,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         beamPreview: null,
         pendingPrismSelection: null,
         pendingSplitterSelection: null,
+      pendingVerticalPrismSelection: null,
         pendingBlockPush: null,
       });
       return true;
@@ -807,6 +1016,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         beamPreview: null,
         pendingPrismSelection: null,
         pendingSplitterSelection: null,
+      pendingVerticalPrismSelection: null,
         pendingBlockPush: null,
         rejectToast: {
           id: ++toastSeq,
@@ -852,6 +1062,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       beamPreview: null,
       pendingPrismSelection: null,
       pendingSplitterSelection: null,
+      pendingVerticalPrismSelection: null,
       pendingBlockPush: null,
       rejectToast: null,
       completedStars: winRecords.completedStars,
@@ -862,355 +1073,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   interactPrism: (prismId, explicitStandPos) => {
-    const {
-      level,
-      state,
-      world,
-      undoStack,
-      completedStars,
-      bestMoves,
-      lastWinSummary,
-      isCustomLevel,
-      sceneMounted,
-      deterministicMode,
-      isIdle,
-    } = get();
-    if (!isIdle) {
-      set({ activeAnimation: null, visualPhase: 'idle', isIdle: true });
-    }
-
-    const prism = level.prisms.find((p) => p.id === prismId);
-    if (!prism) return false;
-
-    let chosenStandPos = explicitStandPos;
-
-    if (!chosenStandPos) {
-      const bfs = computeReachable(level, world, state.playerPos);
-      const standPositions = getReachablePrismStandPositions(bfs, prism.pos);
-      if (standPositions.length === 0) {
-        playReject();
-        set({
-          beamPreview: null,
-          pendingPrismSelection: null,
-          pendingSplitterSelection: null,
-          pendingBlockPush: null,
-          rejectToast: {
-            id: ++toastSeq,
-            reason: 'UNREACHABLE',
-            message: REJECT_MESSAGES.UNREACHABLE,
-          },
-          rejectShake: {
-            id: ++shakeSeq,
-            targetType: 'prism',
-            targetId: prismId,
-          },
-        });
-        return false;
-      }
-
-      if (standPositions.length > 1) {
-        // Check if different reachable stand positions produce distinct post-rotation islands (cut-bridge / lift-stand)
-        const distinctSucceeding: Array<{ pos: Coord3D; key: string }> = [];
-        const seenKeys = new Set<string>();
-        const succeedingAll: Coord3D[] = [];
-
-        for (const pos of standPositions) {
-          const trial = applyAction(level, state, {
-            type: 'rotatePrism',
-            prismId,
-            standPos: pos,
-          });
-          if (!trial.ok) continue;
-          succeedingAll.push(pos);
-          const trialBfs = computeReachable(level, trial.world, trial.state.playerPos);
-          const cKey = canonicalStateKey(level, trial.state, trialBfs.reachable);
-          if (!seenKeys.has(cKey)) {
-            seenKeys.add(cKey);
-            distinctSucceeding.push({ pos, key: cKey });
-          }
-        }
-
-        if (distinctSucceeding.length > 1) {
-          set({
-            beamPreview: null,
-            pendingPrismSelection: { prismId, standPositions: succeedingAll },
-            pendingSplitterSelection: null,
-            pendingBlockPush: null,
-            hintStep: null,
-          });
-          return false;
-        }
-
-        chosenStandPos = succeedingAll[0] ?? standPositions[0];
-      } else {
-        chosenStandPos = standPositions[0];
-      }
-    }
-
-    // Capture full GameState snapshot BEFORE auto-pathfinding begins (Undo semantics §3.4.4)
-    const preSnapshot = cloneGameState(state);
-    const fromFacing = state.prismFacings[prismId] ?? prism.facing;
-    const res = applyAction(level, state, {
-      type: 'rotatePrism',
-      prismId,
-      standPos: chosenStandPos,
-    });
-
-    if (!res.ok) {
-      playReject();
-      set({
-        beamPreview: null,
-        pendingPrismSelection: null,
-        pendingSplitterSelection: null,
-        pendingBlockPush: null,
-        rejectToast: {
-          id: ++toastSeq,
-          reason: res.reason,
-          message: REJECT_MESSAGES[res.reason],
-        },
-        rejectShake: {
-          id: ++shakeSeq,
-          targetType: 'prism',
-          targetId: prismId,
-        },
-      });
-      return false;
-    }
-
-    const scheduled = scheduleSolverCheck(level, res.state, deterministicMode, (result, hash) => {
-      const current = get();
-      if (computeStateHash(current.level, current.state) !== hash) return;
-      set({ solverResult: result, solverPending: false });
-    });
-
-    const winRecords = computeWinRecords({
-      level,
-      nextState: res.state,
-      prevWon: state.isWon,
-      isCustomLevel,
-      completedStars,
-      bestMoves,
-      prevSummary: lastWinSummary,
-    });
-
-    const newlyWon = !state.isWon && res.state.isWon;
-    const toFacing = res.state.prismFacings[prismId] ?? prism.facing;
-    const path = res.path ?? [];
-    const liftAnims = buildLiftAnims(level, state, res.state);
-    const playerLiftAnim = buildPlayerLiftAnim(path, res.state.playerPos);
-    const blockAnims = buildBlockAnims(state, res.state, liftAnims);
-    const anim = createAnimationPayload(sceneMounted, deterministicMode, 'rotatePrism', path, world, {
-      prismAnim: { prismId, fromFacing, toFacing },
-      liftAnims,
-      playerLiftAnim,
-      blockAnims,
-      pendingWinSfx: newlyWon,
-    });
-
-    if (!anim.activeAnimation || anim.visualPhase === 'action') {
-      if (anim.activeAnimation) lastActionSfxAnimId = anim.activeAnimation.id;
-      triggerActionSfx(level, world, res.world, 'rotatePrism', liftAnims, blockAnims);
-    }
-    if (newlyWon && !anim.activeAnimation) {
-      playWin();
-    }
-
-    set({
-      state: res.state,
-      world: res.world,
-      undoStack: [...undoStack, preSnapshot],
-      lastPath: path,
-      activeAnimation: anim.activeAnimation,
-      visualPhase: anim.visualPhase,
-      isIdle: anim.isIdle,
-      solverResult: scheduled.syncResult ?? { status: 'unknown', visitedStates: 0 },
-      solverPending: scheduled.syncResult === null,
-      hintStep: null,
-      beamPreview: null,
-      pendingPrismSelection: null,
-      pendingSplitterSelection: null,
-      pendingBlockPush: null,
-      rejectToast: null,
-      completedStars: winRecords.completedStars,
-      bestMoves: winRecords.bestMoves,
-      lastWinSummary: winRecords.lastWinSummary,
-    });
-    return true;
+    return runRotatableInteraction(get, set, 'prism', prismId, explicitStandPos);
   },
 
   interactSplitter: (splitterId, explicitStandPos) => {
-    const {
-      level,
-      state,
-      world,
-      undoStack,
-      completedStars,
-      bestMoves,
-      lastWinSummary,
-      isCustomLevel,
-      sceneMounted,
-      deterministicMode,
-      isIdle,
-    } = get();
-    if (!isIdle) {
-      set({ activeAnimation: null, visualPhase: 'idle', isIdle: true });
-    }
+    return runRotatableInteraction(get, set, 'splitter', splitterId, explicitStandPos);
+  },
 
-    const splitter = (level.splitters ?? []).find((s) => s.id === splitterId);
-    if (!splitter) return false;
-
-    let chosenStandPos = explicitStandPos;
-
-    if (!chosenStandPos) {
-      const bfs = computeReachable(level, world, state.playerPos);
-      const standPositions = getReachablePrismStandPositions(bfs, splitter.pos);
-      if (standPositions.length === 0) {
-        playReject();
-        set({
-          beamPreview: null,
-          pendingPrismSelection: null,
-          pendingSplitterSelection: null,
-          pendingBlockPush: null,
-          rejectToast: {
-            id: ++toastSeq,
-            reason: 'UNREACHABLE',
-            message: REJECT_MESSAGES.UNREACHABLE,
-          },
-          rejectShake: {
-            id: ++shakeSeq,
-            targetType: 'splitter',
-            targetId: splitterId,
-          },
-        });
-        return false;
-      }
-
-      if (standPositions.length > 1) {
-        const distinctSucceeding: Array<{ pos: Coord3D; key: string }> = [];
-        const seenKeys = new Set<string>();
-        const succeedingAll: Coord3D[] = [];
-
-        for (const pos of standPositions) {
-          const trial = applyAction(level, state, {
-            type: 'rotateSplitter',
-            splitterId,
-            standPos: pos,
-          });
-          if (!trial.ok) continue;
-          succeedingAll.push(pos);
-          const trialBfs = computeReachable(level, trial.world, trial.state.playerPos);
-          const cKey = canonicalStateKey(level, trial.state, trialBfs.reachable);
-          if (!seenKeys.has(cKey)) {
-            seenKeys.add(cKey);
-            distinctSucceeding.push({ pos, key: cKey });
-          }
-        }
-
-        if (distinctSucceeding.length > 1) {
-          set({
-            beamPreview: null,
-            pendingSplitterSelection: { splitterId, standPositions: succeedingAll },
-            pendingPrismSelection: null,
-            pendingBlockPush: null,
-            hintStep: null,
-          });
-          return false;
-        }
-
-        chosenStandPos = succeedingAll[0] ?? standPositions[0];
-      } else {
-        chosenStandPos = standPositions[0];
-      }
-    }
-
-    const preSnapshot = cloneGameState(state);
-    const fromFacing = state.splitterFacings[splitterId] ?? splitter.facing;
-    const res = applyAction(level, state, {
-      type: 'rotateSplitter',
-      splitterId,
-      standPos: chosenStandPos,
-    });
-
-    if (!res.ok) {
-      playReject();
-      set({
-        beamPreview: null,
-        pendingPrismSelection: null,
-        pendingSplitterSelection: null,
-        pendingBlockPush: null,
-        rejectToast: {
-          id: ++toastSeq,
-          reason: res.reason,
-          message: REJECT_MESSAGES[res.reason],
-        },
-        rejectShake: {
-          id: ++shakeSeq,
-          targetType: 'splitter',
-          targetId: splitterId,
-        },
-      });
-      return false;
-    }
-
-    const scheduled = scheduleSolverCheck(level, res.state, deterministicMode, (result, hash) => {
-      const current = get();
-      if (computeStateHash(current.level, current.state) !== hash) return;
-      set({ solverResult: result, solverPending: false });
-    });
-
-    const winRecords = computeWinRecords({
-      level,
-      nextState: res.state,
-      prevWon: state.isWon,
-      isCustomLevel,
-      completedStars,
-      bestMoves,
-      prevSummary: lastWinSummary,
-    });
-
-    const newlyWon = !state.isWon && res.state.isWon;
-    const toFacing = res.state.splitterFacings[splitterId] ?? splitter.facing;
-    const path = res.path ?? [];
-    const liftAnims = buildLiftAnims(level, state, res.state);
-    const playerLiftAnim = buildPlayerLiftAnim(path, res.state.playerPos);
-    const blockAnims = buildBlockAnims(state, res.state, liftAnims);
-    const anim = createAnimationPayload(sceneMounted, deterministicMode, 'rotateSplitter', path, world, {
-      splitterAnim: { splitterId, fromFacing, toFacing },
-      liftAnims,
-      playerLiftAnim,
-      blockAnims,
-      pendingWinSfx: newlyWon,
-    });
-
-    if (!anim.activeAnimation || anim.visualPhase === 'action') {
-      if (anim.activeAnimation) lastActionSfxAnimId = anim.activeAnimation.id;
-      triggerActionSfx(level, world, res.world, 'rotateSplitter', liftAnims, blockAnims);
-    }
-    if (newlyWon && !anim.activeAnimation) {
-      playWin();
-    }
-
-    set({
-      state: res.state,
-      world: res.world,
-      undoStack: [...undoStack, preSnapshot],
-      lastPath: path,
-      activeAnimation: anim.activeAnimation,
-      visualPhase: anim.visualPhase,
-      isIdle: anim.isIdle,
-      solverResult: scheduled.syncResult ?? { status: 'unknown', visitedStates: 0 },
-      solverPending: scheduled.syncResult === null,
-      hintStep: null,
-      beamPreview: null,
-      pendingPrismSelection: null,
-      pendingSplitterSelection: null,
-      pendingBlockPush: null,
-      rejectToast: null,
-      completedStars: winRecords.completedStars,
-      bestMoves: winRecords.bestMoves,
-      lastWinSummary: winRecords.lastWinSummary,
-    });
-    return true;
+  interactVerticalPrism: (verticalPrismId, explicitStandPos) => {
+    return runRotatableInteraction(get, set, 'verticalPrism', verticalPrismId, explicitStandPos);
   },
 
   interactBlock: (blockId, explicitDir) => {
@@ -1246,6 +1117,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
           beamPreview: null,
           pendingPrismSelection: null,
           pendingSplitterSelection: null,
+          pendingVerticalPrismSelection: null,
           pendingBlockPush: null,
           rejectToast: {
             id: ++toastSeq,
@@ -1271,6 +1143,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
             pendingBlockPush: { blockId, dirs: validDirs },
             pendingPrismSelection: null,
             pendingSplitterSelection: null,
+            pendingVerticalPrismSelection: null,
             hintStep: null,
           });
           return false;
@@ -1299,6 +1172,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         beamPreview: null,
         pendingPrismSelection: null,
         pendingSplitterSelection: null,
+        pendingVerticalPrismSelection: null,
         pendingBlockPush: null,
         rejectToast: {
           id: ++toastSeq,
@@ -1368,6 +1242,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       beamPreview: null,
       pendingPrismSelection: null,
       pendingSplitterSelection: null,
+      pendingVerticalPrismSelection: null,
       pendingBlockPush: null,
       rejectToast: null,
       completedStars: winRecords.completedStars,
@@ -1385,6 +1260,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       state,
       interactPrism,
       interactSplitter,
+      interactVerticalPrism,
       interactBlock,
       moveTo,
     } = get();
@@ -1403,6 +1279,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
     if (step.type === 'rotateSplitter') {
       return interactSplitter(step.splitterId, step.standPos);
+    }
+    if (step.type === 'rotateVerticalPrism') {
+      return interactVerticalPrism(step.verticalPrismId, step.standPos);
     }
     if (step.type === 'pushBlock') {
       return interactBlock(step.blockId, step.dir);
@@ -1434,6 +1313,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       beamPreview: null,
       pendingPrismSelection: null,
       pendingSplitterSelection: null,
+      pendingVerticalPrismSelection: null,
       pendingBlockPush: null,
       rejectToast: null,
       rejectShake: null,
@@ -1465,6 +1345,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       beamPreview: null,
       pendingPrismSelection: null,
       pendingSplitterSelection: null,
+      pendingVerticalPrismSelection: null,
       pendingBlockPush: null,
       lastWinSummary: null,
     });
@@ -1482,6 +1363,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         beamPreview: null,
         pendingPrismSelection: null,
         pendingSplitterSelection: null,
+      pendingVerticalPrismSelection: null,
         pendingBlockPush: null,
       });
     }
@@ -1492,6 +1374,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       beamPreview: null,
       pendingPrismSelection: null,
       pendingSplitterSelection: null,
+      pendingVerticalPrismSelection: null,
       pendingBlockPush: null,
     });
   },

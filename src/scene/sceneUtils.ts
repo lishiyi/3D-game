@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { ThreeEvent } from '@react-three/fiber';
 import type { BeamSegment, Coord3D, Dir, LevelDefinition } from '../core/types';
-import { coordKey, DIR_VECTORS } from '../core/grid';
+import { BEAM_DIR_VECTORS, coordKey } from '../core/grid';
 import { hashInt } from './proceduralMaterials';
 
 /**
@@ -389,14 +389,21 @@ export function computeBeamVisuals(beams: BeamSegment[]): ComputedBeamVisual[] {
   const result: ComputedBeamVisual[] = [];
   beams.forEach((seg, idx) => {
     if (seg.cells.length === 0) return;
-    const [dx, , dz] = DIR_VECTORS[seg.dir];
-    const start = new THREE.Vector3(seg.from[0] + dx * 0.12, seg.from[1] + 0.5, seg.from[2] + dz * 0.12);
+    const [dx, dy, dz] = BEAM_DIR_VECTORS[seg.dir];
+    const isVert = dy !== 0;
+    const start = new THREE.Vector3(
+      seg.from[0] + dx * 0.12,
+      seg.from[1] + 0.5 + dy * (isVert ? 0.14 : 0),
+      seg.from[2] + dz * 0.12,
+    );
     const end = new THREE.Vector3(seg.to[0], seg.to[1] + 0.5, seg.to[2]);
     if (seg.terminatedBy === 'bounds') {
       end.x += dx * 0.5;
+      end.y += dy * 0.5;
       end.z += dz * 0.5;
     } else if (seg.terminatedBy === 'block') {
       end.x -= dx * 0.48;
+      end.y -= dy * 0.5;
       end.z -= dz * 0.48;
     }
     const diff = new THREE.Vector3().subVectors(end, start);
@@ -415,8 +422,12 @@ export function computeBeamVisuals(beams: BeamSegment[]): ComputedBeamVisual[] {
       showEndGlow:
         seg.terminatedBy === 'prism' ||
         seg.terminatedBy === 'splitter' ||
+        seg.terminatedBy === 'verticalPrism' ||
         seg.terminatedBy === 'block',
-      isPrismHit: seg.terminatedBy === 'prism' || seg.terminatedBy === 'splitter',
+      isPrismHit:
+        seg.terminatedBy === 'prism' ||
+        seg.terminatedBy === 'splitter' ||
+        seg.terminatedBy === 'verticalPrism',
     });
   });
   return result;

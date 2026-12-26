@@ -20,6 +20,7 @@ function buildPreviewDashes(visuals: ComputedBeamVisual[]): DashInstance[] {
   for (const beam of visuals) {
     if (dashes.length >= MAX_PREVIEW_DASHES) break;
     const dir = new THREE.Vector3().subVectors(beam.end, beam.start).normalize();
+    const isVert = Math.abs(dir.y) > 0.5;
     let dist = 0.14;
     while (dist < beam.length - 0.05 && dashes.length < MAX_PREVIEW_DASHES) {
       const segLen = Math.min(dashLen, beam.length - dist);
@@ -28,7 +29,7 @@ function buildPreviewDashes(visuals: ComputedBeamVisual[]): DashInstance[] {
       dashes.push({
         pos: [
           beam.start.x + dir.x * centerDist,
-          beam.start.y + 0.04,
+          beam.start.y + dir.y * centerDist + (isVert ? 0 : 0.04),
           beam.start.z + dir.z * centerDist,
         ],
         quaternion: beam.quaternion,

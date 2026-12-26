@@ -136,6 +136,7 @@ function createDebugBridge(): GameDebugBridge {
 export function installDebugBridge(): () => void {
   if (typeof window === 'undefined' || !isDebugBridgeEnabled()) return () => {};
   void import('./Phase2Mechanisms');
+  void import('./VerticalPrismMesh');
   void import('./InkstoneBlock');
   void import('./AtmosphereParticles');
   void import('./BonsaiDecorations');

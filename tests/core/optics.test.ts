@@ -1,14 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { applyAction, deriveWorld, initState } from '../../src/core/engine';
-import { coordKey } from '../../src/core/grid';
+import { ALL_BEAM_DIRS, coordKey, FACING_TO_DIR, OPPOSITE_DIR } from '../../src/core/grid';
 import {
   previewNextRotation,
   reflectPrism,
   reflectSplitter,
+  reflectVerticalPrism,
   resolveFixedPoint,
 } from '../../src/core/optics';
 import {
   MAX_FIXED_POINT_ROUNDS,
+  type BeamDir,
   type Dir,
   type LevelDefinition,
   type PrismFacing,
@@ -736,6 +738,191 @@ describe('optics: reflection table, transparency, cycle guard, and resolution', 
     expect(preview.litCoords.has(coordKey([2, 1, 2]))).toBe(false);
     expect(preview.changedBridges).toEqual([
       { key: coordKey([2, 0, 2]), pos: [2, 0, 2], kind: 'light', nextActive: false },
+    ]);
+  });
+
+  it('verifies complete 4-facing x 6-direction reflection & blocking matrix for up and down verticalPrisms', () => {
+    const facings: PrismFacing[] = [0, 1, 2, 3];
+    for (const facing of facings) {
+      const apertureDir = FACING_TO_DIR[facing];
+      const expectedHorizIn = OPPOSITE_DIR[apertureDir];
+
+      for (const inDir of ALL_BEAM_DIRS) {
+        const upOut = reflectVerticalPrism(facing, 'up', inDir);
+        const expectedUp: BeamDir | null =
+          inDir === expectedHorizIn ? 'U' : inDir === 'D' ? apertureDir : null;
+        expect(upOut).toBe(expectedUp);
+
+        const downOut = reflectVerticalPrism(facing, 'down', inDir);
+        const expectedDown: BeamDir | null =
+          inDir === expectedHorizIn ? 'D' : inDir === 'U' ? apertureDir : null;
+        expect(downOut).toBe(expectedDown);
+      }
+
+      // Horizontal L-prism and T-splitter block vertical rays cleanly
+      expect(reflectPrism(facing, 'U')).toBeNull();
+      expect(reflectPrism(facing, 'D')).toBeNull();
+      expect(reflectSplitter(facing, 'U')).toEqual([]);
+      expect(reflectSplitter(facing, 'D')).toEqual([]);
+    }
+  });
+
+  it('passes vertical beams unconditionally through lightBridge & shadowBridge without oscillation and blocks solid/stair/lightLift bases without lighting them', () => {
+    const level: LevelDefinition = {
+      id: 'test-vert-bridge-pass',
+      name: 'Vertical Bridge Pass',
+      gridSize: [5, 5, 3],
+      expectedMinMoves: 0,
+      parMoves: 0,
+      tiles: [
+        { pos: [0, 0, 1], type: 'solid' },
+        { pos: [0, 1, 1], type: 'solid' },
+        { pos: [0, 2, 1], type: 'solid' },
+        // Column x=2: stacked lightBridge at y=1 & shadowBridge at y=0 directly below down verticalPrism at y=3
+        { pos: [2, 1, 1], type: 'lightBridge' },
+        { pos: [2, 0, 1], type: 'shadowBridge' },
+        // Column x=4: solid at y=0 below down verticalPrism at y=3 to test unlit base block
+        { pos: [4, 0, 1], type: 'solid' },
+        { pos: [1, 0, 1], type: 'solid' },
+      ],
+      emitters: [{ id: 'e1', pos: [0, 3, 1], dir: 'E' }],
+      prisms: [],
+      verticalPrisms: [{ id: 'vpDown', pos: [2, 3, 1], facing: 3, tilt: 'down' }],
+      blocks: [],
+      playerStart: [1, 1, 1],
+      goal: [4, 1, 1],
+    };
+
+    const state = initState(level);
+    const resolved = resolveFixedPoint(level, state);
+    expect(resolved.ok).toBe(true);
+    if (!resolved.ok) return;
+
+    const { world } = resolved;
+    // Vertical 'D' beam passes through (2,2,1), (2,1,1) lightBridge, and (2,0,1) shadowBridge without hysteresis
+    expect(world.litCoords.has(coordKey([2, 2, 1]))).toBe(true);
+    expect(world.litCoords.has(coordKey([2, 1, 1]))).toBe(true);
+    expect(world.litCoords.has(coordKey([2, 0, 1]))).toBe(true);
+    expect(world.activeBridges.has(coordKey([2, 1, 1]))).toBe(true);
+    expect(world.activeBridges.has(coordKey([2, 0, 1]))).toBe(false);
+
+    // Also verify vertical 'D' beam hitting a solid base does NOT light the solid base cell
+    const solidBaseLevel: LevelDefinition = {
+      ...level,
+      id: 'test-vert-solid-base',
+      tiles: [
+        { pos: [0, 0, 1], type: 'solid' },
+        { pos: [0, 1, 1], type: 'solid' },
+        { pos: [0, 2, 1], type: 'solid' },
+        { pos: [1, 0, 1], type: 'solid' },
+        { pos: [2, 0, 1], type: 'solid' },
+        { pos: [4, 0, 1], type: 'solid' },
+      ],
+    };
+    const wSolid = deriveWorld(solidBaseLevel, initState(solidBaseLevel));
+    expect(wSolid.litCoords.has(coordKey([2, 2, 1]))).toBe(true);
+    expect(wSolid.litCoords.has(coordKey([2, 1, 1]))).toBe(true);
+    expect(wSolid.litCoords.has(coordKey([2, 0, 1]))).toBe(false);
+  });
+
+  it('drives lightLift via -Y vertical beam: self-stable when carrying player, OSCILLATION_LIMIT rollback when carrying block', () => {
+    const baseLevel: LevelDefinition = {
+      id: 'test-vert-lift',
+      name: 'Vertical Lift Test',
+      gridSize: [5, 5, 3],
+      expectedMinMoves: 1,
+      parMoves: 1,
+      tiles: [
+        { pos: [0, 0, 1], type: 'solid' },
+        { pos: [0, 1, 1], type: 'solid' },
+        { pos: [0, 2, 1], type: 'solid' },
+        { pos: [1, 0, 1], type: 'solid' },
+        { pos: [1, 1, 1], type: 'solid' },
+        { pos: [1, 2, 1], type: 'solid' },
+        { pos: [2, 0, 1], type: 'lightLift' },
+        { pos: [3, 0, 1], type: 'solid' },
+        { pos: [4, 0, 1], type: 'solid' },
+      ],
+      emitters: [{ id: 'e1', pos: [0, 3, 1], dir: 'E' }],
+      prisms: [],
+      // Initially facing 2 (S) so vertical well is off; rotating 2 -> 3 (W) directs E beam down ('D') onto lightLift(2,0,1)
+      verticalPrisms: [{ id: 'vpDown', pos: [2, 3, 1], facing: 2, tilt: 'down' }],
+      blocks: [],
+      playerStart: [2, 1, 1],
+      goal: [4, 1, 1],
+    };
+
+    // Case A: Player stands on lift(2,1,1) and another actor/direct rotation turns vpDown to 3 (W):
+    // Player is transparent so -Y beam passes through player at (2,2,1) and hits raised lift pillar at (2,1,1) -> self-stable!
+    const playerLiftDraft = initState(baseLevel);
+    playerLiftDraft.verticalPrismFacings['vpDown'] = 3;
+    const playerResolved = resolveFixedPoint(baseLevel, playerLiftDraft);
+    expect(playerResolved.ok).toBe(true);
+    if (playerResolved.ok) {
+      expect(playerResolved.state.liftStates[coordKey([2, 0, 1])]).toBe(true);
+      expect(playerResolved.state.playerPos).toEqual([2, 2, 1]);
+      expect(playerResolved.world.litCoords.has(coordKey([2, 1, 1]))).toBe(true);
+      expect(playerResolved.world.litCoords.has(coordKey([2, 0, 1]))).toBe(false);
+    }
+
+    // Case B: Block sits on lift(2,1,1), player rotates vpDown from (1,3,1) -> lift rises carrying block to (2,2,1),
+    // block shadows (2,1,1) from -Y beam -> lift lowers -> block unshadows -> OSCILLATION_LIMIT atomic rollback!
+    const blockLiftLevel: LevelDefinition = {
+      ...baseLevel,
+      id: 'test-vert-lift-block-osc',
+      blocks: [{ id: 'b1', pos: [2, 1, 1] }],
+      playerStart: [1, 3, 1],
+    };
+    const s0 = initState(blockLiftLevel);
+    const oscRes = applyAction(blockLiftLevel, s0, {
+      type: 'rotateVerticalPrism',
+      verticalPrismId: 'vpDown',
+      standPos: [1, 3, 1],
+    });
+    expect(oscRes.ok).toBe(false);
+    if (!oscRes.ok) {
+      expect(oscRes.reason).toBe('OSCILLATION_LIMIT');
+      // Atomic rollback preserved initial facing, moves, and block position
+      expect(oscRes.state.verticalPrismFacings['vpDown']).toBe(2);
+      expect(oscRes.state.moves).toBe(0);
+      expect(oscRes.state.blocks[0]?.pos).toEqual([2, 1, 1]);
+    }
+  });
+
+  it('previewNextRotation supports verticalPrism without mutating state and predicts 6-way beams & bridge/lift flips', () => {
+    const level: LevelDefinition = {
+      id: 'test-preview-vprism',
+      name: 'Preview VerticalPrism',
+      gridSize: [5, 4, 3],
+      expectedMinMoves: 1,
+      parMoves: 1,
+      tiles: [
+        { pos: [0, 0, 1], type: 'solid' },
+        { pos: [0, 1, 1], type: 'solid' },
+        { pos: [1, 0, 1], type: 'solid' },
+        { pos: [2, 0, 1], type: 'lightBridge' },
+        { pos: [3, 0, 1], type: 'solid' },
+        { pos: [1, 1, 1], type: 'solid' },
+      ],
+      emitters: [{ id: 'e1', pos: [0, 2, 1], dir: 'E' }],
+      prisms: [],
+      // Facing 2 (S) blocks E beam; next clockwise facing 3 (W) reflects E -> D onto lightBridge(2,0,1)
+      verticalPrisms: [{ id: 'vpDown', pos: [2, 2, 1], facing: 2, tilt: 'down' }],
+      blocks: [],
+      playerStart: [1, 2, 1],
+      goal: [3, 1, 1],
+    };
+
+    const state = initState(level);
+    const before = JSON.stringify(state);
+    const preview = previewNextRotation(level, state, { kind: 'verticalPrism', id: 'vpDown' });
+
+    expect(JSON.stringify(state)).toBe(before);
+    expect(state.verticalPrismFacings['vpDown']).toBe(2);
+    expect(preview.beams.some((b) => b.dir === 'D')).toBe(true);
+    expect(preview.litCoords.has(coordKey([2, 1, 1]))).toBe(true);
+    expect(preview.changedBridges).toEqual([
+      { key: coordKey([2, 0, 1]), pos: [2, 0, 1], kind: 'light', nextActive: true },
     ]);
   });
 });

@@ -4,7 +4,7 @@ import {
   subscribeAudioMute,
   toggleAudioMuted,
   unlockAudio,
-} from '../audio/synth';
+} from '../audio/client';
 import { LEVELS } from '../levels';
 import { getSceneTheme } from '../scene/themes';
 import { useGameStore } from '../store/useGameStore';

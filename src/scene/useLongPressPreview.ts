@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import type { ThreeEvent } from '@react-three/fiber';
-import { playPreview } from '../audio/synth';
+import { playPreview } from '../audio/client';
 import { useGameStore } from '../store/useGameStore';
 import { pointerGesture } from './sceneUtils';
 
@@ -8,13 +8,13 @@ const LONG_PRESS_MS = 300;
 const MOVE_CANCEL_PX = 8;
 
 /**
- * Unified 3-state pointer gesture hook for L-prisms and T-splitters:
+ * Unified 3-state pointer gesture hook for L-prisms, T-splitters, and vertical prisms:
  * - Quick tap (< 300ms, < 8px): normal click rotation
  * - Drag (>= 8px) or multi-touch pinch: cancels timer & preview so orbit/zoom never blocks
  * - Stationary single-pointer hold (>= 300ms, < 8px): triggers optical preview + soft SFX,
  *   clears preview on release, and suppresses the trailing click rotation.
  */
-export function useLongPressPreview(kind: 'prism' | 'splitter', id: string) {
+export function useLongPressPreview(kind: 'prism' | 'splitter' | 'verticalPrism', id: string) {
   const suppressClickRef = useRef(false);
   const suppressResetTimerRef = useRef<number | null>(null);
   const cleanupActiveRef = useRef<(() => void) | null>(null);

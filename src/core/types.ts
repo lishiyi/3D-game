@@ -1,7 +1,13 @@
 export type Dir = 'N' | 'E' | 'S' | 'W';
 
-/** L-prism: 0: NE, 1: ES, 2: SW, 3: WN | Splitter: 0: N, 1: E, 2: S, 3: W */
+export type VerticalDir = 'U' | 'D';
+
+export type BeamDir = Dir | VerticalDir;
+
+/** L-prism: 0: NE, 1: ES, 2: SW, 3: WN | Splitter & VerticalPrism: 0: N, 1: E, 2: S, 3: W */
 export type PrismFacing = 0 | 1 | 2 | 3;
+
+export type VerticalPrismTilt = 'up' | 'down';
 
 export type CameraPreset = 'iso-ne' | 'iso-se' | 'iso-sw' | 'iso-nw';
 
@@ -34,6 +40,13 @@ export interface SplitterDef {
   facing: PrismFacing;
 }
 
+export interface VerticalPrismDef {
+  id: string;
+  pos: Coord3D;
+  facing: PrismFacing;
+  tilt: VerticalPrismTilt;
+}
+
 export interface BlockDef {
   id: string;
   pos: Coord3D;
@@ -56,6 +69,7 @@ export interface LevelDefinition {
   emitters: EmitterDef[];
   prisms: PrismDef[];
   splitters?: SplitterDef[];
+  verticalPrisms?: VerticalPrismDef[];
   blocks: BlockDef[];
   playerStart: Coord3D;
   goal: Coord3D;
@@ -72,6 +86,7 @@ export interface GameState {
   playerPos: Coord3D;
   prismFacings: Record<string, PrismFacing>;
   splitterFacings: Record<string, PrismFacing>;
+  verticalPrismFacings: Record<string, PrismFacing>;
   /** Keys are coordKey(pos) of lightLift tiles; true = raised (y+2 support), false = low (y+1 support) */
   liftStates: Record<string, boolean>;
   blocks: BlockState[];
@@ -82,9 +97,9 @@ export interface GameState {
 export interface BeamSegment {
   from: Coord3D;
   to: Coord3D;
-  dir: Dir;
+  dir: BeamDir;
   cells: Coord3D[];
-  terminatedBy: 'block' | 'prism' | 'splitter' | 'bounds' | 'cycle';
+  terminatedBy: 'block' | 'prism' | 'splitter' | 'verticalPrism' | 'bounds' | 'cycle';
 }
 
 export interface PrismRuntime {
@@ -99,11 +114,19 @@ export interface SplitterRuntime {
   facing: PrismFacing;
 }
 
+export interface VerticalPrismRuntime {
+  id: string;
+  pos: Coord3D;
+  facing: PrismFacing;
+  tilt: VerticalPrismTilt;
+}
+
 export interface DerivedWorld {
   tileMap: Map<string, LevelTile>;
   emitterMap: Map<string, EmitterDef>;
   prismMap: Map<string, PrismRuntime>;
   splitterMap: Map<string, SplitterRuntime>;
+  verticalPrismMap: Map<string, VerticalPrismRuntime>;
   blockMap: Map<string, BlockState>;
   litCoords: Set<string>;
   /** Keys of lightBridge/shadowBridge tiles that are currently solid (real) */
@@ -114,7 +137,7 @@ export interface DerivedWorld {
 }
 
 export interface RotationPreviewTarget {
-  kind: 'prism' | 'splitter';
+  kind: 'prism' | 'splitter' | 'verticalPrism';
   id: string;
 }
 
@@ -159,6 +182,7 @@ export type Action =
   | { type: 'move'; target: Coord3D }
   | { type: 'rotatePrism'; prismId: string; standPos?: Coord3D }
   | { type: 'rotateSplitter'; splitterId: string; standPos?: Coord3D }
+  | { type: 'rotateVerticalPrism'; verticalPrismId: string; standPos?: Coord3D }
   | { type: 'pushBlock'; blockId: string; dir: Dir };
 
 export type ApplyActionResult =
@@ -187,6 +211,12 @@ export type SolutionStep =
   | {
       type: 'rotateSplitter';
       splitterId: string;
+      standPos: Coord3D;
+      path: Coord3D[];
+    }
+  | {
+      type: 'rotateVerticalPrism';
+      verticalPrismId: string;
       standPos: Coord3D;
       path: Coord3D[];
     }

@@ -6,15 +6,19 @@ import {
   compareCoords,
   coordEquals,
   coordKey,
+  FACING_TO_DIR,
   inBounds,
   isActiveSupportAt,
   isBlockSupportedAt,
   isBridgeType,
   isRaisedLiftPillarAt,
+  isVerticalDir,
+  OPPOSITE_DIR,
   stepCoord,
 } from './grid';
 import {
   MAX_FIXED_POINT_ROUNDS,
+  type BeamDir,
   type BeamSegment,
   type BridgePreviewChange,
   type Coord3D,
@@ -31,12 +35,14 @@ import {
   type RotationPreviewResult,
   type RotationPreviewTarget,
   type SplitterRuntime,
+  type VerticalPrismRuntime,
+  type VerticalPrismTilt,
 } from './types';
 
 /**
  * 4-facing L-shaped prism reflection table (§3.3.3).
  * `inDir` is the incoming beam's travel direction vector.
- * Returns outgoing travel direction, or null if hitting the brass backplate.
+ * Returns outgoing travel direction, or null if hitting the brass backplate (or vertical ray).
  *
  * - 0 (NE): S -> E, W -> N
  * - 1 (ES): W -> S, N -> E
@@ -50,7 +56,8 @@ const PRISM_REFLECTION_TABLE: Record<PrismFacing, Partial<Record<Dir, Dir>>> = {
   3: { E: 'N', S: 'W' },
 };
 
-export function reflectPrism(facing: PrismFacing, inDir: Dir): Dir | null {
+export function reflectPrism(facing: PrismFacing, inDir: BeamDir): Dir | null {
+  if (isVerticalDir(inDir)) return null;
   return PRISM_REFLECTION_TABLE[facing][inDir] ?? null;
 }
 
@@ -58,11 +65,7 @@ export function reflectPrism(facing: PrismFacing, inDir: Dir): Dir | null {
  * 4-facing T-shaped beam splitter reflection table (§3.3.4).
  * `facing` is the main central opening direction (0: N, 1: E, 2: S, 3: W).
  * `inDir` is the incoming beam's travel direction vector.
- *
- * - 0 (N): S -> [E, W], W -> [N], E -> [N], N -> []
- * - 1 (E): W -> [N, S], N -> [E], S -> [E], E -> []
- * - 2 (S): N -> [E, W], E -> [S], W -> [S], S -> []
- * - 3 (W): E -> [N, S], S -> [W], N -> [W], W -> []
+ * Vertical beams are blocked after lighting the splitter.
  */
 const SPLITTER_REFLECTION_TABLE: Record<PrismFacing, Record<Dir, readonly Dir[]>> = {
   0: { S: ['E', 'W'], W: ['N'], E: ['N'], N: [] },
@@ -71,8 +74,32 @@ const SPLITTER_REFLECTION_TABLE: Record<PrismFacing, Record<Dir, readonly Dir[]>
   3: { E: ['N', 'S'], S: ['W'], N: ['W'], W: [] },
 };
 
-export function reflectSplitter(facing: PrismFacing, inDir: Dir): readonly Dir[] {
+export function reflectSplitter(facing: PrismFacing, inDir: BeamDir): readonly Dir[] {
+  if (isVerticalDir(inDir)) return [];
   return SPLITTER_REFLECTION_TABLE[facing][inDir];
+}
+
+/**
+ * 4-facing Vertical Prism reflection table (v1.2A).
+ * `facing` is the horizontal open aperture direction (0: N, 1: E, 2: S, 3: W).
+ * - tilt === 'up': horizontal beam with `inDir === opposite(facing)` -> 'U'; vertical 'D' -> facing; else blocked.
+ * - tilt === 'down': horizontal beam with `inDir === opposite(facing)` -> 'D'; vertical 'U' -> facing; else blocked.
+ */
+export function reflectVerticalPrism(
+  facing: PrismFacing,
+  tilt: VerticalPrismTilt,
+  inDir: BeamDir,
+): BeamDir | null {
+  const apertureDir = FACING_TO_DIR[facing];
+  const expectedHorizIn = OPPOSITE_DIR[apertureDir];
+  if (tilt === 'up') {
+    if (inDir === expectedHorizIn) return 'U';
+    if (inDir === 'D') return apertureDir;
+    return null;
+  }
+  if (inDir === expectedHorizIn) return 'D';
+  if (inDir === 'U') return apertureDir;
+  return null;
 }
 
 export function rotatePrismFacing(facing: PrismFacing): PrismFacing {
@@ -86,6 +113,7 @@ function buildEntityMaps(
   emitterMap: Map<string, EmitterDef>;
   prismMap: Map<string, PrismRuntime>;
   splitterMap: Map<string, SplitterRuntime>;
+  verticalPrismMap: Map<string, VerticalPrismRuntime>;
   blockMap: Map<string, { id: string; pos: Coord3D }>;
 } {
   const emitterMap = new Map<string, EmitterDef>();
@@ -113,12 +141,23 @@ function buildEntityMaps(
     });
   }
 
+  const verticalPrismMap = new Map<string, VerticalPrismRuntime>();
+  for (const vp of level.verticalPrisms ?? []) {
+    const facing = state.verticalPrismFacings[vp.id] ?? vp.facing;
+    verticalPrismMap.set(coordKey(vp.pos), {
+      id: vp.id,
+      pos: vp.pos,
+      facing,
+      tilt: vp.tilt,
+    });
+  }
+
   const blockMap = new Map<string, { id: string; pos: Coord3D }>();
   for (const block of state.blocks) {
     blockMap.set(coordKey(block.pos), block);
   }
 
-  return { emitterMap, prismMap, splitterMap, blockMap };
+  return { emitterMap, prismMap, splitterMap, verticalPrismMap, blockMap };
 }
 
 function buildActiveLiftsSet(level: LevelDefinition, state: GameState): Set<string> {
@@ -134,9 +173,12 @@ function buildActiveLiftsSet(level: LevelDefinition, state: GameState): Set<stri
 }
 
 /**
- * Computes beams, litCoords, activeBridges, and activeLifts for a given GameState.
- * Raised lightLift pillars at `(x, y + 1, z)` light first (maintaining raised state)
- * and then block same-layer beams behind them.
+ * Computes 6-way beams, litCoords, activeBridges, and activeLifts for a given GameState.
+ * - Raised lightLift pillars at `(x, y + 1, z)` light first (maintaining raised state) and block beams behind them.
+ * - Vertical beams ('U' | 'D') pass through lightBridge/shadowBridge unconditionally,
+ *   block immediately WITHOUT lighting solid/stair/lightLift bases,
+ *   light-then-block raised lift pillars/blocks/emitters/horizontal prisms/splitters,
+ *   and refract at verticalPrisms.
  */
 export function computeOpticsWorld(
   level: LevelDefinition,
@@ -144,7 +186,10 @@ export function computeOpticsWorld(
   prevActiveBridges?: Set<string>,
 ): DerivedWorld {
   const tileMap = buildTileMap(level.tiles);
-  const { emitterMap, prismMap, splitterMap, blockMap } = buildEntityMaps(level, state);
+  const { emitterMap, prismMap, splitterMap, verticalPrismMap, blockMap } = buildEntityMaps(
+    level,
+    state,
+  );
   const activeLifts = buildActiveLiftsSet(level, state);
 
   // Initialize active bridges from previous state if provided; otherwise shadowBridges default real
@@ -167,7 +212,7 @@ export function computeOpticsWorld(
 
   interface RayStart {
     origin: Coord3D;
-    dir: Dir;
+    dir: BeamDir;
   }
 
   const queue: RayStart[] = level.emitters.map((e) => ({
@@ -177,6 +222,7 @@ export function computeOpticsWorld(
 
   while (queue.length > 0) {
     const ray = queue.shift()!;
+    const vertical = isVerticalDir(ray.dir);
     const cells: Coord3D[] = [];
     let current = stepCoord(ray.origin, ray.dir);
     let lastPos = ray.origin;
@@ -191,12 +237,24 @@ export function computeOpticsWorld(
       }
       visitedBeamStates.add(stateKey);
 
+      const tile = tileMap.get(cKey);
+      // Vertical beams hitting solid, stair, or lightLift base block immediately WITHOUT lighting that base cell
+      if (
+        vertical &&
+        tile &&
+        (tile.type === 'solid' || tile.type === 'stair' || tile.type === 'lightLift')
+      ) {
+        lastPos = current;
+        terminatedBy = 'block';
+        break;
+      }
+
       // Rule §3.3.1: Light FIRST, then check blocking/reflection/splitting
       litCoords.add(cKey);
       cells.push(cloneCoord(current));
       lastPos = current;
 
-      // 1. L-Prism: light then reflect or backplate-block
+      // 1. L-Prism: light then reflect (horizontal) or backplate-block
       const prism = prismMap.get(cKey);
       if (prism) {
         terminatedBy = 'prism';
@@ -207,12 +265,23 @@ export function computeOpticsWorld(
         break;
       }
 
-      // 2. T-Splitter: light then split/merge or backplate-block
+      // 2. T-Splitter: light then split/merge (horizontal) or backplate-block
       const splitter = splitterMap.get(cKey);
       if (splitter) {
         terminatedBy = 'splitter';
         const outDirs = reflectSplitter(splitter.facing, ray.dir);
         for (const outDir of outDirs) {
+          queue.push({ origin: cloneCoord(current), dir: outDir });
+        }
+        break;
+      }
+
+      // 2b. Vertical Prism: light then refract between horizontal aperture and vertical axis
+      const vPrism = verticalPrismMap.get(cKey);
+      if (vPrism) {
+        terminatedBy = 'verticalPrism';
+        const outDir = reflectVerticalPrism(vPrism.facing, vPrism.tilt, ray.dir);
+        if (outDir) {
           queue.push({ origin: cloneCoord(current), dir: outDir });
         }
         break;
@@ -228,19 +297,19 @@ export function computeOpticsWorld(
         break;
       }
 
-      // 4. Static tiles at this same layer y
-      const tile = tileMap.get(cKey);
+      // 4. Static tiles
       if (tile) {
         if (tile.type === 'solid' || tile.type === 'stair' || tile.type === 'lightLift') {
           terminatedBy = 'block';
           break;
         }
-        if (isBridgeType(tile.type) && activeBridges.has(cKey)) {
-          // Real (solid) bridge blocks same-layer beam after being lit
+        if (!vertical && isBridgeType(tile.type) && activeBridges.has(cKey)) {
+          // Real (solid) bridge blocks same-layer horizontal beam after being lit;
+          // vertical beams pass through lightBridge/shadowBridge unconditionally
           terminatedBy = 'block';
           break;
         }
-        // Virtual bridge is transparent
+        // Virtual bridge (or any bridge along vertical axis) is transparent
       }
 
       // 5. Player and Goal are transparent (do not block)
@@ -278,6 +347,7 @@ export function computeOpticsWorld(
     emitterMap,
     prismMap,
     splitterMap,
+    verticalPrismMap,
     blockMap,
     litCoords,
     activeBridges: nextActiveBridges,
@@ -310,7 +380,8 @@ function hasLiftCellConflict(
     world.tileMap.has(targetKey) ||
     world.emitterMap.has(targetKey) ||
     world.prismMap.has(targetKey) ||
-    world.splitterMap.has(targetKey)
+    world.splitterMap.has(targetKey) ||
+    world.verticalPrismMap.has(targetKey)
   ) {
     return true;
   }
@@ -488,7 +559,7 @@ export function resolveFixedPoint(
           break;
         }
 
-        // 2. Non-supporting / non-enterable obstacles: stair, emitter, prism, splitter, another block, goal, player
+        // 2. Non-supporting / non-enterable obstacles: stair, emitter, prism, splitter, verticalPrism, another block, goal, player
         const belowTile = world.tileMap.get(belowKey);
         const belowIsVirtualBridge =
           belowTile !== undefined && isBridgeType(belowTile.type) && !world.activeBridges.has(belowKey);
@@ -498,6 +569,7 @@ export function resolveFixedPoint(
           world.emitterMap.has(belowKey) ||
           world.prismMap.has(belowKey) ||
           world.splitterMap.has(belowKey) ||
+          world.verticalPrismMap.has(belowKey) ||
           (world.blockMap.has(belowKey) && world.blockMap.get(belowKey)!.id !== block.id) ||
           coordEquals(belowPos, level.goal) ||
           coordEquals(belowPos, working.playerPos)
@@ -560,8 +632,8 @@ export function resolveFixedPoint(
 }
 
 /**
- * Pure side-effect-free preview of rotating a target prism or splitter clockwise by 90 degrees.
- * Never mutates `state`; returns predicted beams, lit coordinates, bridge flips, and lift changes.
+ * Pure side-effect-free preview of rotating a target prism, splitter, or verticalPrism clockwise by 90 degrees.
+ * Never mutates `state`; returns predicted 6-way beams, lit coordinates, bridge flips, and lift changes.
  */
 export function previewNextRotation(
   level: LevelDefinition,
@@ -583,7 +655,7 @@ export function previewNextRotation(
     }
     const curFacing = draft.prismFacings[prism.id] ?? prism.facing;
     draft.prismFacings[prism.id] = rotatePrismFacing(curFacing);
-  } else {
+  } else if (target.kind === 'splitter') {
     const splitter = (level.splitters ?? []).find((s) => s.id === target.id);
     if (!splitter) {
       return {
@@ -595,6 +667,18 @@ export function previewNextRotation(
     }
     const curFacing = draft.splitterFacings[splitter.id] ?? splitter.facing;
     draft.splitterFacings[splitter.id] = rotatePrismFacing(curFacing);
+  } else {
+    const vPrism = (level.verticalPrisms ?? []).find((v) => v.id === target.id);
+    if (!vPrism) {
+      return {
+        beams: currentWorld.beams,
+        litCoords: new Set(currentWorld.litCoords),
+        changedBridges: [],
+        changedLifts: [],
+      };
+    }
+    const curFacing = draft.verticalPrismFacings[vPrism.id] ?? vPrism.facing;
+    draft.verticalPrismFacings[vPrism.id] = rotatePrismFacing(curFacing);
   }
 
   let nextWorld: DerivedWorld;

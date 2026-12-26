@@ -416,4 +416,91 @@ describe('levels & solver gate', () => {
       expect(calcStars(replay.finalState.moves, l10.parMoves)).toBe(3);
     });
   });
+
+  describe('L11 Vertical Dawn (1F up -> 2F down vertical shaft, side shadowBridge consequence)', () => {
+    const l11 = LEVELS.find((l) => l.id === 'level11')!;
+
+    it('sends +Y vertical beam from vp1 to vp2, dissolves side shadowBridge on wrong facing 0, and solves in 3 moves', () => {
+      let state = initState(l11);
+      // Initially vp1 faces S (2), so vertical shaft is dark and 2F lightBridges are virtual
+      const w0 = deriveWorld(l11, state);
+      expect(w0.beams.some((b) => b.dir === 'U')).toBe(false);
+      expect(w0.activeBridges.has(coordKey([3, 1, 2]))).toBe(true);
+      expect(w0.activeBridges.has(coordKey([4, 1, 4]))).toBe(false);
+
+      // 1. Rotate 1F vp1 (up): 2 -> 3 (W aperture catches E beam -> shoots 'U' into 2F vp2)
+      let res = applyAction(l11, state, { type: 'rotateVerticalPrism', verticalPrismId: 'vp1' });
+      expect(res.ok).toBe(true);
+      if (!res.ok) return;
+      state = res.state;
+      expect(res.world.beams.some((b) => b.dir === 'U' && b.terminatedBy === 'verticalPrism')).toBe(
+        true,
+      );
+      // vp2 initially faces W (3), harmlessly firing West; shadowBridge(3,1,2) remains solid so player can climb
+      expect(res.world.activeBridges.has(coordKey([3, 1, 2]))).toBe(true);
+
+      // 2. Climb stair and rotate 2F vp2 (down): 3 -> 0 (N) -> dissolves side shadowBridge(3,1,2)!
+      res = applyAction(l11, state, { type: 'rotateVerticalPrism', verticalPrismId: 'vp2' });
+      expect(res.ok).toBe(true);
+      if (!res.ok) return;
+      state = res.state;
+      expect(res.world.activeBridges.has(coordKey([3, 1, 2]))).toBe(false);
+      expect(res.world.activeBridges.has(coordKey([4, 1, 4]))).toBe(false);
+
+      // 3. Rotate 2F vp2 again: 0 -> 1 (E) -> restores shadowBridge & solidifies both 2F lightBridges to Goal!
+      res = applyAction(l11, state, { type: 'rotateVerticalPrism', verticalPrismId: 'vp2' });
+      expect(res.ok).toBe(true);
+      if (!res.ok) return;
+      state = res.state;
+      expect(res.world.activeBridges.has(coordKey([3, 1, 2]))).toBe(true);
+      expect(res.world.activeBridges.has(coordKey([4, 1, 4]))).toBe(true);
+      expect(res.world.activeBridges.has(coordKey([5, 1, 4]))).toBe(true);
+
+      const win = applyAction(l11, state, { type: 'move', target: l11.goal });
+      expect(win.ok).toBe(true);
+      if (win.ok) {
+        expect(win.state.isWon).toBe(true);
+        expect(win.state.moves).toBe(3);
+        expect(calcStars(win.state.moves, l11.parMoves)).toBe(3);
+      }
+    });
+  });
+
+  describe('L12 Skyward Well (dual -Y downward light wells: reversible 1F refraction + direct bridge strike)', () => {
+    const l12 = LEVELS.find((l) => l.id === 'level12')!;
+
+    it('splits 2F beam into two -Y wells, reversibly refracting Well 1 via 1F vpUp1 and directly lighting Bridge B via Well 2 in 4 moves', () => {
+      const solved = solveLevel(l12);
+      expect(solved.status).toBe('solvable');
+      expect(solved.minInteractions).toBe(4);
+      const steps = solved.steps!;
+
+      expect(steps.some((s) => s.type === 'rotateSplitter' && s.splitterId === 's1')).toBe(true);
+      expect(
+        steps.filter((s) => s.type === 'rotateVerticalPrism').length,
+      ).toBe(3);
+
+      const replay = replaySolution(l12, initState(l12), steps);
+      expect(replay.ok).toBe(true);
+      if (!replay.ok) return;
+      expect(replay.finalState.isWon).toBe(true);
+      expect(replay.finalState.moves).toBe(4);
+
+      const finalWorld = deriveWorld(l12, replay.finalState);
+      // Both downward '-Y' vertical beams must be active simultaneously
+      const downBeams = finalWorld.beams.filter((b) => b.dir === 'D');
+      expect(downBeams.length).toBe(2);
+      // Well 1 hits 1F vpUp1 and refracts South horizontally across Bridge A (1,0,4)
+      expect(
+        finalWorld.beams.some(
+          (b) => b.dir === 'S' && b.from[0] === 1 && b.from[1] === 1 && b.from[2] === 2,
+        ),
+      ).toBe(true);
+      expect(finalWorld.activeBridges.has(coordKey([1, 0, 4]))).toBe(true);
+      // Well 2 strikes (5,1,2) directly from above and passes through Bridge B (5,0,2)
+      expect(finalWorld.litCoords.has(coordKey([5, 1, 2]))).toBe(true);
+      expect(finalWorld.activeBridges.has(coordKey([5, 0, 2]))).toBe(true);
+      expect(calcStars(replay.finalState.moves, l12.parMoves)).toBe(3);
+    });
+  });
 });

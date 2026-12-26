@@ -26,6 +26,9 @@ const LazySplitterMesh = lazy(() =>
 const LazyLightLiftMesh = lazy(() =>
   import('./Phase2Mechanisms').then((m) => ({ default: m.LightLiftMesh })),
 );
+const LazyVerticalPrismMesh = lazy(() =>
+  import('./VerticalPrismMesh').then((m) => ({ default: m.VerticalPrismMesh })),
+);
 const LazyInkstoneBlockMesh = lazy(() =>
   import('./InkstoneBlock').then((m) => ({ default: m.InkstoneBlockMesh })),
 );
@@ -537,11 +540,13 @@ export function InteractiveLayer() {
   const themeId = useGameStore((s) => s.theme);
   const pendingPrismSelection = useGameStore((s) => s.pendingPrismSelection);
   const pendingSplitterSelection = useGameStore((s) => s.pendingSplitterSelection);
+  const pendingVerticalPrismSelection = useGameStore((s) => s.pendingVerticalPrismSelection);
   const pendingBlockPush = useGameStore((s) => s.pendingBlockPush);
 
   const moveTo = useGameStore((s) => s.moveTo);
   const interactPrism = useGameStore((s) => s.interactPrism);
   const interactSplitter = useGameStore((s) => s.interactSplitter);
+  const interactVerticalPrism = useGameStore((s) => s.interactVerticalPrism);
   const interactBlock = useGameStore((s) => s.interactBlock);
   const theme = getSceneTheme(themeId);
 
@@ -624,6 +629,25 @@ export function InteractiveLayer() {
                 isSelected={pendingSplitterSelection?.splitterId === splitter.id}
                 theme={theme}
                 onInteract={(id) => interactSplitter(id)}
+              />
+            );
+          })}
+        </Suspense>
+      )}
+
+      {/* 4-Facing Vertical Prisms (lazy-loaded on Chapter 4+ levels) */}
+      {(level.verticalPrisms?.length ?? 0) > 0 && (
+        <Suspense fallback={null}>
+          {(level.verticalPrisms ?? []).map((vp) => {
+            const facing = state.verticalPrismFacings[vp.id] ?? vp.facing;
+            return (
+              <LazyVerticalPrismMesh
+                key={vp.id}
+                verticalPrism={vp}
+                facing={facing}
+                isSelected={pendingVerticalPrismSelection?.verticalPrismId === vp.id}
+                theme={theme}
+                onInteract={(id) => interactVerticalPrism(id)}
               />
             );
           })}

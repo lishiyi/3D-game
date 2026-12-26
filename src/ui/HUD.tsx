@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { isAudioMuted, subscribeAudioMute, toggleAudioMuted } from '../audio/synth';
+import { isAudioMuted, subscribeAudioMute, toggleAudioMuted } from '../audio/client';
 import { LEVELS } from '../levels';
 import { getSceneTheme, type ThemeId } from '../scene/themes';
 import { useGameStore } from '../store/useGameStore';
@@ -46,6 +46,7 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
   const beamPreview = useGameStore((s) => s.beamPreview);
   const pendingPrismSelection = useGameStore((s) => s.pendingPrismSelection);
   const pendingSplitterSelection = useGameStore((s) => s.pendingSplitterSelection);
+  const pendingVerticalPrismSelection = useGameStore((s) => s.pendingVerticalPrismSelection);
   const pendingBlockPush = useGameStore((s) => s.pendingBlockPush);
   const bestMoves = useGameStore((s) => s.bestMoves);
   const lastWinSummary = useGameStore((s) => s.lastWinSummary);
@@ -131,9 +132,11 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
       ? '提示：点击高亮的折光棱镜旋转'
       : hintStep.type === 'rotateSplitter'
         ? '提示：点击高亮的分光棱镜旋转'
-        : hintStep.type === 'pushBlock'
-          ? `提示：向${DIR_LABELS[hintStep.dir] ?? hintStep.dir}推动高亮的墨玉石`
-          : '提示：前往发光的朱红终点神龛'
+        : hintStep.type === 'rotateVerticalPrism'
+          ? '提示：点击高亮的竖直折光镜旋转'
+          : hintStep.type === 'pushBlock'
+            ? `提示：向${DIR_LABELS[hintStep.dir] ?? hintStep.dir}推动高亮的墨玉石`
+            : '提示：前往发光的朱红终点神龛'
     : null;
 
   const winBestMoves =
@@ -312,7 +315,7 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
           )}
 
           {/* Disambiguation prompts */}
-          {(pendingPrismSelection || pendingSplitterSelection) && (
+          {(pendingPrismSelection || pendingSplitterSelection || pendingVerticalPrismSelection) && (
             <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-[#189E8E]/40 bg-[#F3FBF9]/95 px-3.5 py-1.5 text-xs font-medium text-[#116E63] shadow-sm">
               <span>请点选地面绿环确定转镜站位</span>
               <button

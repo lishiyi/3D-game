@@ -1,14 +1,19 @@
 import type {
+  BeamDir,
   Coord3D,
   DerivedWorld,
   Dir,
   GameState,
   LevelDefinition,
   LevelTile,
+  PrismFacing,
   TileType,
+  VerticalDir,
 } from './types';
 
 export const ALL_DIRS: readonly Dir[] = ['N', 'E', 'S', 'W'] as const;
+
+export const ALL_BEAM_DIRS: readonly BeamDir[] = ['N', 'E', 'S', 'W', 'U', 'D'] as const;
 
 export const DIR_VECTORS: Record<Dir, readonly [number, number, number]> = {
   N: [0, 0, -1],
@@ -17,12 +22,41 @@ export const DIR_VECTORS: Record<Dir, readonly [number, number, number]> = {
   W: [-1, 0, 0],
 };
 
+export const BEAM_DIR_VECTORS: Record<BeamDir, readonly [number, number, number]> = {
+  N: [0, 0, -1],
+  E: [1, 0, 0],
+  S: [0, 0, 1],
+  W: [-1, 0, 0],
+  U: [0, 1, 0],
+  D: [0, -1, 0],
+};
+
 export const OPPOSITE_DIR: Record<Dir, Dir> = {
   N: 'S',
   E: 'W',
   S: 'N',
   W: 'E',
 };
+
+export const OPPOSITE_BEAM_DIR: Record<BeamDir, BeamDir> = {
+  N: 'S',
+  E: 'W',
+  S: 'N',
+  W: 'E',
+  U: 'D',
+  D: 'U',
+};
+
+export const FACING_TO_DIR: Record<PrismFacing, Dir> = {
+  0: 'N',
+  1: 'E',
+  2: 'S',
+  3: 'W',
+};
+
+export function isVerticalDir(dir: BeamDir): dir is VerticalDir {
+  return dir === 'U' || dir === 'D';
+}
 
 export function coordKey(pos: Coord3D): string {
   return `${pos[0]},${pos[1]},${pos[2]}`;
@@ -41,8 +75,8 @@ export function cloneCoord(pos: Coord3D): Coord3D {
   return [pos[0], pos[1], pos[2]];
 }
 
-export function stepCoord(pos: Coord3D, dir: Dir, steps = 1): Coord3D {
-  const [dx, dy, dz] = DIR_VECTORS[dir];
+export function stepCoord(pos: Coord3D, dir: BeamDir, steps = 1): Coord3D {
+  const [dx, dy, dz] = BEAM_DIR_VECTORS[dir];
   return [pos[0] + dx * steps, pos[1] + dy * steps, pos[2] + dz * steps];
 }
 
@@ -140,6 +174,7 @@ export function canPlayerStandAt(
     world.emitterMap.has(key) ||
     world.prismMap.has(key) ||
     world.splitterMap.has(key) ||
+    world.verticalPrismMap.has(key) ||
     world.blockMap.has(key) ||
     isRaisedLiftPillarAt(pos, world)
   ) {
@@ -160,7 +195,7 @@ export function canPlayerStandAt(
 
 /**
  * Whether a block currently at `pos` has valid support directly beneath it.
- * Blocks cannot be supported by stairs, other blocks, prisms, splitters, emitters, goal, or player.
+ * Blocks cannot be supported by stairs, other blocks, prisms, splitters, verticalPrisms, emitters, goal, or player.
  */
 export function isBlockSupportedAt(
   world: Pick<DerivedWorld, 'tileMap' | 'activeBridges' | 'activeLifts'>,
@@ -176,7 +211,7 @@ export function isBlockSupportedAt(
  * Per §3.2:
  * - Out of bounds -> OUT_OF_BOUNDS
  * - Solid, real/virtual bridge (reserved volume), lightLift base/raised pillar, stair,
- *   emitter, prism, splitter, block, goal, player -> COLLISION_OR_OCCUPIED
+ *   emitter, prism, splitter, verticalPrism, block, goal, player -> COLLISION_OR_OCCUPIED
  */
 export function checkBlockHorizontalEntry(
   level: LevelDefinition,
@@ -196,6 +231,7 @@ export function checkBlockHorizontalEntry(
     world.emitterMap.has(key) ||
     world.prismMap.has(key) ||
     world.splitterMap.has(key) ||
+    world.verticalPrismMap.has(key) ||
     world.blockMap.has(key) ||
     coordEquals(target, level.goal) ||
     coordEquals(target, state.playerPos)
@@ -279,6 +315,7 @@ export function cloneGameState(state: GameState): GameState {
     playerPos: cloneCoord(state.playerPos),
     prismFacings: { ...state.prismFacings },
     splitterFacings: { ...state.splitterFacings },
+    verticalPrismFacings: { ...state.verticalPrismFacings },
     liftStates: { ...state.liftStates },
     blocks: state.blocks.map((b) => ({ id: b.id, pos: cloneCoord(b.pos) })),
     moves: state.moves,
