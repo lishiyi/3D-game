@@ -48,6 +48,7 @@ export function useLongPressPreview(kind: 'prism' | 'splitter', id: string) {
       cleanupActiveRef.current = null;
       clearSuppressResetTimer();
       suppressClickRef.current = false;
+      void import('./PreviewBeamOverlay');
 
       const pointerId = ne.pointerId;
       const startX = ne.clientX;

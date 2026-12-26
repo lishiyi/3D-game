@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import { playStep } from '../audio/synth';
 import { animationClock, useGameStore } from '../store/useGameStore';
 import { easeLift, getPlayerFootY, NOOP_RAYCAST } from './sceneUtils';
+import { getContactShadowTexture, SHARED_UNIT_PLANE_GEOM } from './proceduralMaterials';
+import { getSceneTheme } from './themes';
 
 export function PlayerAvatar() {
   const level = useGameStore((s) => s.level);
@@ -11,10 +13,15 @@ export function PlayerAvatar() {
   const activeAnimation = useGameStore((s) => s.activeAnimation);
   const deterministicMode = useGameStore((s) => s.deterministicMode);
   const rejectShake = useGameStore((s) => s.rejectShake);
+  const themeId = useGameStore((s) => s.theme);
+  const theme = getSceneTheme(themeId);
+  const shadowTex = getContactShadowTexture();
 
   const rootRef = useRef<THREE.Group>(null);
   const bodyRef = useRef<THREE.Group>(null);
   const coreRef = useRef<THREE.Mesh>(null);
+  const shadowRef = useRef<THREE.Mesh>(null);
+  const shadowMatRef = useRef<THREE.MeshBasicMaterial>(null);
   const facingAngleRef = useRef(0);
   const shakeStartRef = useRef<{ id: number; time: number }>({ id: 0, time: 0 });
   const lastStepRef = useRef<{ animId: number; segIdx: number }>({ animId: 0, segIdx: -1 });
@@ -97,10 +104,21 @@ export function PlayerAvatar() {
 
     // Gentle floating bob (strictly frozen at t = 0 in deterministicMode)
     const bob = deterministicMode ? 0 : Math.sin(now * 2.4) * 0.04;
+    const liftHeight = hopOffset + bob;
 
     root.position.set(worldX + shakeX, worldY, worldZ);
-    body.position.set(0, 0.04 + hopOffset + bob, 0);
+    body.position.set(0, 0.04 + liftHeight, 0);
     body.rotation.y = facingAngleRef.current;
+
+    if (shadowRef.current && shadowMatRef.current) {
+      const s = THREE.MathUtils.clamp(0.76 * (1 - liftHeight * 0.85), 0.56, 0.84);
+      shadowRef.current.scale.set(s, s, 1);
+      shadowMatRef.current.opacity = THREE.MathUtils.clamp(
+        theme.contactShadowOpacity * 1.05 * (1 - liftHeight * 1.45),
+        0.12,
+        0.42,
+      );
+    }
 
     if (coreRef.current) {
       coreRef.current.rotation.y = deterministicMode ? Math.PI / 4 : now * 1.4;
@@ -113,14 +131,24 @@ export function PlayerAvatar() {
       name="player-avatar"
       position={[playerPos[0], getPlayerFootY(level, playerPos), playerPos[2]]}
     >
-      {/* Soft contact shadow directly under avatar */}
+      {/* Soft radial contact shadow responding subtly to walking hop & floating bob */}
       <mesh
-        position={[0, 0.02, 0]}
+        ref={shadowRef}
+        geometry={SHARED_UNIT_PLANE_GEOM}
+        position={[0, 0.004, 0]}
         rotation={[-Math.PI / 2, 0, 0]}
+        scale={[0.76, 0.76, 1]}
         raycast={NOOP_RAYCAST}
+        renderOrder={1}
       >
-        <circleGeometry args={[0.24, 16]} />
-        <meshBasicMaterial color="#2B303A" transparent opacity={0.22} depthWrite={false} />
+        <meshBasicMaterial
+          ref={shadowMatRef}
+          color={theme.contactShadowColor}
+          map={shadowTex ?? undefined}
+          transparent
+          opacity={theme.contactShadowOpacity * 1.05}
+          depthWrite={false}
+        />
       </mesh>
 
       <group ref={bodyRef}>

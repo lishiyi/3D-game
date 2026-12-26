@@ -10,6 +10,9 @@ export interface SceneTheme {
   /** Synced to body background, --bg-washi sentinel, and <meta name="theme-color"> */
   bodyBg: string;
   themeColor: string;
+  skyTop: string;
+  skyBottom: string;
+  skyGrain: number;
   fogColor: string;
   fogNear: number;
   fogFar: number;
@@ -37,8 +40,11 @@ export interface SceneTheme {
   litFloorFill: string;
   litFloorOpacity: number;
   litFloorBorder: string;
+  contactShadowColor: string;
+  contactShadowOpacity: number;
   beamCore: string;
   beamHalo: string;
+  beamCyanAccent: string;
   beamHaloOpacity: number;
   beamEndCore: string;
   beamEndHalo: string;
@@ -86,6 +92,9 @@ export const SCENE_THEMES: Record<ThemeId, SceneTheme> = {
     isDark: false,
     bodyBg: '#EDE8DF',
     themeColor: '#EDE8DF',
+    skyTop: '#F3EEE4',
+    skyBottom: '#DCD4C7',
+    skyGrain: 0.022,
     fogColor: '#EDE8DF',
     fogNear: 30,
     fogFar: 56,
@@ -113,8 +122,11 @@ export const SCENE_THEMES: Record<ThemeId, SceneTheme> = {
     litFloorFill: '#F6C667',
     litFloorOpacity: 0.78,
     litFloorBorder: '#B87A28',
+    contactShadowColor: '#3E3830',
+    contactShadowOpacity: 0.28,
     beamCore: '#FFF7DB',
     beamHalo: '#F6C667',
+    beamCyanAccent: '#A6F5EE',
     beamHaloOpacity: 0.34,
     beamEndCore: '#FFF6D1',
     beamEndHalo: '#F6C667',
@@ -160,6 +172,9 @@ export const SCENE_THEMES: Record<ThemeId, SceneTheme> = {
     isDark: true,
     bodyBg: '#4A3642',
     themeColor: '#4A3642',
+    skyTop: '#453140',
+    skyBottom: '#8C5844',
+    skyGrain: 0.014,
     fogColor: '#4A3642',
     fogNear: 30,
     fogFar: 56,
@@ -187,8 +202,11 @@ export const SCENE_THEMES: Record<ThemeId, SceneTheme> = {
     litFloorFill: '#FFD16B',
     litFloorOpacity: 0.84,
     litFloorBorder: '#C46F1E',
+    contactShadowColor: '#1E141F',
+    contactShadowOpacity: 0.32,
     beamCore: '#FFF8DF',
     beamHalo: '#FFBF52',
+    beamCyanAccent: '#8CE7EE',
     beamHaloOpacity: 0.44,
     beamEndCore: '#FFF6D1',
     beamEndHalo: '#FFB845',
@@ -234,6 +252,9 @@ export const SCENE_THEMES: Record<ThemeId, SceneTheme> = {
     isDark: true,
     bodyBg: '#192236',
     themeColor: '#192236',
+    skyTop: '#141C2E',
+    skyBottom: '#2B4C62',
+    skyGrain: 0.012,
     fogColor: '#192236',
     fogNear: 30,
     fogFar: 56,
@@ -261,8 +282,11 @@ export const SCENE_THEMES: Record<ThemeId, SceneTheme> = {
     litFloorFill: '#FFE084',
     litFloorOpacity: 0.88,
     litFloorBorder: '#E59F32',
+    contactShadowColor: '#0A1022',
+    contactShadowOpacity: 0.36,
     beamCore: '#FFFDF0',
     beamHalo: '#FFD76E',
+    beamCyanAccent: '#84EEFF',
     beamHaloOpacity: 0.5,
     beamEndCore: '#FFFBE2',
     beamEndHalo: '#FFD361',

@@ -1,150 +1,160 @@
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { DIR_VECTORS } from '../core/grid';
-import type { BeamSegment } from '../core/types';
 import { useGameStore } from '../store/useGameStore';
+import { hashInt } from './proceduralMaterials';
 import { NOOP_RAYCAST } from './sceneUtils';
-import { getSceneTheme } from './themes';
+import type { ThemeId } from './themes';
 
-const MAX_PARTICLES = 96;
+const PARTICLE_COUNT = 28;
 
-interface DustMoteSeed {
-  baseX: number;
-  baseY: number;
-  baseZ: number;
-  riseHeight: number;
-  swayRadius: number;
-  swayFreq: number;
+interface ParticleSeed {
+  nx: number;
+  ny: number;
+  nz: number;
   phase: number;
   speed: number;
-  baseScale: number;
+  swayRadius: number;
+  swayFreq: number;
+  scale: number;
+  spinX: number;
+  spinY: number;
+  spinZ: number;
+  colorIdx: number;
 }
 
-function hash01(seed: number): number {
-  let x = (seed | 0) ^ 0x9e3779b9;
-  x = Math.imul(x ^ (x >>> 16), 0x85ebca6b);
-  x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
-  return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
+const DAY_PALETTE = ['#FFE699', '#F4C45D', '#FFF4C8', '#EBB344'] as const;
+const DUSK_PALETTE = ['#D94B38', '#C85A3B', '#E67C45', '#B53930'] as const;
+const NIGHT_PALETTE = ['#E8F7FF', '#B7E6F8', '#FFFFFF', '#A2D8F0'] as const;
+
+const MOTE_GEOM = new THREE.OctahedronGeometry(0.036, 0);
+
+function createMapleLeafGeometry(): THREE.BufferGeometry {
+  // Minimal slender 4-vertex diamond leaf silhouette (2 triangles)
+  const positions = new Float32Array([
+    0, 0.085, 0,
+    -0.052, -0.01, 0.008,
+    0, -0.075, 0,
+    0.052, -0.01, -0.008,
+  ]);
+  const indices = [0, 1, 2, 0, 2, 3];
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geom.setIndex(indices);
+  geom.computeVertexNormals();
+  return geom;
 }
 
-function buildDustSeeds(beams: BeamSegment[]): DustMoteSeed[] {
-  const seeds: DustMoteSeed[] = [];
-  const seenImpactKeys = new Set<string>();
+const LEAF_GEOM = createMapleLeafGeometry();
 
-  beams.forEach((seg, segIdx) => {
-    if (seg.cells.length === 0 || seeds.length >= MAX_PARTICLES) return;
+const SEEDS: readonly ParticleSeed[] = Array.from({ length: PARTICLE_COUNT }, (_, i) => {
+  const b = (i + 1) * 31;
+  return {
+    nx: hashInt(b + 1) * 2 - 1,
+    ny: hashInt(b + 2),
+    nz: hashInt(b + 3) * 2 - 1,
+    phase: hashInt(b + 4),
+    speed: 0.065 + hashInt(b + 5) * 0.075,
+    swayRadius: 0.14 + hashInt(b + 6) * 0.24,
+    swayFreq: 0.75 + hashInt(b + 7) * 0.95,
+    scale: 0.72 + hashInt(b + 8) * 0.56,
+    spinX: 0.8 + hashInt(b + 9) * 1.1,
+    spinY: 0.6 + hashInt(b + 10) * 1.2,
+    spinZ: 0.5 + hashInt(b + 11) * 0.9,
+    colorIdx: i % 4,
+  };
+});
 
-    const [dx, , dz] = DIR_VECTORS[seg.dir];
-    const startX = seg.from[0] + dx * 0.12;
-    const startY = seg.from[1] + 0.5;
-    const startZ = seg.from[2] + dz * 0.12;
-
-    let endX = seg.to[0];
-    const endY = seg.to[1] + 0.5;
-    let endZ = seg.to[2];
-    if (seg.terminatedBy === 'bounds') {
-      endX += dx * 0.5;
-      endZ += dz * 0.5;
-    } else if (seg.terminatedBy === 'block') {
-      endX -= dx * 0.48;
-      endZ -= dz * 0.48;
-    }
-
-    // 1. Floating warm-gold motes clustered around prism / splitter / block impact points
-    const isImpact =
-      seg.terminatedBy === 'prism' ||
-      seg.terminatedBy === 'splitter' ||
-      seg.terminatedBy === 'block';
-    if (isImpact) {
-      const impactKey = `${seg.to[0]},${seg.to[1]},${seg.to[2]},${seg.terminatedBy}`;
-      if (!seenImpactKeys.has(impactKey)) {
-        seenImpactKeys.add(impactKey);
-        const count = seg.terminatedBy === 'block' ? 4 : 6;
-        for (let i = 0; i < count && seeds.length < MAX_PARTICLES; i += 1) {
-          const baseSeed = (segIdx + 1) * 101 + i * 17 + seg.to[0] * 13 + seg.to[2] * 29;
-          const angle = hash01(baseSeed + 1) * Math.PI * 2;
-          const radius = 0.08 + hash01(baseSeed + 2) * 0.24;
-          seeds.push({
-            baseX: endX + Math.cos(angle) * radius,
-            baseY: endY + (hash01(baseSeed + 3) - 0.35) * 0.22,
-            baseZ: endZ + Math.sin(angle) * radius,
-            riseHeight: 0.28 + hash01(baseSeed + 4) * 0.24,
-            swayRadius: 0.03 + hash01(baseSeed + 5) * 0.045,
-            swayFreq: 1.1 + hash01(baseSeed + 6) * 1.1,
-            phase: hash01(baseSeed + 7),
-            speed: 0.22 + hash01(baseSeed + 8) * 0.18,
-            baseScale: 0.85 + hash01(baseSeed + 9) * 0.55,
-          });
-        }
-      }
-    }
-
-    // 2. Sparse gentle motes drifting above each beam path
-    const segLen = Math.hypot(endX - startX, endZ - startZ);
-    const pathMotes = Math.min(8, Math.max(1, Math.floor(segLen * 1.6)));
-    for (let i = 0; i < pathMotes && seeds.length < MAX_PARTICLES; i += 1) {
-      const baseSeed = (segIdx + 1) * 313 + i * 23 + seg.from[0] * 7 + seg.from[2] * 19;
-      const frac = (i + 0.3 + hash01(baseSeed + 1) * 0.4) / pathMotes;
-      const lateral = (hash01(baseSeed + 2) - 0.5) * 0.26;
-      const perpX = -dz;
-      const perpZ = dx;
-      seeds.push({
-        baseX: startX + (endX - startX) * frac + perpX * lateral,
-        baseY: startY + 0.06 + hash01(baseSeed + 3) * 0.16,
-        baseZ: startZ + (endZ - startZ) * frac + perpZ * lateral,
-        riseHeight: 0.22 + hash01(baseSeed + 4) * 0.18,
-        swayRadius: 0.025 + hash01(baseSeed + 5) * 0.035,
-        swayFreq: 0.9 + hash01(baseSeed + 6) * 0.9,
-        phase: hash01(baseSeed + 7),
-        speed: 0.16 + hash01(baseSeed + 8) * 0.14,
-        baseScale: 0.65 + hash01(baseSeed + 9) * 0.45,
-      });
-    }
-  });
-
-  return seeds;
+function getThemePalette(themeId: ThemeId): readonly string[] {
+  if (themeId === 'dusk') return DUSK_PALETTE;
+  if (themeId === 'night') return NIGHT_PALETTE;
+  return DAY_PALETTE;
 }
 
 /**
- * Single-draw-call InstancedMesh warm-gold floating dust motes at beam refraction points
- * and along sunlit beam corridors. Strictly frozen at t = 0 in deterministicMode (?testMode=1).
+ * Single-draw-call InstancedMesh themed atmosphere particles (28 instances):
+ * - day: gently rising warm-gold dust motes
+ * - dusk: diagonally drifting tumbling red maple leaves
+ * - night: softly falling luminous frost-snow particles
+ * Strictly frozen at t = 0 in deterministicMode (?testMode=1).
  */
 export function AtmosphereParticles() {
-  const world = useGameStore((s) => s.world);
-  const activeAnimation = useGameStore((s) => s.activeAnimation);
-  const visualPhase = useGameStore((s) => s.visualPhase);
+  const gridSize = useGameStore((s) => s.level.gridSize);
   const deterministicMode = useGameStore((s) => s.deterministicMode);
   const themeId = useGameStore((s) => s.theme);
-  const theme = getSceneTheme(themeId);
 
-  const displayWorld = visualPhase === 'walk' && activeAnimation ? activeAnimation.preWorld : world;
-  const seeds = useMemo(() => buildDustSeeds(displayWorld.beams), [displayWorld.beams]);
+  const [gx, gy, gz] = gridSize;
+  const centerX = (gx - 1) / 2;
+  const centerZ = (gz - 1) / 2;
+  const spanX = gx * 0.62 + 0.9;
+  const spanZ = gz * 0.62 + 0.9;
+  const minY = 0.45;
+  const heightSpan = Math.max(2.6, gy + 2.0);
 
   const meshRef = useRef<THREE.InstancedMesh>(null);
   const dummy = useMemo(() => new THREE.Object3D(), []);
+  const geometry = themeId === 'dusk' ? LEAF_GEOM : MOTE_GEOM;
+
+  // Apply deterministic per-instance palette colors whenever theme changes
+  useEffect(() => {
+    const mesh = meshRef.current;
+    if (!mesh) return;
+    const palette = getThemePalette(themeId);
+    const col = new THREE.Color();
+    for (let i = 0; i < PARTICLE_COUNT; i += 1) {
+      col.set(palette[SEEDS[i]!.colorIdx]!);
+      mesh.setColorAt(i, col);
+    }
+    if (mesh.instanceColor) {
+      mesh.instanceColor.needsUpdate = true;
+    }
+  }, [themeId]);
 
   useFrame(({ clock }) => {
     const mesh = meshRef.current;
     if (!mesh) return;
 
     const t = deterministicMode ? 0 : clock.getElapsedTime();
-    const count = seeds.length;
-    mesh.count = count;
 
-    for (let i = 0; i < count; i += 1) {
-      const p = seeds[i]!;
-      const cycle = (p.phase + t * p.speed) % 1;
+    for (let i = 0; i < PARTICLE_COUNT; i += 1) {
+      const p = SEEDS[i]!;
+      const cycle = ((p.phase + t * p.speed) % 1 + 1) % 1;
       const envelope = Math.sin(cycle * Math.PI);
-      const scale = p.baseScale * (0.25 + 0.75 * envelope);
+      const swayPhase = t * p.swayFreq + p.phase * Math.PI * 2;
 
-      const angle = t * p.swayFreq + p.phase * Math.PI * 2;
-      dummy.position.set(
-        p.baseX + Math.cos(angle) * p.swayRadius,
-        p.baseY + cycle * p.riseHeight,
-        p.baseZ + Math.sin(angle) * p.swayRadius,
-      );
-      dummy.rotation.set(angle * 0.5, angle * 0.7, 0);
+      let x = centerX + p.nx * spanX;
+      let y = minY + p.ny * heightSpan;
+      let z = centerZ + p.nz * spanZ;
+      let scale = p.scale * (0.28 + 0.72 * envelope);
+
+      if (themeId === 'day') {
+        // Warm-gold dust motes slowly rising with subtle circular float
+        x += Math.cos(swayPhase) * p.swayRadius;
+        y = minY + cycle * heightSpan;
+        z += Math.sin(swayPhase) * p.swayRadius;
+        dummy.rotation.set(swayPhase * 0.4, swayPhase * 0.65, 0);
+      } else if (themeId === 'dusk') {
+        // Sparse red maple leaves drifting diagonally with graceful 3D flutter
+        const drift = cycle - 0.5;
+        x += drift * 2.1 + Math.sin(swayPhase) * p.swayRadius * 1.1;
+        y = minY + (1 - cycle) * heightSpan;
+        z += drift * 1.35 + Math.cos(swayPhase * 0.85) * p.swayRadius;
+        dummy.rotation.set(
+          Math.sin(t * p.spinX + p.phase * 6.28) * 0.85,
+          t * p.spinY + p.phase * 6.28,
+          Math.cos(t * p.spinZ + p.phase * 6.28) * 0.65,
+        );
+        scale *= 1.05;
+      } else {
+        // Luminous frost-snow particles falling softly under moonlight
+        x += Math.sin(swayPhase) * p.swayRadius * 0.85;
+        y = minY + (1 - cycle) * heightSpan;
+        z += Math.cos(swayPhase * 0.9) * p.swayRadius * 0.85;
+        dummy.rotation.set(swayPhase * 0.3, swayPhase * 0.5, swayPhase * 0.25);
+        scale *= 0.92;
+      }
+
+      dummy.position.set(x, y, z);
       dummy.scale.setScalar(scale);
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
@@ -153,23 +163,26 @@ export function AtmosphereParticles() {
     mesh.instanceMatrix.needsUpdate = true;
   });
 
+  const isNight = themeId === 'night';
+  const isDusk = themeId === 'dusk';
+
   return (
     <instancedMesh
       ref={meshRef}
-      args={[undefined, undefined, MAX_PARTICLES]}
-      count={seeds.length}
+      args={[geometry, undefined, PARTICLE_COUNT]}
+      count={PARTICLE_COUNT}
       frustumCulled={false}
       raycast={NOOP_RAYCAST}
       renderOrder={7}
       name="atmosphere-particles"
     >
-      <octahedronGeometry args={[0.028, 0]} />
       <meshBasicMaterial
-        color={theme.dustColor}
+        color="#FFFFFF"
         transparent
-        opacity={theme.dustOpacity}
+        opacity={isDusk ? 0.88 : isNight ? 0.84 : 0.76}
         depthWrite={false}
-        blending={THREE.AdditiveBlending}
+        side={isDusk ? THREE.DoubleSide : THREE.FrontSide}
+        blending={isNight ? THREE.AdditiveBlending : THREE.NormalBlending}
         toneMapped={false}
       />
     </instancedMesh>

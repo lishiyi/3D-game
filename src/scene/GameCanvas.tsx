@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import {
@@ -8,17 +8,71 @@ import {
 } from '../store/useGameStore';
 import { AtmosphereParticles } from './AtmosphereParticles';
 import { BeamRenderer } from './BeamRenderer';
-import { installDebugBridge, registerProjectionContext } from './debugBridge';
 import { DioramaBoard } from './DioramaBoard';
 import { InteractiveLayer } from './InteractiveLayer';
 import { PlayerAvatar } from './PlayerAvatar';
-import { computeAdaptiveZoom, getBoardMetrics, pointerGesture } from './sceneUtils';
-import { getSceneTheme } from './themes';
+import { computeAdaptiveZoom, getBoardMetrics, NOOP_RAYCAST, pointerGesture } from './sceneUtils';
+import { getSceneTheme, type SceneTheme } from './themes';
+
+function needsDebugBridge(): boolean {
+  if (import.meta.env.DEV) return true;
+  if (typeof window === 'undefined') return false;
+  try {
+    const p = new URLSearchParams(window.location.search);
+    return p.get('debug') === '1' || p.get('testMode') === '1';
+  } catch {
+    return false;
+  }
+}
 
 const ISO_POLAR_ANGLE = Math.atan(Math.SQRT2); // ~54.7356° from +Y (35.264° elevation)
 const CAMERA_DISTANCE = 22;
 const WIN_ORBIT_RAD_PER_SEC = 0.16;
 const COVER_ORBIT_RAD_PER_SEC = 0.14;
+const SKY_QUAD_GEOM = new THREE.PlaneGeometry(2, 2);
+
+const SKY_VERTEX_SHADER = 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,.9999,1.);}';
+
+const SKY_FRAGMENT_SHADER = 'uniform vec3 uTop,uBottom;uniform float uGrain;varying vec2 vUv;float h12(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}void main(){vec3 c=mix(uBottom,uTop,smoothstep(0.,1.,vUv.y));c+=(uTop-uBottom)*exp(-length((vUv-vec2(.5,.44))*vec2(1.1,1.45))*2.1)*.14;float f=(sin(vUv.y*420.+sin(vUv.x*18.)*1.4)*.5+sin(vUv.x*310.+sin(vUv.y*14.)*1.2)*.35)*.22+(h12(floor(gl_FragCoord.xy*.5))-.5)*.65;gl_FragColor=vec4(clamp(c+f*uGrain,0.,1.),1.);\n#include <colorspace_fragment>\n}';
+
+function WashiSkyBackdrop({ theme }: { theme: SceneTheme }) {
+  const material = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        vertexShader: SKY_VERTEX_SHADER,
+        fragmentShader: SKY_FRAGMENT_SHADER,
+        uniforms: {
+          uTop: { value: new THREE.Color(theme.skyTop) },
+          uBottom: { value: new THREE.Color(theme.skyBottom) },
+          uGrain: { value: theme.skyGrain },
+        },
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
+  useEffect(() => {
+    (material.uniforms.uTop!.value as THREE.Color).set(theme.skyTop);
+    (material.uniforms.uBottom!.value as THREE.Color).set(theme.skyBottom);
+    material.uniforms.uGrain!.value = theme.skyGrain;
+  }, [material, theme]);
+
+  useEffect(() => () => material.dispose(), [material]);
+
+  return (
+    <mesh
+      geometry={SKY_QUAD_GEOM}
+      material={material}
+      frustumCulled={false}
+      raycast={NOOP_RAYCAST}
+      renderOrder={-1000}
+      name="washi-sky-backdrop"
+    />
+  );
+}
 
 function presetToSpherical(preset: DebugCameraPreset): { azimuth: number; polar: number } {
   switch (preset) {
@@ -99,7 +153,15 @@ function CameraRig() {
     ortho.updateProjectionMatrix();
 
     const dom = gl.domElement;
-    registerProjectionContext({ camera: ortho, domElement: dom });
+    let disposed = false;
+    let clearProjection: (() => void) | null = null;
+    if (needsDebugBridge()) {
+      void import('./debugBridge').then((mod) => {
+        if (disposed) return;
+        mod.registerProjectionContext({ camera: ortho, domElement: dom });
+        clearProjection = () => mod.registerProjectionContext(null);
+      });
+    }
 
     const pointers = new Map<number, { x: number; y: number }>();
     let prevPinchDist: number | null = null;
@@ -179,7 +241,8 @@ function CameraRig() {
     dom.addEventListener('wheel', onWheel, { passive: false });
 
     return () => {
-      registerProjectionContext(null);
+      disposed = true;
+      clearProjection?.();
       dom.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerEnd);
@@ -334,9 +397,17 @@ export function GameCanvas() {
 
   useEffect(() => {
     setSceneMounted(true);
-    const uninstall = installDebugBridge();
+    let disposed = false;
+    let uninstall: (() => void) | null = null;
+    if (needsDebugBridge()) {
+      void import('./debugBridge').then((mod) => {
+        if (disposed) return;
+        uninstall = mod.installDebugBridge();
+      });
+    }
     return () => {
-      uninstall();
+      disposed = true;
+      uninstall?.();
       setSceneMounted(false);
     };
   }, [setSceneMounted]);
@@ -382,6 +453,7 @@ export function GameCanvas() {
       >
         <color attach="background" args={[theme.bodyBg]} />
         <fog attach="fog" args={[theme.fogColor, theme.fogNear, theme.fogFar]} />
+        <WashiSkyBackdrop theme={theme} />
 
         {/* Low-contrast soft ambient + directional lighting so env shadows never mimic logical shadow */}
         <hemisphereLight args={[theme.hemiSky, theme.hemiGround, theme.hemiIntensity]} />

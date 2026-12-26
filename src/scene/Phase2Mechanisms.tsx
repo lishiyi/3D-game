@@ -5,6 +5,9 @@ import { coordKey } from '../core/grid';
 import type { Coord3D, LevelTile, PrismFacing, SplitterDef } from '../core/types';
 import { animationClock, useGameStore } from '../store/useGameStore';
 import { easeLift, NOOP_RAYCAST, pointerGesture } from './sceneUtils';
+import { ContactShadow } from './ContactShadow';
+import { getGypsumTextureSet, getSharedBrassMaterial } from './proceduralMaterials';
+import type { SceneTheme } from './themes';
 import { useLongPressPreview } from './useLongPressPreview';
 
 /**
@@ -15,11 +18,13 @@ export function SplitterMesh({
   splitter,
   facing,
   isSelected,
+  theme,
   onInteract,
 }: {
   splitter: SplitterDef;
   facing: PrismFacing;
   isSelected: boolean;
+  theme: SceneTheme;
   onInteract: (id: string) => void;
 }) {
   const [x, y, z] = splitter.pos;
@@ -33,6 +38,7 @@ export function SplitterMesh({
     'splitter',
     splitter.id,
   );
+  const brassMat = getSharedBrassMaterial('#C5A059');
 
   const rotorRef = useRef<THREE.Group>(null);
   const rootRef = useRef<THREE.Group>(null);
@@ -103,10 +109,11 @@ export function SplitterMesh({
       onPointerOut={() => setHovered(false)}
       onClick={handleClick}
     >
+      <ContactShadow theme={theme} size={1.08} />
+
       {/* Brass hexagonal turntable base (#C5A059) — distinct silhouette from L-prism circular base */}
-      <mesh position={[0, 0.06, 0]} castShadow receiveShadow>
+      <mesh position={[0, 0.06, 0]} castShadow receiveShadow material={brassMat}>
         <cylinderGeometry args={[0.42, 0.45, 0.12, 6]} />
-        <meshStandardMaterial color="#C5A059" roughness={0.4} metalness={0.58} />
       </mesh>
       <mesh position={[0, 0.13, 0]} raycast={NOOP_RAYCAST}>
         <cylinderGeometry args={[0.35, 0.38, 0.04, 6]} />
@@ -121,13 +128,11 @@ export function SplitterMesh({
           <meshStandardMaterial color="#4A4238" roughness={0.75} metalness={0.28} />
         </mesh>
         {/* Brass T-shaped crown bar over the crystal so the 3-way T silhouette reads immediately from above */}
-        <mesh position={[0, 0.84, 0.06]} raycast={NOOP_RAYCAST}>
+        <mesh position={[0, 0.84, 0.06]} raycast={NOOP_RAYCAST} material={brassMat}>
           <boxGeometry args={[0.72, 0.06, 0.14]} />
-          <meshStandardMaterial color="#C5A059" roughness={0.38} metalness={0.62} />
         </mesh>
-        <mesh position={[0, 0.84, -0.14]} raycast={NOOP_RAYCAST}>
+        <mesh position={[0, 0.84, -0.14]} raycast={NOOP_RAYCAST} material={brassMat}>
           <boxGeometry args={[0.14, 0.06, 0.36]} />
-          <meshStandardMaterial color="#C5A059" roughness={0.38} metalness={0.62} />
         </mesh>
 
         {/* Left 45° reflective ice-cyan crystal wing (deflects N <-> W) */}
@@ -228,6 +233,8 @@ export function LightLiftMesh({
   const daisGroupRef = useRef<THREE.Group>(null);
   const pillarGroupRef = useRef<THREE.Group>(null);
   const pillarMeshRef = useRef<THREE.Mesh>(null);
+  const brassMat = getSharedBrassMaterial('#D8A84E');
+  const gypsumTex = getGypsumTextureSet();
 
   useFrame(() => {
     let progress = isRaised ? 1 : 0;
@@ -329,14 +336,21 @@ export function LightLiftMesh({
           <meshStandardMaterial color="#4D5C59" roughness={0.55} metalness={0.4} />
         </mesh>
         {/* Gold inner frame (#D8A84E) */}
-        <mesh position={[0, 0.955, 0]} castShadow receiveShadow onClick={handleTopClick}>
+        <mesh position={[0, 0.955, 0]} castShadow receiveShadow onClick={handleTopClick} material={brassMat}>
           <boxGeometry args={[0.88, 0.06, 0.88]} />
-          <meshStandardMaterial color="#D8A84E" roughness={0.38} metalness={0.55} />
         </mesh>
         {/* Ivory walkable top slab (#EFE8D8, top surface flush at y+1 / y+2) */}
         <mesh position={[0, 0.98, 0]} castShadow receiveShadow onClick={handleTopClick}>
           <boxGeometry args={[0.74, 0.04, 0.74]} />
-          <meshStandardMaterial color="#EFE8D8" roughness={0.76} metalness={0.08} />
+          <meshStandardMaterial
+            color="#EFE8D8"
+            map={gypsumTex?.map}
+            bumpMap={gypsumTex?.bumpMap}
+            bumpScale={0.01}
+            roughnessMap={gypsumTex?.roughnessMap}
+            roughness={0.92}
+            metalness={0.06}
+          />
         </mesh>
         {/* Center inlaid golden sun ring + inner octagon cue */}
         <mesh position={[0, 1.005, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST}>

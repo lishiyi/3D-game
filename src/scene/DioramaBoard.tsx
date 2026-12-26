@@ -12,6 +12,12 @@ import {
   NOOP_RAYCAST,
   pointerGesture,
 } from './sceneUtils';
+import { ContactShadow } from './ContactShadow';
+import {
+  getGypsumTextureSet,
+  getMicroTintedColor,
+  getTerracottaTextureSet,
+} from './proceduralMaterials';
 import { getSceneTheme, type SceneTheme } from './themes';
 
 function LitFloorDecal({
@@ -66,9 +72,17 @@ function SolidBlockTile({
   onSelectTop: (target: Coord3D) => void;
 }) {
   const [x, y, z] = tile.pos;
+  const gypsumTex = getGypsumTextureSet();
   const isAlternate = (x + y + z) % 2 === 1;
-  const mainColor = isAlternate ? theme.solidMainB : theme.solidMainA;
-  const trimColor = theme.solidTrim;
+  const baseMain = isAlternate ? theme.solidMainB : theme.solidMainA;
+  const mainColor = useMemo(
+    () => getMicroTintedColor(baseMain, tile.pos, 0.025),
+    [baseMain, tile.pos],
+  );
+  const trimColor = useMemo(
+    () => getMicroTintedColor(theme.solidTrim, tile.pos, 0.018),
+    [theme.solidTrim, tile.pos],
+  );
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
@@ -87,7 +101,15 @@ function SolidBlockTile({
         onClick={handleClick}
       >
         <boxGeometry args={[0.98, 0.92, 0.98]} />
-        <meshStandardMaterial color={trimColor} roughness={0.87} metalness={0.04} />
+        <meshStandardMaterial
+          color={trimColor}
+          map={gypsumTex?.map}
+          bumpMap={gypsumTex?.bumpMap}
+          bumpScale={0.012}
+          roughnessMap={gypsumTex?.roughnessMap}
+          roughness={0.96}
+          metalness={0.04}
+        />
       </mesh>
       {/* Slightly chamfered top cap for crisp grid legibility */}
       <mesh
@@ -97,7 +119,15 @@ function SolidBlockTile({
         onClick={handleClick}
       >
         <boxGeometry args={[0.93, 0.08, 0.93]} />
-        <meshStandardMaterial color={mainColor} roughness={0.85} metalness={0.05} />
+        <meshStandardMaterial
+          color={mainColor}
+          map={gypsumTex?.map}
+          bumpMap={gypsumTex?.bumpMap}
+          bumpScale={0.011}
+          roughnessMap={gypsumTex?.roughnessMap}
+          roughness={0.95}
+          metalness={0.05}
+        />
       </mesh>
     </group>
   );
@@ -116,6 +146,15 @@ function TerracottaStairTile({
 }) {
   const [x, y, z] = tile.pos;
   const rotY = dirToRotationY(tile.climbDir ?? 'E');
+  const clayTex = getTerracottaTextureSet();
+  const stairAColor = useMemo(
+    () => getMicroTintedColor(theme.stairA, tile.pos, 0.02),
+    [theme.stairA, tile.pos],
+  );
+  const stairBColor = useMemo(
+    () => getMicroTintedColor(theme.stairB, tile.pos, 0.02),
+    [theme.stairB, tile.pos],
+  );
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
@@ -128,17 +167,41 @@ function TerracottaStairTile({
       {/* Step 1 (low) */}
       <mesh position={[-1 / 3, 1 / 6, 0]} castShadow receiveShadow onClick={handleClick}>
         <boxGeometry args={[1 / 3 + 0.01, 1 / 3, 0.94]} />
-        <meshStandardMaterial color={theme.stairA} roughness={0.82} metalness={0.04} />
+        <meshStandardMaterial
+          color={stairAColor}
+          map={clayTex?.map}
+          bumpMap={clayTex?.bumpMap}
+          bumpScale={0.014}
+          roughnessMap={clayTex?.roughnessMap}
+          roughness={0.92}
+          metalness={0.04}
+        />
       </mesh>
       {/* Step 2 (mid) */}
       <mesh position={[0, 1 / 3, 0]} castShadow receiveShadow onClick={handleClick}>
         <boxGeometry args={[1 / 3 + 0.01, 2 / 3, 0.94]} />
-        <meshStandardMaterial color={theme.stairB} roughness={0.82} metalness={0.04} />
+        <meshStandardMaterial
+          color={stairBColor}
+          map={clayTex?.map}
+          bumpMap={clayTex?.bumpMap}
+          bumpScale={0.014}
+          roughnessMap={clayTex?.roughnessMap}
+          roughness={0.92}
+          metalness={0.04}
+        />
       </mesh>
       {/* Step 3 (high) */}
       <mesh position={[1 / 3, 0.5, 0]} castShadow receiveShadow onClick={handleClick}>
         <boxGeometry args={[1 / 3, 1.0, 0.94]} />
-        <meshStandardMaterial color={theme.stairA} roughness={0.82} metalness={0.04} />
+        <meshStandardMaterial
+          color={stairAColor}
+          map={clayTex?.map}
+          bumpMap={clayTex?.bumpMap}
+          bumpScale={0.014}
+          roughnessMap={clayTex?.roughnessMap}
+          roughness={0.92}
+          metalness={0.04}
+        />
       </mesh>
 
       {/* Subtle golden lit tread strips when stair cell is lit */}
@@ -233,10 +296,13 @@ function BonsaiDecoration({
   theme: SceneTheme;
 }) {
   const [x, y, z] = deco.pos;
+  // Perimeter decorations at y=0 sit on the sand bed (top y=0.03), so lift +0.004 above sand
+  const shadowY = y === 0 ? 0.034 : 0.004;
 
   if (deco.kind === 'pine') {
     return (
       <group position={[x, y, z]}>
+        <ContactShadow theme={theme} size={1.05} y={shadowY} opacityScale={0.95} />
         {/* Mossy stone base */}
         <mesh position={[0, 0.06, 0]} raycast={NOOP_RAYCAST}>
           <cylinderGeometry args={[0.34, 0.38, 0.12, 7]} />
@@ -267,6 +333,7 @@ function BonsaiDecoration({
   if (deco.kind === 'lantern') {
     return (
       <group position={[x, y, z]}>
+        <ContactShadow theme={theme} size={0.84} y={shadowY} opacityScale={0.9} />
         {/* Stone plinth */}
         <mesh position={[0, 0.07, 0]} raycast={NOOP_RAYCAST}>
           <boxGeometry args={[0.38, 0.14, 0.38]} />

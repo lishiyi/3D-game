@@ -12,6 +12,13 @@ import {
   pointerGesture,
 } from './sceneUtils';
 import { LightLiftMesh, SplitterMesh } from './Phase2Mechanisms';
+import { ContactShadow } from './ContactShadow';
+import {
+  getContactShadowTexture,
+  getInkstoneTextureSet,
+  getSharedBrassMaterial,
+  SHARED_UNIT_PLANE_GEOM,
+} from './proceduralMaterials';
 import { getSceneTheme, type SceneTheme } from './themes';
 import { useLongPressPreview } from './useLongPressPreview';
 
@@ -267,9 +274,10 @@ function BridgeTile({
   );
 }
 
-function EmitterMesh({ emitter }: { emitter: EmitterDef }) {
+function EmitterMesh({ emitter, theme }: { emitter: EmitterDef; theme: SceneTheme }) {
   const [x, y, z] = emitter.pos;
   const rotY = dirToRotationY(emitter.dir);
+  const brassMat = getSharedBrassMaterial('#C5A059');
 
   return (
     <group
@@ -279,6 +287,7 @@ function EmitterMesh({ emitter }: { emitter: EmitterDef }) {
         e.stopPropagation();
       }}
     >
+      <ContactShadow theme={theme} size={1.02} />
       {/* Stone & bronze base */}
       <mesh position={[0, 0.14, 0]} castShadow receiveShadow>
         <cylinderGeometry args={[0.36, 0.42, 0.28, 8]} />
@@ -290,9 +299,8 @@ function EmitterMesh({ emitter }: { emitter: EmitterDef }) {
         <meshStandardMaterial color="#3E3831" roughness={0.68} metalness={0.32} />
       </mesh>
       {/* Brass roof cap */}
-      <mesh position={[0, 0.77, 0]} castShadow>
+      <mesh position={[0, 0.77, 0]} castShadow material={brassMat}>
         <cylinderGeometry args={[0.24, 0.38, 0.14, 4]} />
-        <meshStandardMaterial color="#C5A059" roughness={0.45} metalness={0.55} />
       </mesh>
       {/* Glowing emission lens pointing along +X (rotated by rotY) */}
       <mesh position={[0.29, 0.5, 0]} rotation={[0, 0, Math.PI / 2]}>
@@ -312,11 +320,13 @@ function PrismMesh({
   prism,
   facing,
   isSelected,
+  theme,
   onInteract,
 }: {
   prism: PrismDef;
   facing: PrismFacing;
   isSelected: boolean;
+  theme: SceneTheme;
   onInteract: (id: string) => void;
 }) {
   const [x, y, z] = prism.pos;
@@ -327,6 +337,7 @@ function PrismMesh({
   const deterministicMode = useGameStore((s) => s.deterministicMode);
   const rejectShake = useGameStore((s) => s.rejectShake);
   const { handlePointerDown, consumeSuppressedClick } = useLongPressPreview('prism', prism.id);
+  const brassMat = getSharedBrassMaterial('#C5A059');
 
   const rotorRef = useRef<THREE.Group>(null);
   const rootRef = useRef<THREE.Group>(null);
@@ -398,14 +409,15 @@ function PrismMesh({
       onPointerOut={() => setHovered(false)}
       onClick={handleClick}
     >
+      <ContactShadow theme={theme} size={1.06} />
+
       {/* Brass circular turntable base (#C5A059) */}
-      <mesh position={[0, 0.06, 0]} castShadow receiveShadow>
+      <mesh position={[0, 0.06, 0]} castShadow receiveShadow material={brassMat}>
         <cylinderGeometry args={[0.41, 0.44, 0.12, 24]} />
-        <meshStandardMaterial color="#C5A059" roughness={0.42} metalness={0.55} />
       </mesh>
       <mesh position={[0, 0.13, 0]} raycast={NOOP_RAYCAST}>
         <cylinderGeometry args={[0.34, 0.37, 0.04, 24]} />
-        <meshStandardMaterial color="#8E6E35" roughness={0.55} metalness={0.45} />
+        <meshStandardMaterial color="#8E6E35" roughness={0.58} metalness={0.4} />
       </mesh>
 
       {/* Rotating L-prism mirror & dark backplate assembly */}
@@ -418,13 +430,11 @@ function PrismMesh({
             <meshStandardMaterial color="#4A4238" roughness={0.75} metalness={0.28} />
           </mesh>
           {/* Brass spine & top trim on backplate */}
-          <mesh position={[0, 0.79, 0.1]} raycast={NOOP_RAYCAST}>
+          <mesh position={[0, 0.79, 0.1]} raycast={NOOP_RAYCAST} material={brassMat}>
             <boxGeometry args={[0.78, 0.06, 0.16]} />
-            <meshStandardMaterial color="#C5A059" roughness={0.4} metalness={0.58} />
           </mesh>
-          <mesh position={[0, 0.46, 0.18]} raycast={NOOP_RAYCAST}>
+          <mesh position={[0, 0.46, 0.18]} raycast={NOOP_RAYCAST} material={brassMat}>
             <boxGeometry args={[0.12, 0.56, 0.04]} />
-            <meshStandardMaterial color="#C5A059" roughness={0.42} metalness={0.55} />
           </mesh>
 
           {/* Translucent cyan glass mirror slab (#7FE7DC) facing NE */}
@@ -501,8 +511,12 @@ function InkstoneBlockMesh({
   const visualPhase = useGameStore((s) => s.visualPhase);
   const deterministicMode = useGameStore((s) => s.deterministicMode);
   const rejectShake = useGameStore((s) => s.rejectShake);
+  const inkTex = getInkstoneTextureSet();
+  const shadowTex = getContactShadowTexture();
 
   const rootRef = useRef<THREE.Group>(null);
+  const shadowRef = useRef<THREE.Mesh>(null);
+  const shadowMatRef = useRef<THREE.MeshBasicMaterial>(null);
   const shakeStartRef = useRef<{ id: number; time: number }>({ id: 0, time: 0 });
 
   useFrame(({ clock }) => {
@@ -512,6 +526,8 @@ function InkstoneBlockMesh({
     let wx = block.pos[0];
     let wy = block.pos[1];
     let wz = block.pos[2];
+    let groundY = wy;
+    let altitude = 0;
 
     const animEntry =
       activeAnimation && animationClock.animId === activeAnimation.id
@@ -521,6 +537,7 @@ function InkstoneBlockMesh({
     if (animEntry && activeAnimation) {
       if (visualPhase === 'walk') {
         [wx, wy, wz] = animEntry.from;
+        groundY = wy;
       } else if (activeAnimation.actionDurationSec > 0) {
         const actionElapsed = Math.max(0, animationClock.elapsed - activeAnimation.walkDurationSec);
         const t = THREE.MathUtils.clamp(actionElapsed / activeAnimation.actionDurationSec, 0, 1);
@@ -532,12 +549,17 @@ function InkstoneBlockMesh({
             wx = THREE.MathUtils.lerp(animEntry.from[0], animEntry.mid[0], eased);
             wy = THREE.MathUtils.lerp(animEntry.from[1], animEntry.mid[1], eased);
             wz = THREE.MathUtils.lerp(animEntry.from[2], animEntry.mid[2], eased);
+            const dropDist = Math.max(0, animEntry.mid[1] - animEntry.to[1]);
+            groundY = p > 0.65 && dropDist > 0 ? animEntry.to[1] : wy;
+            altitude = dropDist > 0 ? Math.max(wy - groundY, p * 0.55) : 0;
           } else {
             const p = (t - 0.5) / 0.5;
             const dropEase = p * p; // gravity acceleration
             wx = THREE.MathUtils.lerp(animEntry.mid[0], animEntry.to[0], dropEase);
             wy = THREE.MathUtils.lerp(animEntry.mid[1], animEntry.to[1], dropEase);
             wz = THREE.MathUtils.lerp(animEntry.mid[2], animEntry.to[2], dropEase);
+            groundY = animEntry.to[1];
+            altitude = Math.max(0, wy - groundY);
           }
         } else {
           const isVerticalDrop = !animEntry.isLiftCarry && animEntry.from[1] !== animEntry.to[1];
@@ -549,6 +571,8 @@ function InkstoneBlockMesh({
           wx = THREE.MathUtils.lerp(animEntry.from[0], animEntry.to[0], eased);
           wy = THREE.MathUtils.lerp(animEntry.from[1], animEntry.to[1], eased);
           wz = THREE.MathUtils.lerp(animEntry.from[2], animEntry.to[2], eased);
+          groundY = isVerticalDrop && animEntry.from[1] > animEntry.to[1] ? animEntry.to[1] : wy;
+          altitude = Math.max(0, wy - groundY);
         }
       }
     }
@@ -566,6 +590,15 @@ function InkstoneBlockMesh({
     }
 
     root.position.set(wx + shakeX, wy, wz);
+
+    if (shadowRef.current && shadowMatRef.current) {
+      shadowRef.current.position.y = groundY - wy + 0.004;
+      const s = 1.08 * (1 + Math.min(altitude, 2) * 0.16);
+      shadowRef.current.scale.set(s, s, 1);
+      const opacity = theme.contactShadowOpacity * 1.15 * Math.max(0, 1 - altitude * 0.78);
+      shadowMatRef.current.opacity = opacity;
+      shadowRef.current.visible = opacity > 0.01;
+    }
   });
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
@@ -576,15 +609,38 @@ function InkstoneBlockMesh({
 
   return (
     <group ref={rootRef} position={[block.pos[0], block.pos[1], block.pos[2]]}>
+      {/* Ground-locked contact shadow that fades out smoothly during mid-air drops */}
+      <mesh
+        ref={shadowRef}
+        geometry={SHARED_UNIT_PLANE_GEOM}
+        position={[0, 0.004, 0]}
+        rotation={[-Math.PI / 2, 0, 0]}
+        scale={[1.08, 1.08, 1]}
+        raycast={NOOP_RAYCAST}
+        renderOrder={1}
+      >
+        <meshBasicMaterial
+          ref={shadowMatRef}
+          color={theme.contactShadowColor}
+          map={shadowTex ?? undefined}
+          transparent
+          opacity={theme.contactShadowOpacity * 1.15}
+          depthWrite={false}
+        />
+      </mesh>
       {/* Matte heavy inkstone cube */}
       <mesh position={[0, 0.42, 0]} castShadow receiveShadow onClick={handleClick}>
         <boxGeometry args={[0.84, 0.84, 0.84]} />
         <meshStandardMaterial
           color={theme.inkstoneBody}
+          map={inkTex?.map}
+          bumpMap={inkTex?.bumpMap}
+          bumpScale={0.014}
+          roughnessMap={inkTex?.roughnessMap}
           emissive={theme.inkstoneEmissive}
           emissiveIntensity={theme.inkstoneEmissiveInt}
-          roughness={0.86}
-          metalness={0.1}
+          roughness={0.96}
+          metalness={0.12}
         />
       </mesh>
       {/* Subtle top bevel crown */}
@@ -592,10 +648,14 @@ function InkstoneBlockMesh({
         <boxGeometry args={[0.72, 0.05, 0.72]} />
         <meshStandardMaterial
           color={theme.inkstoneCrown}
+          map={inkTex?.map}
+          bumpMap={inkTex?.bumpMap}
+          bumpScale={0.012}
+          roughnessMap={inkTex?.roughnessMap}
           emissive={theme.inkstoneEmissive}
           emissiveIntensity={theme.inkstoneEmissiveInt}
-          roughness={0.78}
-          metalness={0.12}
+          roughness={0.9}
+          metalness={0.14}
         />
       </mesh>
 
@@ -688,9 +748,11 @@ function InkstoneBlockMesh({
 
 function GoalShrine({
   pos,
+  theme,
   onSelectGoal,
 }: {
   pos: Coord3D;
+  theme: SceneTheme;
   onSelectGoal: (target: Coord3D) => void;
 }) {
   const deterministicMode = useGameStore((s) => s.deterministicMode);
@@ -716,6 +778,7 @@ function GoalShrine({
 
   return (
     <group position={[pos[0], pos[1], pos[2]]} onClick={handleClick}>
+      <ContactShadow theme={theme} size={1.08} opacityScale={0.85} />
       {/* Full-volume transparent hit target covering Torii archway and lotus dais */}
       <mesh position={[0, 0.48, 0]}>
         <boxGeometry args={[0.84, 0.96, 0.84]} />
@@ -834,7 +897,7 @@ export function InteractiveLayer() {
 
       {/* Emitters */}
       {level.emitters.map((emitter) => (
-        <EmitterMesh key={emitter.id} emitter={emitter} />
+        <EmitterMesh key={emitter.id} emitter={emitter} theme={theme} />
       ))}
 
       {/* 4-Facing L-Prisms */}
@@ -846,6 +909,7 @@ export function InteractiveLayer() {
             prism={prism}
             facing={facing}
             isSelected={pendingPrismSelection?.prismId === prism.id}
+            theme={theme}
             onInteract={(id) => interactPrism(id)}
           />
         );
@@ -860,6 +924,7 @@ export function InteractiveLayer() {
             splitter={splitter}
             facing={facing}
             isSelected={pendingSplitterSelection?.splitterId === splitter.id}
+            theme={theme}
             onInteract={(id) => interactSplitter(id)}
           />
         );
@@ -878,7 +943,7 @@ export function InteractiveLayer() {
       ))}
 
       {/* Goal Vermilion Torii Shrine */}
-      <GoalShrine pos={level.goal} onSelectGoal={moveTo} />
+      <GoalShrine pos={level.goal} theme={theme} onSelectGoal={moveTo} />
     </group>
   );
 }

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { ThreeEvent } from '@react-three/fiber';
-import type { Coord3D, Dir, LevelDefinition } from '../core/types';
-import { coordKey } from '../core/grid';
+import type { BeamSegment, Coord3D, Dir, LevelDefinition } from '../core/types';
+import { coordKey, DIR_VECTORS } from '../core/grid';
+import { hashInt } from './proceduralMaterials';
 
 /**
  * Explicit no-op raycast handler for non-interactive visuals
@@ -168,13 +169,6 @@ export function easeLift(t: number): number {
 let cachedSandTexture: THREE.CanvasTexture | null = null;
 let cachedWaterTexture: THREE.CanvasTexture | null = null;
 
-function deterministicHash01(seed: number): number {
-  let x = (seed | 0) ^ 0x9e3779b9;
-  x = Math.imul(x ^ (x >>> 16), 0x85ebca6b);
-  x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
-  return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
-}
-
 /**
  * Deterministic procedural raked karesansui (dry-garden) sand texture.
  * Uses pure math (no Math.random) so deterministic screenshots remain pixel-identical.
@@ -197,9 +191,9 @@ export function getSandTexture(): THREE.CanvasTexture | null {
 
   // Subtle deterministic mineral speckles for tactile dry-garden sand grain
   for (let i = 0; i < 900; i += 1) {
-    const px = deterministicHash01(i * 3 + 1) * size;
-    const py = deterministicHash01(i * 3 + 2) * size;
-    const tone = deterministicHash01(i * 3 + 3);
+    const px = hashInt(i * 3 + 1) * size;
+    const py = hashInt(i * 3 + 2) * size;
+    const tone = hashInt(i * 3 + 3);
     ctx.fillStyle =
       tone > 0.5 ? 'rgba(247, 243, 234, 0.38)' : 'rgba(166, 155, 138, 0.24)';
     ctx.fillRect(px, py, 1.5, 1.5);
@@ -375,4 +369,55 @@ export function createDashedBridgeGeometry(
   }
   geom.setAttribute('lineDistance', new THREE.BufferAttribute(distances, 1));
   return geom;
+}
+
+export interface ComputedBeamVisual {
+  key: string;
+  start: THREE.Vector3;
+  end: THREE.Vector3;
+  midpoint: [number, number, number];
+  length: number;
+  quaternion: THREE.Quaternion;
+  endPoint: [number, number, number];
+  showEndGlow: boolean;
+  isPrismHit: boolean;
+}
+
+const BEAM_UP = new THREE.Vector3(0, 1, 0);
+
+export function computeBeamVisuals(beams: BeamSegment[]): ComputedBeamVisual[] {
+  const result: ComputedBeamVisual[] = [];
+  beams.forEach((seg, idx) => {
+    if (seg.cells.length === 0) return;
+    const [dx, , dz] = DIR_VECTORS[seg.dir];
+    const start = new THREE.Vector3(seg.from[0] + dx * 0.12, seg.from[1] + 0.5, seg.from[2] + dz * 0.12);
+    const end = new THREE.Vector3(seg.to[0], seg.to[1] + 0.5, seg.to[2]);
+    if (seg.terminatedBy === 'bounds') {
+      end.x += dx * 0.5;
+      end.z += dz * 0.5;
+    } else if (seg.terminatedBy === 'block') {
+      end.x -= dx * 0.48;
+      end.z -= dz * 0.48;
+    }
+    const diff = new THREE.Vector3().subVectors(end, start);
+    const length = diff.length();
+    if (length < 0.01) return;
+    const quaternion = new THREE.Quaternion().setFromUnitVectors(BEAM_UP, diff.clone().normalize());
+    const mid = new THREE.Vector3().addVectors(start, end).multiplyScalar(0.5);
+    result.push({
+      key: `${idx}-${seg.from.join(',')}-${seg.to.join(',')}-${seg.dir}`,
+      start,
+      end,
+      midpoint: [mid.x, mid.y, mid.z],
+      length,
+      quaternion,
+      endPoint: [end.x, end.y, end.z],
+      showEndGlow:
+        seg.terminatedBy === 'prism' ||
+        seg.terminatedBy === 'splitter' ||
+        seg.terminatedBy === 'block',
+      isPrismHit: seg.terminatedBy === 'prism' || seg.terminatedBy === 'splitter',
+    });
+  });
+  return result;
 }
