@@ -503,4 +503,137 @@ describe('levels & solver gate', () => {
       expect(calcStars(replay.finalState.moves, l12.parMoves)).toBe(3);
     });
   });
+
+  describe('L13 Split Across Floors (cross-floor T-splitter dual-split -> 2F block -> side-wing single output)', () => {
+    const l13 = LEVELS.find((l) => l.id === 'level13')!;
+
+    it('uses 1F T-splitter split + 2F vertical shaft + 2F block + side-wing single output in 5 optimal moves', () => {
+      const solved = solveLevel(l13);
+      expect(solved.status).toBe('solvable');
+      expect(solved.minInteractions).toBe(5);
+      const steps = solved.steps!;
+
+      // Optimal path must rotate s1 twice (1-to-2 split, then side-wing single output W), push b1 on 2F, and rotate both 2F down prisms
+      expect(steps.filter((s) => s.type === 'rotateSplitter' && s.splitterId === 's1').length).toBe(
+        2,
+      );
+      expect(steps.some((s) => s.type === 'pushBlock' && s.blockId === 'b1')).toBe(true);
+      expect(steps.filter((s) => s.type === 'rotateVerticalPrism').length).toBe(2);
+
+      // Step-by-step check: initial 1F shadowBridge(5,0,3) is dissolved while s1 fires E
+      const w0 = deriveWorld(l13, initState(l13));
+      expect(w0.activeBridges.has(coordKey([3, 0, 3]))).toBe(true);
+      expect(w0.activeBridges.has(coordKey([5, 0, 3]))).toBe(false);
+      expect(w0.beams.some((b) => b.dir === 'U')).toBe(false);
+
+      const replay = replaySolution(l13, initState(l13), steps);
+      expect(replay.ok).toBe(true);
+      if (!replay.ok) return;
+      expect(replay.finalState.isWon).toBe(true);
+      expect(replay.finalState.moves).toBe(5);
+      // s1 ends at facing 3 (W single output), b1 rests at [4,2,0]
+      expect(replay.finalState.splitterFacings['s1']).toBe(3);
+      expect(replay.finalState.blocks[0]?.pos).toEqual([4, 2, 0]);
+
+      const finalWorld = deriveWorld(l13, replay.finalState);
+      // Upward shaft (0,1,3)->(0,2,3) and downward well (7,2,3)->(7,0,3) both active simultaneously
+      expect(finalWorld.beams.some((b) => b.dir === 'U')).toBe(true);
+      expect(finalWorld.beams.some((b) => b.dir === 'D')).toBe(true);
+      // Both 1F shadowBridge(5,0,3) and downward-lit lightBridge(7,0,3) are active
+      expect(finalWorld.activeBridges.has(coordKey([5, 0, 3]))).toBe(true);
+      expect(finalWorld.activeBridges.has(coordKey([7, 0, 3]))).toBe(true);
+      expect(calcStars(replay.finalState.moves, l13.parMoves)).toBe(3);
+    });
+  });
+
+  describe('L14 Elevated Interception (lightLift raises block to intercept isolated 2F beam & extinguish downward well)', () => {
+    const l14 = LEVELS.find((l) => l.id === 'level14')!;
+
+    it('raises b1 on lightLift(3,0,1) to y=2 to block eHigh, condenses 1F shadowBridge(6,0,1), and solves in 6 optimal moves', () => {
+      const s0 = initState(l14);
+      const w0 = deriveWorld(l14, s0);
+      // Initially isolated 2F eHigh feeds isolated vpDown1(6,2,1), dissolving 1F shadowBridge(6,0,1)
+      expect(w0.beams.some((b) => b.dir === 'D' && b.from[0] === 6 && b.from[1] === 2)).toBe(true);
+      expect(w0.activeBridges.has(coordKey([6, 0, 1]))).toBe(false);
+
+      const solved = solveLevel(l14);
+      expect(solved.status).toBe('solvable');
+      expect(solved.minInteractions).toBe(6);
+      const steps = solved.steps!;
+
+      expect(steps.some((s) => s.type === 'rotateSplitter' && s.splitterId === 's1')).toBe(true);
+      expect(steps.filter((s) => s.type === 'pushBlock' && s.blockId === 'b1').length).toBe(3);
+      expect(steps.filter((s) => s.type === 'rotateVerticalPrism').length).toBe(2);
+
+      const replay = replaySolution(l14, s0, steps);
+      expect(replay.ok).toBe(true);
+      if (!replay.ok) return;
+      expect(replay.finalState.isWon).toBe(true);
+      expect(replay.finalState.moves).toBe(6);
+      // Block is elevated to [3,2,1] on raised lightLift(3,0,1)
+      expect(replay.finalState.liftStates[coordKey([3, 0, 1])]).toBe(true);
+      expect(replay.finalState.blocks[0]?.pos).toEqual([3, 2, 1]);
+
+      const finalWorld = deriveWorld(l14, replay.finalState);
+      // Downward well from vpDown1(6,2,1) is extinguished, condensing 1F shadowBridge(6,0,1)
+      expect(finalWorld.beams.some((b) => b.dir === 'D')).toBe(false);
+      expect(finalWorld.activeBridges.has(coordKey([6, 0, 1]))).toBe(true);
+      // East vertical shaft lights 2F lightBridge(5,1,5) leading to 2F goal
+      expect(finalWorld.beams.some((b) => b.dir === 'U')).toBe(true);
+      expect(finalWorld.activeBridges.has(coordKey([5, 1, 5]))).toBe(true);
+      expect(calcStars(replay.finalState.moves, l14.parMoves)).toBe(3);
+    });
+
+    it('detects mis-pushing b1 East to rim (5,1,3) as dead-end status "unsolvable"', () => {
+      const deadEast = applyAction(l14, initState(l14), {
+        type: 'pushBlock',
+        blockId: 'b1',
+        dir: 'E',
+      });
+      expect(deadEast.ok).toBe(true);
+      if (!deadEast.ok) return;
+      expect(deadEast.state.blocks[0]?.pos).toEqual([5, 1, 3]);
+      expect(solveFromState(l14, deadEast.state).status).toBe('unsolvable');
+    });
+  });
+
+  describe('L15 Celestial Pagoda (3-story y=1/y=2/y=3 all-mechanism vertical finale)', () => {
+    const l15 = LEVELS.find((l) => l.id === 'level15')!;
+
+    it('chains all mechanisms across 3 floors to ascend to the y=3 Torii summit in 7 optimal moves', () => {
+      expect(l15.goal[1]).toBe(3);
+
+      const solved = solveLevel(l15);
+      expect(solved.status).toBe('solvable');
+      expect(solved.minInteractions).toBe(7);
+      const steps = solved.steps!;
+
+      expect(steps.some((s) => s.type === 'rotateSplitter' && s.splitterId === 's1')).toBe(true);
+      expect(steps.filter((s) => s.type === 'rotatePrism').length).toBe(2);
+      expect(steps.filter((s) => s.type === 'rotateVerticalPrism').length).toBe(2);
+      expect(steps.filter((s) => s.type === 'pushBlock' && s.blockId === 'b1').length).toBe(2);
+
+      const replay = replaySolution(l15, initState(l15), steps);
+      expect(replay.ok).toBe(true);
+      if (!replay.ok) return;
+      expect(replay.finalState.isWon).toBe(true);
+      expect(replay.finalState.moves).toBe(7);
+      expect(replay.finalState.playerPos).toEqual([7, 3, 0]);
+      // Lift raised on 1F, block pushed on 2F to [4,2,2]
+      expect(replay.finalState.liftStates[coordKey([4, 0, 3])]).toBe(true);
+      expect(replay.finalState.blocks[0]?.pos).toEqual([4, 2, 2]);
+
+      const finalWorld = deriveWorld(l15, replay.finalState);
+      // Both upward shafts (1F->2F and 2F->3F) are active simultaneously
+      const upBeams = finalWorld.beams.filter((b) => b.dir === 'U');
+      expect(upBeams.length).toBe(2);
+      // Bridges across all three tiers (1F, 2F, and 3F cloud bridge) are active simultaneously
+      expect(finalWorld.activeBridges.has(coordKey([2, 0, 3]))).toBe(true);
+      expect(finalWorld.activeBridges.has(coordKey([4, 0, 6]))).toBe(true);
+      expect(finalWorld.activeBridges.has(coordKey([6, 1, 3]))).toBe(true);
+      expect(finalWorld.activeBridges.has(coordKey([5, 1, 2]))).toBe(true);
+      expect(finalWorld.activeBridges.has(coordKey([6, 2, 0]))).toBe(true);
+      expect(calcStars(replay.finalState.moves, l15.parMoves)).toBe(3);
+    });
+  });
 });

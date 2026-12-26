@@ -3,7 +3,6 @@ import type { ThreeEvent } from '@react-three/fiber';
 import { coordKey } from '../core/grid';
 import type { Coord3D, LevelTile } from '../core/types';
 import { useGameStore } from '../store/useGameStore';
-import { FloatingBasaltPedestal } from './BonsaiGarden';
 import {
   dirToRotationY,
   getPlayerFootY,
@@ -20,6 +19,9 @@ import {
 } from './proceduralMaterials';
 import { getSceneTheme, type SceneTheme } from './themes';
 
+const LazyFloatingBasaltPedestal = lazy(() =>
+  import('./BonsaiGarden').then((m) => ({ default: m.FloatingBasaltPedestal })),
+);
 const LazyBonsaiDecorations = lazy(() =>
   import('./BonsaiDecorations').then((m) => ({ default: m.BonsaiDecorations })),
 );
@@ -362,15 +364,17 @@ export function DioramaBoard() {
 
   return (
     <group name="diorama-board">
-      {/* Japanese Lacquer Tray, Dual-Layer Moat & Columnar Basalt Floating Island */}
-      <FloatingBasaltPedestal
-        gx={gx}
-        gz={gz}
-        sandTexture={sandTexture}
-        waterTexture={waterTexture}
-        deterministicMode={deterministicMode}
-        theme={theme}
-      />
+      {/* Japanese Lacquer Tray, Dual-Layer Moat & Columnar Basalt Floating Island (lazy-loaded) */}
+      <Suspense fallback={null}>
+        <LazyFloatingBasaltPedestal
+          gx={gx}
+          gz={gz}
+          sandTexture={sandTexture}
+          waterTexture={waterTexture}
+          deterministicMode={deterministicMode}
+          theme={theme}
+        />
+      </Suspense>
 
       {/* Architectural Gypsum Solid Tiles */}
       {solidTiles.map((tile) => (
