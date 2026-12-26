@@ -1,0 +1,158 @@
+import { useRef } from 'react';
+import { useFrame, type ThreeEvent } from '@react-three/fiber';
+import * as THREE from 'three';
+import type { Coord3D } from '../core/types';
+import { useGameStore } from '../store/useGameStore';
+import { ContactShadow } from './ContactShadow';
+import {
+  getContactShadowTexture,
+  getSharedBrassMaterial,
+  SHARED_UNIT_PLANE_GEOM,
+} from './proceduralMaterials';
+import { NOOP_RAYCAST, pointerGesture } from './sceneUtils';
+import type { SceneTheme } from './themes';
+
+const VERMILION_MAT = new THREE.MeshStandardMaterial({ color: '#D9523B', roughness: 0.48, metalness: 0.08 });
+const LINTEL_MAT = new THREE.MeshStandardMaterial({ color: '#C84630', roughness: 0.46, metalness: 0.1 });
+const DARK_CAP_MAT = new THREE.MeshStandardMaterial({ color: '#26282E', roughness: 0.68, metalness: 0.14 });
+const PLINTH_MAT = new THREE.MeshStandardMaterial({ color: '#343840', roughness: 0.86, metalness: 0.12, flatShading: true });
+const SEAL_CORE_MAT = new THREE.MeshStandardMaterial({
+  color: '#FFF0B8',
+  emissive: '#FFBE44',
+  emissiveIntensity: 1.35,
+  roughness: 0.2,
+  metalness: 0.25,
+});
+
+const SIDES = [-1, 1] as const;
+
+/**
+ * Miniature Vermilion Torii Goal Shrine with stone plinths, twin tapered pillars,
+ * nuki tie-beam, upturned curved eaves, plaque, and rotating warm-gold Zen Seal.
+ * All decorative meshes use NOOP_RAYCAST; picking is handled solely by the hit box & dais.
+ */
+export function GoalTorii({
+  pos,
+  theme,
+  onSelectGoal,
+}: {
+  pos: Coord3D;
+  theme: SceneTheme;
+  onSelectGoal: (target: Coord3D) => void;
+}) {
+  const deterministicMode = useGameStore((s) => s.deterministicMode);
+  const haloRef = useRef<THREE.Mesh>(null);
+  const sealGroupRef = useRef<THREE.Group>(null);
+  const lotusMatRef = useRef<THREE.MeshStandardMaterial>(null);
+  const brassMat = getSharedBrassMaterial('#E5B95C');
+  const glowTex = getContactShadowTexture();
+
+  useFrame(({ clock }) => {
+    const t = deterministicMode ? 0 : clock.getElapsedTime();
+    const pulse = deterministicMode ? 0 : Math.sin(t * 2.2);
+    if (haloRef.current) {
+      const s = 1 + pulse * 0.08;
+      haloRef.current.scale.set(s, s, 1);
+    }
+    if (lotusMatRef.current) lotusMatRef.current.emissiveIntensity = 0.85 + pulse * 0.25;
+    if (sealGroupRef.current) {
+      sealGroupRef.current.rotation.y = deterministicMode ? Math.PI / 6 : t * 0.95;
+      sealGroupRef.current.position.y = deterministicMode ? 0.43 : 0.43 + Math.sin(t * 2.1) * 0.032;
+    }
+  });
+
+  const handleClick = (e: ThreeEvent<MouseEvent>) => {
+    e.stopPropagation();
+    if (!pointerGesture.isCleanTap(e)) return;
+    onSelectGoal(pos);
+  };
+
+  return (
+    <group position={[pos[0], pos[1], pos[2]]} onClick={handleClick}>
+      <ContactShadow theme={theme} size={1.1} opacityScale={0.88} />
+
+      {/* Full-volume transparent hit target covering Torii archway and lotus dais */}
+      <mesh position={[0, 0.48, 0]}>
+        <boxGeometry args={[0.84, 0.96, 0.84]} />
+        <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+      </mesh>
+
+      {/* Glowing sacred lotus dais & breathing aura ring */}
+      <mesh position={[0, 0.04, 0]} receiveShadow>
+        <cylinderGeometry args={[0.35, 0.41, 0.075, 8]} />
+        <meshStandardMaterial ref={lotusMatRef} color="#FFE49E" emissive="#FFBE55" emissiveIntensity={0.85} roughness={0.35} />
+      </mesh>
+      <mesh ref={haloRef} position={[0, 0.024, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST}>
+        <ringGeometry args={[0.38, 0.48, 24]} />
+        <meshBasicMaterial color="#FFE49E" transparent opacity={0.62} depthWrite={false} />
+      </mesh>
+
+      {/* Symmetric stone plinths, tapered vermilion pillars, wedges & upturned eaves */}
+      {SIDES.map((s) => (
+        <group key={s}>
+          <mesh position={[s * 0.31, 0.075, 0]} castShadow receiveShadow raycast={NOOP_RAYCAST} material={PLINTH_MAT}>
+            <cylinderGeometry args={[0.068, 0.084, 0.12, 8]} />
+          </mesh>
+          <mesh position={[s * 0.31, 0.49, 0]} castShadow raycast={NOOP_RAYCAST} material={VERMILION_MAT}>
+            <cylinderGeometry args={[0.042, 0.052, 0.82, 10]} />
+          </mesh>
+          <mesh position={[s * 0.31, 0.72, 0]} raycast={NOOP_RAYCAST} material={DARK_CAP_MAT}>
+            <boxGeometry args={[0.11, 0.072, 0.082]} />
+          </mesh>
+          <group position={[s * 0.43, 0.905, 0]} rotation={[0, 0, s * 0.24]}>
+            <mesh castShadow raycast={NOOP_RAYCAST} material={LINTEL_MAT}>
+              <boxGeometry args={[0.16, 0.05, 0.094]} />
+            </mesh>
+            <mesh position={[0, 0.032, 0]} castShadow raycast={NOOP_RAYCAST} material={DARK_CAP_MAT}>
+              <boxGeometry args={[0.17, 0.03, 0.114]} />
+            </mesh>
+          </group>
+        </group>
+      ))}
+
+      {/* Lower crossbeam (nuki), upper lintel (shimaki + kasagi) & center tablet */}
+      <mesh position={[0, 0.72, 0]} castShadow raycast={NOOP_RAYCAST} material={VERMILION_MAT}>
+        <boxGeometry args={[0.84, 0.055, 0.068]} />
+      </mesh>
+      <mesh position={[0, 0.885, 0]} castShadow raycast={NOOP_RAYCAST} material={LINTEL_MAT}>
+        <boxGeometry args={[0.78, 0.056, 0.095]} />
+      </mesh>
+      <mesh position={[0, 0.922, 0]} castShadow raycast={NOOP_RAYCAST} material={DARK_CAP_MAT}>
+        <boxGeometry args={[0.8, 0.032, 0.115]} />
+      </mesh>
+      <mesh position={[0, 0.805, 0]} raycast={NOOP_RAYCAST} material={DARK_CAP_MAT}>
+        <boxGeometry args={[0.11, 0.135, 0.084]} />
+      </mesh>
+      <mesh position={[0, 0.805, 0]} raycast={NOOP_RAYCAST} material={brassMat}>
+        <boxGeometry args={[0.042, 0.075, 0.092]} />
+      </mesh>
+
+      {/* Floating slowly rotating warm-gold Zen Seal beneath arch (frozen at t=0 in testMode) */}
+      <group ref={sealGroupRef} position={[0, 0.43, 0]} rotation={[0, Math.PI / 6, 0]}>
+        <mesh raycast={NOOP_RAYCAST} material={brassMat}>
+          <ringGeometry args={[0.128, 0.156, 16]} />
+        </mesh>
+        <mesh rotation={[0, Math.PI, 0]} raycast={NOOP_RAYCAST} material={brassMat}>
+          <ringGeometry args={[0.128, 0.156, 16]} />
+        </mesh>
+        <mesh rotation={[Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST} material={brassMat}>
+          <cylinderGeometry args={[0.156, 0.156, 0.018, 16, 1, true]} />
+        </mesh>
+        <mesh raycast={NOOP_RAYCAST} material={SEAL_CORE_MAT}>
+          <octahedronGeometry args={[0.078, 0]} />
+        </mesh>
+        <mesh geometry={SHARED_UNIT_PLANE_GEOM} scale={[0.42, 0.42, 1]} raycast={NOOP_RAYCAST}>
+          <meshBasicMaterial
+            color="#FFD97D"
+            map={glowTex ?? undefined}
+            transparent
+            opacity={0.32}
+            blending={THREE.AdditiveBlending}
+            depthWrite={false}
+            side={THREE.DoubleSide}
+          />
+        </mesh>
+      </group>
+    </group>
+  );
+}

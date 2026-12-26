@@ -6,9 +6,32 @@ import type { Coord3D, LevelTile, PrismFacing, SplitterDef } from '../core/types
 import { animationClock, useGameStore } from '../store/useGameStore';
 import { easeLift, NOOP_RAYCAST, pointerGesture } from './sceneUtils';
 import { ContactShadow } from './ContactShadow';
-import { getGypsumTextureSet, getSharedBrassMaterial } from './proceduralMaterials';
+import {
+  buildPbrTriple,
+  getBrassDialTexture,
+  getGypsumTextureSet,
+  getSharedBrassMaterial,
+  getSharedFresnelCrystalMaterial,
+  hash2D,
+  smoothstep,
+  type PbrTextureSet,
+} from './proceduralMaterials';
 import type { SceneTheme } from './themes';
 import { useLongPressPreview } from './useLongPressPreview';
+
+let cachedFlutedPillarTex: PbrTextureSet | null = null;
+function getFlutedPillarTextureSet(): PbrTextureSet | null {
+  if (cachedFlutedPillarTex) return cachedFlutedPillarTex;
+  cachedFlutedPillarTex = buildPbrTriple(128, THREE.RepeatWrapping, (u, v, px, py) => {
+    const flutes = Math.cos(u * Math.PI * 2 * 16);
+    const groove = smoothstep(-0.7, 0.7, flutes);
+    const band = Math.abs(v - 0.1) < 0.045 || Math.abs(v - 0.9) < 0.045 ? 1 : 0;
+    const grain = (hash2D(px, py, 307) - 0.5) * 8;
+    const lum = 205 + groove * 46 + band * 14 + grain;
+    return [lum + 4, lum, lum - 10, 96 + groove * 110 + band * 25, 118 + (1 - groove) * 65 - band * 18];
+  });
+  return cachedFlutedPillarTex;
+}
 
 /**
  * 4-facing T-shaped beam splitter (#6CE5E8 ice-cyan dual-45deg wedge crystal,
@@ -39,6 +62,8 @@ export function SplitterMesh({
     splitter.id,
   );
   const brassMat = getSharedBrassMaterial('#C5A059');
+  const fresnelCrystalMat = getSharedFresnelCrystalMaterial('splitter');
+  const dialTex = getBrassDialTexture();
 
   const rotorRef = useRef<THREE.Group>(null);
   const rootRef = useRef<THREE.Group>(null);
@@ -119,6 +144,13 @@ export function SplitterMesh({
         <cylinderGeometry args={[0.35, 0.38, 0.04, 6]} />
         <meshStandardMaterial color="#275B62" roughness={0.48} metalness={0.42} />
       </mesh>
+      {/* Precision compass graduation dial ring on turntable rim */}
+      {dialTex && (
+        <mesh position={[0, 0.124, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST}>
+          <planeGeometry args={[0.84, 0.84]} />
+          <meshBasicMaterial map={dialTex} transparent opacity={0.85} depthWrite={false} />
+        </mesh>
+      )}
 
       {/* Rotating dual-45° wedge crystal & backplate (local -Z = main N, ±X = wings E/W, +Z = back S) */}
       <group ref={rotorRef} rotation={[0, -facing * (Math.PI / 2), 0]}>
@@ -129,53 +161,81 @@ export function SplitterMesh({
         </mesh>
         {/* Brass T-shaped crown bar over the crystal so the 3-way T silhouette reads immediately from above */}
         <mesh position={[0, 0.84, 0.06]} raycast={NOOP_RAYCAST} material={brassMat}>
-          <boxGeometry args={[0.72, 0.06, 0.14]} />
+          <boxGeometry args={[0.74, 0.055, 0.14]} />
         </mesh>
         <mesh position={[0, 0.84, -0.14]} raycast={NOOP_RAYCAST} material={brassMat}>
-          <boxGeometry args={[0.14, 0.06, 0.36]} />
+          <boxGeometry args={[0.14, 0.055, 0.36]} />
+        </mesh>
+        {/* Ultra-fine brass wing edge posts & lower molding */}
+        <mesh position={[-0.33, 0.48, 0.15]} raycast={NOOP_RAYCAST} material={brassMat}>
+          <boxGeometry args={[0.032, 0.68, 0.032]} />
+        </mesh>
+        <mesh position={[0.33, 0.48, 0.15]} raycast={NOOP_RAYCAST} material={brassMat}>
+          <boxGeometry args={[0.032, 0.68, 0.032]} />
+        </mesh>
+        <mesh position={[0, 0.175, -0.02]} raycast={NOOP_RAYCAST} material={brassMat}>
+          <boxGeometry args={[0.66, 0.03, 0.12]} />
         </mesh>
 
-        {/* Left 45° reflective ice-cyan crystal wing (deflects N <-> W) */}
-        <mesh position={[-0.16, 0.48, -0.02]} rotation={[0, Math.PI / 4, 0]} castShadow>
-          <boxGeometry args={[0.48, 0.64, 0.1]} />
+        {/* Left 45° reflective crystal wing: glowing refractive inner core + Fresnel glazed outer shell */}
+        <mesh position={[-0.16, 0.48, -0.02]} rotation={[0, Math.PI / 4, 0]} raycast={NOOP_RAYCAST}>
+          <boxGeometry args={[0.38, 0.56, 0.055]} />
           <meshStandardMaterial
-            color="#5CE1E6"
-            emissive="#1FA9B8"
-            emissiveIntensity={0.62}
-            roughness={0.1}
-            metalness={0.22}
-            transparent
-            opacity={0.9}
+            color="#9CF6FA"
+            emissive="#25C2D1"
+            emissiveIntensity={0.72}
+            roughness={0.12}
+            metalness={0.2}
           />
         </mesh>
+        <mesh
+          position={[-0.16, 0.48, -0.02]}
+          rotation={[0, Math.PI / 4, 0]}
+          castShadow
+          material={fresnelCrystalMat}
+        >
+          <boxGeometry args={[0.48, 0.64, 0.105]} />
+        </mesh>
 
-        {/* Right 45° reflective ice-cyan crystal wing (deflects N <-> E) */}
-        <mesh position={[0.16, 0.48, -0.02]} rotation={[0, -Math.PI / 4, 0]} castShadow>
-          <boxGeometry args={[0.48, 0.64, 0.1]} />
+        {/* Right 45° reflective crystal wing: glowing refractive inner core + Fresnel glazed outer shell */}
+        <mesh position={[0.16, 0.48, -0.02]} rotation={[0, -Math.PI / 4, 0]} raycast={NOOP_RAYCAST}>
+          <boxGeometry args={[0.38, 0.56, 0.055]} />
           <meshStandardMaterial
-            color="#5CE1E6"
-            emissive="#1FA9B8"
-            emissiveIntensity={0.62}
-            roughness={0.1}
-            metalness={0.22}
-            transparent
-            opacity={0.9}
+            color="#9CF6FA"
+            emissive="#25C2D1"
+            emissiveIntensity={0.72}
+            roughness={0.12}
+            metalness={0.2}
           />
+        </mesh>
+        <mesh
+          position={[0.16, 0.48, -0.02]}
+          rotation={[0, -Math.PI / 4, 0]}
+          castShadow
+          material={fresnelCrystalMat}
+        >
+          <boxGeometry args={[0.48, 0.64, 0.105]} />
         </mesh>
 
         {/* Sharp central crystal apex spire facing main opening (-Z) */}
         <mesh position={[0, 0.5, -0.2]} rotation={[0, Math.PI / 4, 0]}>
-          <cylinderGeometry args={[0.085, 0.13, 0.72, 4]} />
+          <cylinderGeometry args={[0.072, 0.115, 0.68, 4]} />
           <meshStandardMaterial
-            color="#C4FDFF"
+            color="#D4FEFF"
             emissive="#58E3EB"
-            emissiveIntensity={0.78}
+            emissiveIntensity={0.85}
             roughness={0.08}
             metalness={0.22}
-            transparent
-            opacity={0.94}
             flatShading
           />
+        </mesh>
+        <mesh
+          position={[0, 0.5, -0.2]}
+          rotation={[0, Math.PI / 4, 0]}
+          raycast={NOOP_RAYCAST}
+          material={fresnelCrystalMat}
+        >
+          <cylinderGeometry args={[0.095, 0.145, 0.72, 4]} />
         </mesh>
 
         {/* Three glowing ice-cyan aperture ticks: prominent main N (-Z) + E (+X) + W (-X) */}
@@ -211,8 +271,8 @@ export function SplitterMesh({
 }
 
 /**
- * Light-activated lift platform (base #5E6B68, telescoping octagonal glowing pillar #F6C667,
- * ivory carrying dais #EFE8D8 with gold rim #D8A84E).
+ * Light-activated lift platform (octagonal bronze-stone base #4D5C59 with gold channel trim,
+ * telescoping vertically fluted octagonal glowing pillar #F6C667, ivory carrying dais #EFE8D8).
  * Low top sits at y+1; raised top sits at y+2 with a solid light-blocking octagonal column in (x, y+1, z).
  */
 export function LightLiftMesh({
@@ -235,6 +295,7 @@ export function LightLiftMesh({
   const pillarMeshRef = useRef<THREE.Mesh>(null);
   const brassMat = getSharedBrassMaterial('#D8A84E');
   const gypsumTex = getGypsumTextureSet();
+  const flutedTex = getFlutedPillarTextureSet();
 
   useFrame(() => {
     let progress = isRaised ? 1 : 0;
@@ -285,14 +346,26 @@ export function LightLiftMesh({
 
   return (
     <group position={[x, y, z]}>
-      {/* Recessed bronze-stone base (#5E6B68) */}
+      {/* Recessed bronze-stone base (#4D5C59) */}
       <mesh position={[0, 0.43, 0]} castShadow receiveShadow onClick={stopProp}>
-        <boxGeometry args={[0.98, 0.86, 0.98]} />
+        <boxGeometry args={[0.94, 0.86, 0.94]} />
         <meshStandardMaterial color="#4D5C59" roughness={0.74} metalness={0.28} />
+      </mesh>
+      {/* Chamfered octagonal bronze base skirt */}
+      <mesh position={[0, 0.06, 0]} rotation={[0, Math.PI / 8, 0]} receiveShadow raycast={NOOP_RAYCAST}>
+        <cylinderGeometry args={[0.525, 0.545, 0.12, 8]} />
+        <meshStandardMaterial color="#3A4744" roughness={0.62} metalness={0.38} flatShading />
+      </mesh>
+      {/* Fine gold decorative edge channels wrapping the bronze housing */}
+      <mesh position={[0, 0.44, 0]} raycast={NOOP_RAYCAST} material={brassMat}>
+        <boxGeometry args={[0.96, 0.032, 0.96]} />
+      </mesh>
+      <mesh position={[0, 0.78, 0]} raycast={NOOP_RAYCAST} material={brassMat}>
+        <boxGeometry args={[0.965, 0.026, 0.965]} />
       </mesh>
       {/* Bronze upper collar trim */}
       <mesh position={[0, 0.85, 0]} raycast={NOOP_RAYCAST}>
-        <boxGeometry args={[0.96, 0.06, 0.96]} />
+        <boxGeometry args={[0.96, 0.055, 0.96]} />
         <meshStandardMaterial color="#3A4744" roughness={0.65} metalness={0.35} />
       </mesh>
       {/* Four corner light-sensor inlays */}
@@ -308,7 +381,7 @@ export function LightLiftMesh({
         </mesh>
       ))}
 
-      {/* Telescoping glowing octagonal pillar (#F6C667) occupying (x, y+1, z) when raised */}
+      {/* Telescoping vertically fluted glowing octagonal pillar (#F6C667) occupying (x, y+1, z) when raised */}
       <group ref={pillarGroupRef} visible={isRaised}>
         <mesh
           ref={pillarMeshRef}
@@ -320,10 +393,14 @@ export function LightLiftMesh({
           <cylinderGeometry args={[0.3, 0.33, 1.0, 8]} />
           <meshStandardMaterial
             color="#F6C667"
+            map={flutedTex?.map}
+            bumpMap={flutedTex?.bumpMap}
+            bumpScale={0.022}
+            roughnessMap={flutedTex?.roughnessMap}
             emissive="#D99B29"
-            emissiveIntensity={0.65}
-            roughness={0.3}
-            metalness={0.24}
+            emissiveIntensity={0.62}
+            roughness={0.38}
+            metalness={0.28}
           />
         </mesh>
       </group>

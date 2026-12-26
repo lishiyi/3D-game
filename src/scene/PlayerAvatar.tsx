@@ -7,6 +7,29 @@ import { easeLift, getPlayerFootY, NOOP_RAYCAST } from './sceneUtils';
 import { getContactShadowTexture, SHARED_UNIT_PLANE_GEOM } from './proceduralMaterials';
 import { getSceneTheme } from './themes';
 
+const IVORY_MAT = new THREE.MeshStandardMaterial({ color: '#FFF9EC', roughness: 0.72, metalness: 0.04, flatShading: true });
+const CREAM_MAT = new THREE.MeshStandardMaterial({ color: '#F2E7D3', roughness: 0.78, metalness: 0.04, flatShading: true });
+const RIM_MAT = new THREE.MeshStandardMaterial({ color: '#E7DBC4', roughness: 0.8, metalness: 0.04, flatShading: true });
+const OBI_MAT = new THREE.MeshStandardMaterial({ color: '#C86048', roughness: 0.6, metalness: 0.05, flatShading: true });
+const WICK_MAT = new THREE.MeshStandardMaterial({
+  color: '#FFD575',
+  emissive: '#FFAE33',
+  emissiveIntensity: 1.25,
+  roughness: 0.22,
+  metalness: 0.12,
+});
+const SKIRT_PANELS: Array<{ pos: [number, number, number]; rot: [number, number, number]; front: boolean }> = [
+  { pos: [0, 0.19, -0.155], rot: [-0.24, 0, 0], front: false },
+  { pos: [-0.155, 0.19, 0.01], rot: [0, 0, -0.24], front: false },
+  { pos: [0.155, 0.19, 0.01], rot: [0, 0, 0.24], front: false },
+  { pos: [0, 0.17, 0.145], rot: [0.28, 0, 0], front: true },
+];
+
+/**
+ * Origami Lantern Spirit avatar with folded conical kasa hat, layered Japanese haori
+ * skirt panels, warm-gold rotating diamond wick core, soft warm aura glow,
+ * subtle forward walking lean & elastic step landing bounce (strictly frozen at t=0 in testMode).
+ */
 export function PlayerAvatar() {
   const level = useGameStore((s) => s.level);
   const playerPos = useGameStore((s) => s.state.playerPos);
@@ -37,6 +60,9 @@ export function PlayerAvatar() {
     let worldY = getPlayerFootY(level, playerPos);
     let worldZ = playerPos[2];
     let hopOffset = 0;
+    let forwardLean = 0;
+    let scaleY = 1;
+    let scaleXZ = 1;
 
     if (activeAnimation && animationClock.animId === activeAnimation.id) {
       if (
@@ -72,7 +98,16 @@ export function PlayerAvatar() {
         worldY = THREE.MathUtils.lerp(fromY, toY, localT);
         worldZ = THREE.MathUtils.lerp(from[2], to[2], localT);
 
-        hopOffset = Math.sin(localT * Math.PI) * 0.085;
+        const arc = Math.sin(localT * Math.PI);
+        hopOffset = arc * 0.095;
+
+        if (!deterministicMode) {
+          forwardLean = 0.14 * (0.35 + 0.65 * arc);
+          const landingSquash = localT > 0.78 ? Math.sin(((localT - 0.78) / 0.22) * Math.PI) : 0;
+          const liftStretch = arc * 0.045;
+          scaleY = 1 + liftStretch - landingSquash * 0.075;
+          scaleXZ = 1 - liftStretch * 0.45 + landingSquash * 0.055;
+        }
 
         const dx = to[0] - from[0];
         const dz = to[2] - from[2];
@@ -90,7 +125,6 @@ export function PlayerAvatar() {
       }
     }
 
-    // Subtle reject shake if player movement was rejected
     let shakeX = 0;
     if (rejectShake && rejectShake.targetType === 'player') {
       if (shakeStartRef.current.id !== rejectShake.id) {
@@ -102,13 +136,17 @@ export function PlayerAvatar() {
       }
     }
 
-    // Gentle floating bob (strictly frozen at t = 0 in deterministicMode)
-    const bob = deterministicMode ? 0 : Math.sin(now * 2.4) * 0.04;
+    const bob = deterministicMode ? 0 : Math.sin(now * 2.2) * 0.038;
     const liftHeight = hopOffset + bob;
 
     root.position.set(worldX + shakeX, worldY, worldZ);
     body.position.set(0, 0.04 + liftHeight, 0);
-    body.rotation.y = facingAngleRef.current;
+    body.rotation.set(deterministicMode ? 0 : forwardLean, facingAngleRef.current, 0);
+    body.scale.set(
+      deterministicMode ? 1 : scaleXZ,
+      deterministicMode ? 1 : scaleY,
+      deterministicMode ? 1 : scaleXZ,
+    );
 
     if (shadowRef.current && shadowMatRef.current) {
       const s = THREE.MathUtils.clamp(0.76 * (1 - liftHeight * 0.85), 0.56, 0.84);
@@ -121,7 +159,7 @@ export function PlayerAvatar() {
     }
 
     if (coreRef.current) {
-      coreRef.current.rotation.y = deterministicMode ? Math.PI / 4 : now * 1.4;
+      coreRef.current.rotation.y = deterministicMode ? Math.PI / 4 : now * 1.35;
     }
   });
 
@@ -131,7 +169,6 @@ export function PlayerAvatar() {
       name="player-avatar"
       position={[playerPos[0], getPlayerFootY(level, playerPos), playerPos[2]]}
     >
-      {/* Soft radial contact shadow responding subtly to walking hop & floating bob */}
       <mesh
         ref={shadowRef}
         geometry={SHARED_UNIT_PLANE_GEOM}
@@ -152,48 +189,41 @@ export function PlayerAvatar() {
       </mesh>
 
       <group ref={bodyRef}>
-        {/* Origami ivory cloak (faceted cone) */}
-        <mesh position={[0, 0.39, 0]} castShadow raycast={NOOP_RAYCAST}>
-          <coneGeometry args={[0.27, 0.68, 6]} />
-          <meshStandardMaterial
-            color="#FFF9EC"
-            roughness={0.72}
-            metalness={0.04}
-            flatShading
-          />
+        <mesh position={[0, 0.28, 0]} castShadow raycast={NOOP_RAYCAST} material={CREAM_MAT}>
+          <cylinderGeometry args={[0.13, 0.22, 0.42, 6]} />
         </mesh>
-
-        {/* Origami folded collar / hem ring */}
-        <mesh position={[0, 0.08, 0]} raycast={NOOP_RAYCAST}>
-          <cylinderGeometry args={[0.25, 0.28, 0.06, 6]} />
-          <meshStandardMaterial
-            color="#E8DEC8"
-            roughness={0.82}
-            metalness={0.05}
-            flatShading
-          />
+        <mesh position={[0, 0.43, 0]} castShadow raycast={NOOP_RAYCAST} material={IVORY_MAT}>
+          <cylinderGeometry args={[0.125, 0.205, 0.19, 6]} />
         </mesh>
-
-        {/* Warm-gold floating diamond lantern wick core */}
-        <mesh ref={coreRef} position={[0, 0.34, 0.14]} raycast={NOOP_RAYCAST}>
-          <octahedronGeometry args={[0.105, 0]} />
-          <meshStandardMaterial
-            color="#FFBE55"
-            emissive="#FFAE33"
-            emissiveIntensity={1.15}
-            roughness={0.25}
-            metalness={0.1}
-          />
+        {SKIRT_PANELS.map((p, idx) => (
+          <mesh key={idx} position={p.pos} rotation={p.rot} castShadow raycast={NOOP_RAYCAST} material={p.front ? CREAM_MAT : IVORY_MAT}>
+            <boxGeometry args={idx === 0 || idx === 3 ? [0.22, 0.26, 0.032] : [0.032, 0.26, 0.22]} />
+          </mesh>
+        ))}
+        <mesh position={[0, 0.335, 0]} raycast={NOOP_RAYCAST} material={OBI_MAT}>
+          <cylinderGeometry args={[0.175, 0.185, 0.055, 6]} />
         </mesh>
-
-        {/* Origami crown tip accent */}
-        <mesh position={[0, 0.74, 0]} raycast={NOOP_RAYCAST}>
-          <octahedronGeometry args={[0.065, 0]} />
-          <meshStandardMaterial
-            color="#C86D51"
-            roughness={0.6}
-            metalness={0.05}
-            flatShading
+        <mesh position={[0, 0.575, 0]} castShadow raycast={NOOP_RAYCAST} material={RIM_MAT}>
+          <cylinderGeometry args={[0.29, 0.33, 0.032, 8]} />
+        </mesh>
+        <mesh position={[0, 0.655, 0]} castShadow raycast={NOOP_RAYCAST} material={IVORY_MAT}>
+          <coneGeometry args={[0.31, 0.155, 8]} />
+        </mesh>
+        <mesh position={[0, 0.745, 0]} raycast={NOOP_RAYCAST} material={OBI_MAT}>
+          <octahedronGeometry args={[0.052, 0]} />
+        </mesh>
+        <mesh ref={coreRef} position={[0, 0.36, 0.17]} raycast={NOOP_RAYCAST} material={WICK_MAT}>
+          <octahedronGeometry args={[0.095, 0]} />
+        </mesh>
+        <mesh geometry={SHARED_UNIT_PLANE_GEOM} position={[0, 0.36, 0.17]} scale={[0.42, 0.42, 1]} raycast={NOOP_RAYCAST}>
+          <meshBasicMaterial
+            color="#FFD97D"
+            map={shadowTex ?? undefined}
+            transparent
+            opacity={0.28}
+            blending={THREE.AdditiveBlending}
+            depthWrite={false}
+            side={THREE.DoubleSide}
           />
         </mesh>
       </group>

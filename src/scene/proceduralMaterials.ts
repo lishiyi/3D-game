@@ -10,11 +10,14 @@ export interface PbrTextureSet {
 const cache: {
   gypsum?: PbrTextureSet;
   terracotta?: PbrTextureSet;
-  inkstone?: PbrTextureSet;
   brass?: PbrTextureSet;
+  wood?: PbrTextureSet;
+  pebbleBed?: THREE.CanvasTexture;
+  brassDial?: THREE.CanvasTexture;
   contactShadow?: THREE.CanvasTexture;
   opticalFlare?: THREE.CanvasTexture;
   brassMat?: Record<string, THREE.MeshStandardMaterial>;
+  fresnelCrystal?: Record<'prism' | 'splitter', THREE.ShaderMaterial>;
 } = {};
 
 export function hashInt(n: number): number {
@@ -34,12 +37,12 @@ export function hash3D(x: number, y: number, z: number, seed: number): number {
   );
 }
 
-const smoothstep = (e0: number, e1: number, x: number): number => {
+export const smoothstep = (e0: number, e1: number, x: number): number => {
   const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
   return t * t * (3 - 2 * t);
 };
 
-function valueNoise2D(u: number, v: number, freq: number, seed: number): number {
+export function valueNoise2D(u: number, v: number, freq: number, seed: number): number {
   const gx = u * freq;
   const gy = v * freq;
   const ix = Math.floor(gx);
@@ -83,7 +86,7 @@ function toTex(
   return tex;
 }
 
-function buildPbrTriple(
+export function buildPbrTriple(
   size: number,
   wrap: THREE.Wrapping,
   fn: (u: number, v: number, px: number, py: number) => [number, number, number, number, number],
@@ -152,23 +155,6 @@ export function getTerracottaTextureSet(): PbrTextureSet | null {
     return [base + 3, base - 1, base - 4, 128 + clay * 30 + grit * 28 + mineral * 1.4 - (1 - ao) * 42, 204 + clay * 18 + grit * 14 + (1 - ao) * 24];
   });
   if (set) cache.terracotta = set;
-  return set;
-}
-
-/** 256x256 matte inkstone with carved veins & subtle luminous chamfered edge rim. */
-export function getInkstoneTextureSet(): PbrTextureSet | null {
-  if (cache.inkstone) return cache.inkstone;
-  const set = buildPbrTriple(256, THREE.ClampToEdgeWrapping, (u, v, px, py) => {
-    const edge = Math.min(u, 1 - u, v, 1 - v);
-    const bevel = smoothstep(0.015, 0.042, edge) * (1 - smoothstep(0.048, 0.09, edge));
-    const rim = 0.86 + 0.14 * smoothstep(0, 0.025, edge);
-    const vein = Math.sin((u * 3.5 + v * 2.2) * Math.PI + valueNoise2D(u, v, 12, 109) * 3.2);
-    const st = valueNoise2D(u, v, 32, 127) - 0.5;
-    const gr = hash2D(px, py, 139) - 0.5;
-    const base = (224 + st * 14 + gr * 8 + vein * 5 + bevel * 28) * rim;
-    return [base - 2, base, base + 4, 128 + st * 24 + gr * 14 + bevel * 22, 212 - bevel * 64 + st * 16 + gr * 8];
-  });
-  if (set) cache.inkstone = set;
   return set;
 }
 
@@ -270,3 +256,150 @@ export function getMicroTintedColor(baseHex: string, pos: Coord3D, strength = 0.
 }
 
 export const SHARED_UNIT_PLANE_GEOM = new THREE.PlaneGeometry(1, 1);
+
+/** Shared unit hexagonal tapered basalt column geometry (1 draw call via InstancedMesh). */
+export const SHARED_HEX_BASALT_GEOM = new THREE.CylinderGeometry(1, 0.82, 1, 6);
+
+/** Shared unit faceted cloud-pad polyhedron for Japanese bonsai black pines & moss rocks. */
+export const SHARED_CLOUD_PAD_GEOM = new THREE.SphereGeometry(1, 6, 4);
+
+/** 128x128 directional walnut/ebony lacquer wood grain PBR maps. */
+export function getWoodTextureSet(): PbrTextureSet | null {
+  if (cache.wood) return cache.wood;
+  const set = buildPbrTriple(128, THREE.RepeatWrapping, (u, v, px, py) => {
+    const warp = valueNoise2D(u * 0.5, v, 8, 251) * 0.35;
+    const rings = Math.sin((v * 14 + warp * 4.5) * Math.PI * 2) * 0.5 + 0.5;
+    const fiber = valueNoise2D(u * 0.25, v, 32, 263) - 0.5;
+    const fine = hash2D(px >> 2, py, 277) - 0.5;
+    const lum = 228 + rings * 22 + fiber * 16 + fine * 8;
+    return [lum + 4, lum, lum - 5, 128 + rings * 24 + fiber * 18, 122 + (1 - rings) * 32 + fiber * 14];
+  });
+  if (set) cache.wood = set;
+  return set;
+}
+
+/** 128x128 deterministic dark-teal submerged river pebble bed texture for dual-layer ponds. */
+export function getPebbleBedTexture(): THREE.CanvasTexture | null {
+  if (cache.pebbleBed) return cache.pebbleBed;
+  const c = makeCanvas(128);
+  if (!c) return null;
+  const { ctx } = c;
+  ctx.fillStyle = '#244547';
+  ctx.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 64; i += 1) {
+    const px = hashInt(i * 5 + 311) * 128;
+    const py = hashInt(i * 5 + 313) * 128;
+    const rx = 4 + hashInt(i * 5 + 317) * 7;
+    const ry = 3 + hashInt(i * 5 + 331) * 5;
+    const rot = hashInt(i * 5 + 337) * Math.PI;
+    const shade = Math.round(52 + hashInt(i * 5 + 347) * 44);
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(rot);
+    ctx.fillStyle = `rgb(${shade - 10}, ${shade + 12}, ${shade + 14})`;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(205, 238, 235, 0.16)';
+    ctx.beginPath();
+    ctx.ellipse(-rx * 0.25, -ry * 0.25, rx * 0.45, ry * 0.35, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  const tex = toTex(c.canvas, true, THREE.RepeatWrapping);
+  tex.repeat.set(2, 2);
+  cache.pebbleBed = tex;
+  return tex;
+}
+
+/** 128x128 precision brass compass/graduation dial ring texture for prism & splitter bases. */
+export function getBrassDialTexture(): THREE.CanvasTexture | null {
+  if (cache.brassDial) return cache.brassDial;
+  const c = makeCanvas(128);
+  if (!c) return null;
+  const { ctx } = c;
+  ctx.clearRect(0, 0, 128, 128);
+  ctx.translate(64, 64);
+  ctx.strokeStyle = 'rgba(255, 232, 168, 0.72)';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.arc(0, 0, 56, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(84, 58, 22, 0.55)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.arc(0, 0, 48, 0, Math.PI * 2);
+  ctx.stroke();
+  for (let i = 0; i < 36; i += 1) {
+    const a = (i / 36) * Math.PI * 2;
+    const major = i % 9 === 0;
+    const mid = i % 3 === 0;
+    const r0 = major ? 44 : mid ? 48 : 51;
+    const r1 = 56;
+    ctx.strokeStyle = major ? 'rgba(255, 240, 190, 0.92)' : 'rgba(92, 64, 24, 0.72)';
+    ctx.lineWidth = major ? 2.4 : 1.3;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0);
+    ctx.lineTo(Math.cos(a) * r1, Math.sin(a) * r1);
+    ctx.stroke();
+  }
+  cache.brassDial = toTex(c.canvas, true);
+  return cache.brassDial;
+}
+
+const FRESNEL_CRYSTAL_VERT =
+  'varying vec3 vN,vV;void main(){vN=normalize(normalMatrix*normal);vec4 mv=modelViewMatrix*vec4(position,1.);vV=normalize(-mv.xyz);gl_Position=projectionMatrix*mv;}';
+
+const FRESNEL_CRYSTAL_FRAG =
+  'uniform vec3 uBase,uRim,uSheen;uniform float uOpacity,uPower;varying vec3 vN,vV;void main(){vec3 n=normalize(vN);vec3 v=normalize(vV);float ndv=abs(dot(n,v));float f=pow(1.-clamp(ndv,0.,1.),uPower);float topSpec=pow(clamp(dot(n,normalize(vec3(.3,.85,.45))),0.,1.),4.)*.35;vec3 col=mix(uBase,uRim,clamp(f*.88+.08,0.,1.))+uSheen*topSpec;float a=clamp(uOpacity+f*.34,0.,0.96);gl_FragColor=vec4(col,a);\n#include <colorspace_fragment>\n}';
+
+/** Lightweight cached Fresnel rim-glow ShaderMaterial for glazed L-prism & T-splitter crystals. */
+export function getSharedFresnelCrystalMaterial(variant: 'prism' | 'splitter'): THREE.ShaderMaterial {
+  cache.fresnelCrystal ??= {} as Record<'prism' | 'splitter', THREE.ShaderMaterial>;
+  if (cache.fresnelCrystal[variant]) return cache.fresnelCrystal[variant];
+  const isPrism = variant === 'prism';
+  const mat = new THREE.ShaderMaterial({
+    vertexShader: FRESNEL_CRYSTAL_VERT,
+    fragmentShader: FRESNEL_CRYSTAL_FRAG,
+    uniforms: {
+      uBase: { value: new THREE.Color(isPrism ? '#5BD4C9' : '#40CED9') },
+      uRim: { value: new THREE.Color(isPrism ? '#E2FFF9' : '#E6FEFF') },
+      uSheen: { value: new THREE.Color(isPrism ? '#B8FFF6' : '#C6FCFF') },
+      uOpacity: { value: isPrism ? 0.56 : 0.62 },
+      uPower: { value: 1.9 },
+    },
+    transparent: true,
+    depthWrite: false,
+  });
+  cache.fresnelCrystal[variant] = mat;
+  return mat;
+}
+
+/** Shared sloped trapezoid cheek-wall (stringer) geometry matching TerracottaStairTile (+X ascent). */
+function buildStairStringerGeometry(): THREE.BufferGeometry {
+  const hw = 0.028;
+  const p: Array<[number, number]> = [[-0.5, 0], [0.5, 0], [0.5, 1.02], [-0.5, 0.35]];
+  const pos: number[] = [];
+  const uvs: number[] = [];
+  const q = (a: number[], b: number[], c: number[], d: number[]) => {
+    for (const v of [a, b, c, a, c, d]) {
+      pos.push(v[0]!, v[1]!, v[2]!);
+      uvs.push(v[0]! + 0.5, v[1]!);
+    }
+  };
+  q([p[0]![0], p[0]![1], hw], [p[1]![0], p[1]![1], hw], [p[2]![0], p[2]![1], hw], [p[3]![0], p[3]![1], hw]);
+  q([p[1]![0], p[1]![1], -hw], [p[0]![0], p[0]![1], -hw], [p[3]![0], p[3]![1], -hw], [p[2]![0], p[2]![1], -hw]);
+  for (let i = 0; i < 4; i += 1) {
+    const [x0, y0] = p[i]!;
+    const [x1, y1] = p[(i + 1) % 4]!;
+    q([x0, y0, -hw], [x1, y1, -hw], [x1, y1, hw], [x0, y0, hw]);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  g.computeVertexNormals();
+  return g;
+}
+
+export const SHARED_STAIR_STRINGER_GEOM = buildStairStringerGeometry();
+

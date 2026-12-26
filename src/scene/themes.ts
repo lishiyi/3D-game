@@ -27,11 +27,16 @@ export interface SceneTheme {
   fillColor: string;
   basaltUpper: string;
   basaltLower: string;
+  woodFrame: string;
   pondColor: string;
+  pondBed: string;
   pondEmissive: string;
   pondEmissiveBase: number;
   pondRipple: string;
+  wetSand: string;
   sandTint: string;
+  mossColor: string;
+  gardenStone: string;
   solidMainA: string;
   solidMainB: string;
   solidTrim: string;
@@ -109,11 +114,16 @@ export const SCENE_THEMES: Record<ThemeId, SceneTheme> = {
     fillColor: '#EEF3F7',
     basaltUpper: '#3A3D42',
     basaltLower: '#2D3035',
+    woodFrame: '#3E2A20',
     pondColor: '#7BA7A3',
+    pondBed: '#2C5152',
     pondEmissive: '#4C7D79',
     pondEmissiveBase: 0.08,
     pondRipple: '#D5EFEA',
+    wetSand: '#C9BFA9',
     sandTint: '#E3DDD1',
+    mossColor: '#5B8052',
+    gardenStone: '#7B827C',
     solidMainA: '#F4F1EA',
     solidMainB: '#EFECE3',
     solidTrim: '#D8CFC2',
@@ -189,11 +199,16 @@ export const SCENE_THEMES: Record<ThemeId, SceneTheme> = {
     fillColor: '#B599C4',
     basaltUpper: '#30262E',
     basaltLower: '#221B22',
+    woodFrame: '#2C1E23',
     pondColor: '#6D7A8A',
+    pondBed: '#2B3548',
     pondEmissive: '#4A435C',
     pondEmissiveBase: 0.14,
     pondRipple: '#F5CBA7',
+    wetSand: '#AE8D7A',
     sandTint: '#D8B7A2',
+    mossColor: '#4B6B4D',
+    gardenStone: '#65606A',
     solidMainA: '#E8CFC0',
     solidMainB: '#DEC3B3',
     solidTrim: '#B99888',
@@ -269,11 +284,16 @@ export const SCENE_THEMES: Record<ThemeId, SceneTheme> = {
     fillColor: '#6EB6C7',
     basaltUpper: '#1C2230',
     basaltLower: '#131823',
+    woodFrame: '#1D2230',
     pondColor: '#3B6678',
+    pondBed: '#162F3F',
     pondEmissive: '#244A5C',
     pondEmissiveBase: 0.22,
     pondRipple: '#9FE3EB',
+    wetSand: '#748596',
     sandTint: '#9AA8B8',
+    mossColor: '#3B645A',
+    gardenStone: '#546474',
     solidMainA: '#CDD6E3',
     solidMainB: '#C1CCD9',
     solidTrim: '#8E9CB0',

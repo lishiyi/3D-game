@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import {
@@ -6,13 +6,16 @@ import {
   useGameStore,
   type DebugCameraPreset,
 } from '../store/useGameStore';
-import { AtmosphereParticles } from './AtmosphereParticles';
 import { BeamRenderer } from './BeamRenderer';
 import { DioramaBoard } from './DioramaBoard';
 import { InteractiveLayer } from './InteractiveLayer';
 import { PlayerAvatar } from './PlayerAvatar';
 import { computeAdaptiveZoom, getBoardMetrics, NOOP_RAYCAST, pointerGesture } from './sceneUtils';
 import { getSceneTheme, type SceneTheme } from './themes';
+
+const LazyAtmosphereParticles = lazy(() =>
+  import('./AtmosphereParticles').then((m) => ({ default: m.AtmosphereParticles })),
+);
 
 function needsDebugBridge(): boolean {
   if (import.meta.env.DEV) return true;
@@ -483,7 +486,9 @@ export function GameCanvas() {
         <DioramaBoard />
         <InteractiveLayer />
         <BeamRenderer />
-        <AtmosphereParticles />
+        <Suspense fallback={null}>
+          <LazyAtmosphereParticles />
+        </Suspense>
         <PlayerAvatar />
       </Canvas>
     </div>
