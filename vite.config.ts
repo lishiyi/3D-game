@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import { VitePWA } from 'vite-plugin-pwa';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const THREE_SLIM_PATH = path.resolve(__dirname, 'src/scene/three-slim.ts');
@@ -54,6 +55,24 @@ export default defineConfig({
     appVersionManifestPlugin(APP_VERSION, APP_BUILT_AT),
     react(),
     tailwindcss(),
+    VitePWA({
+      registerType: 'prompt',
+      injectRegister: null,
+      manifest: false,
+      workbox: {
+        cacheId: 'helio-terrarium',
+        cleanupOutdatedCaches: true,
+        globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}'],
+        globIgnores: ['**/version.json'],
+        navigateFallback: 'index.html',
+        runtimeCaching: [
+          {
+            urlPattern: /\/version\.json(?:\?.*)?$/i,
+            handler: 'NetworkOnly',
+          },
+        ],
+      },
+    }),
   ],
   esbuild: {
     legalComments: 'none',

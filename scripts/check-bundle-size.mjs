@@ -146,4 +146,79 @@ if (firstLoadGzipKb > BUDGET_KB) {
   process.exit(1);
 }
 
-console.log('\nPASS: First-load JS gzip is within budget.');
+console.log('\n=== PWA Artifact Audit (dist/sw.js & dist/version.json) ===');
+const VERSION_JSON = path.join(DIST_DIR, 'version.json');
+const SW_JS = path.join(DIST_DIR, 'sw.js');
+
+if (!fs.existsSync(VERSION_JSON)) {
+  console.error(`FAIL: Missing ${VERSION_JSON}.`);
+  process.exit(1);
+}
+
+let versionManifest;
+try {
+  versionManifest = JSON.parse(fs.readFileSync(VERSION_JSON, 'utf8'));
+} catch (err) {
+  console.error(`FAIL: Invalid JSON in ${VERSION_JSON}:`, err);
+  process.exit(1);
+}
+if (
+  typeof versionManifest?.version !== 'string' ||
+  versionManifest.version.trim().length === 0 ||
+  typeof versionManifest?.builtAt !== 'string'
+) {
+  console.error(`FAIL: ${VERSION_JSON} must contain non-empty "version" and "builtAt" fields.`);
+  process.exit(1);
+}
+
+if (!fs.existsSync(SW_JS)) {
+  console.error(`FAIL: Missing ${SW_JS}.`);
+  process.exit(1);
+}
+
+const swContent = fs.readFileSync(SW_JS, 'utf8');
+const precacheMatch = swContent.match(/precacheAndRoute\(\[([\s\S]*?)\]/);
+if (!precacheMatch) {
+  console.error('FAIL: dist/sw.js is missing precacheAndRoute([...]).');
+  process.exit(1);
+}
+
+const precacheBlock = precacheMatch[1] ?? '';
+const pwaChecks = [
+  {
+    ok: /prefix\s*:\s*["']helio-terrarium["']/.test(swContent),
+    message: 'dist/sw.js must isolate caches with prefix "helio-terrarium".',
+  },
+  {
+    ok: swContent.includes('cleanupOutdatedCaches'),
+    message: 'dist/sw.js must enable cleanupOutdatedCaches().',
+  },
+  {
+    ok: swContent.includes('SKIP_WAITING') && !/,\s*self\.skipWaiting\(\)/.test(swContent),
+    message: 'dist/sw.js must use prompt-based SKIP_WAITING activation (no autoUpdate skipWaiting).',
+  },
+  {
+    ok: !precacheBlock.includes('version.json'),
+    message: 'dist/sw.js must NOT precache version.json.',
+  },
+  {
+    ok: /version\\\.json[\s\S]{0,80}NetworkOnly/.test(swContent),
+    message: 'dist/sw.js must route version.json through NetworkOnly.',
+  },
+  {
+    ok: /createHandlerBoundToURL\(["']index\.html["']\)/.test(swContent),
+    message: 'dist/sw.js must configure relative navigateFallback "index.html".',
+  },
+];
+
+for (const check of pwaChecks) {
+  if (!check.ok) {
+    console.error(`FAIL: ${check.message}`);
+    process.exit(1);
+  }
+}
+
+console.log(
+  `  version.json: v${versionManifest.version} | sw.js: ${(fs.statSync(SW_JS).size / 1024).toFixed(2)} KB (cacheId=helio-terrarium, prompt mode, version.json=NetworkOnly)`,
+);
+console.log('\nPASS: First-load JS gzip and PWA offline artifacts passed all checks.');

@@ -16,6 +16,7 @@ export default defineConfig({
     viewport: { width: 390, height: 844 },
     deviceScaleFactor: 1,
     screenshot: 'only-on-failure',
+    serviceWorkers: 'block',
     launchOptions: {
       args: [
         '--use-gl=angle',

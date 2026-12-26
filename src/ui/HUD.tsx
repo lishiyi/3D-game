@@ -62,7 +62,7 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
   const [levelDrawerOpen, setLevelDrawerOpen] = useState(false);
   const activeLevelBtnRef = useRef<HTMLButtonElement | null>(null);
   const isMuted = useSyncExternalStore(subscribeAudioMute, isAudioMuted, () => true);
-  const { currentVersion, availableVersion, manualStatus, checkNow, applyUpdate } =
+  const { currentVersion, hasUpdate, manualStatus, checkNow, applyUpdate } =
     useAppUpdate();
 
   // Auto-scroll active level into view when opening the 10-level drawer
@@ -202,7 +202,7 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
           </div>
         </header>
 
-        {availableVersion && (
+        {hasUpdate && (
           <div className="flex justify-center">
             <button
               type="button"
@@ -459,12 +459,12 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
                   </a>
                 )}
               </div>
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-mono text-[10px] text-[#8C8275]">
                   v{currentVersion}
                 </span>
-                <div className="flex items-center gap-2">
-                  {availableVersion && (
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  {hasUpdate && (
                     <button
                       type="button"
                       onClick={applyUpdate}
@@ -476,6 +476,15 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
                   {manualStatus === 'up-to-date' && (
                     <span role="status" className="text-[11px] font-medium text-[#189E8E]">
                       已是最新版本
+                    </span>
+                  )}
+                  {manualStatus === 'offline' && (
+                    <span
+                      role="status"
+                      data-testid="update-offline-status"
+                      className="text-[11px] font-medium text-[#8C5A2B]"
+                    >
+                      当前离线，已启用本地缓存游玩
                     </span>
                   )}
                   <button

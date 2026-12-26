@@ -11,7 +11,7 @@
 - **Media & screenshot hygiene**: Delegate bulk screenshot/QA checks to a read-only subagent returning text-only findings; compact context before switching back to heavy coding.
 
 ## 2. Architecture Map
-- `plan.md` — Master design & phase roadmap (v1.4: Phase 1 + Phase 2A/2B + Phase 3A audio/atmosphere done; next: Phase 3B offline PWA).
+- `plan.md` — Master design & phase roadmap (v1.0 complete: Phase 1–3B all shipped; Sundial deferred to v1.1+ candidate).
 - `src/main.tsx`, `src/App.tsx`, `src/index.css` — React entry (default 3D view; `?debug=1` lazy-loads 2D debug/editor), iOS audio unlock listeners, `vite:preloadError` fallback, iOS safe-area & `touch-action: none` styles.
 - `src/core/` — 100% pure TypeScript logic (strictly zero React / Zustand / Three.js / DOM globals; enforced by `.agents/hooks.json`): `types.ts`, `grid.ts`, `optics.ts`, `pathfinding.ts`, `engine.ts`, `solver.ts`.
 - `src/audio/synth.ts` — Pure Web Audio API pentatonic synthesizer (zero external audio assets, soft limiter, iOS gesture `AudioContext` unlock, `helio-terrarium:muted` persistence, `?testMode=1` silent no-op).
@@ -20,9 +20,9 @@
 - `src/store/useGameStore.ts` — Zustand state: pre-pathfinding Undo snapshots, animation queue (`prismAnim`, `splitterAnim`, `liftAnims`, `playerLiftAnim`, `blockAnims`), action/win/reject SFX hooks, `isIdle`, camera commands, deterministic mode, async/sync dead-end check, disambiguation, star persistence.
 - `src/scene/` — R3F 3D diorama: `GameCanvas.tsx` (with victory slow orbit), `DioramaBoard.tsx` (raked white sand & celadon water shimmer), `InteractiveLayer.tsx` (bridge spring/ripple transitions), `Phase2Mechanisms.tsx` (`SplitterMesh`, `LightLiftMesh`), `BeamRenderer.tsx`, `AtmosphereParticles.tsx` (single-draw-call golden dust motes), `PlayerAvatar.tsx`, `sceneUtils.ts`, `three-slim.ts`, `debugBridge.ts`.
 - `src/debug/` — Lazy-loaded (`?debug=1`) 2D layered playtest (`Debug2DView.tsx`, `DebugGlyphs.tsx`) & level editor (`LevelEditorPanel.tsx`).
-- `src/ui/` — Directly-bundled iOS thumb HUD (`HUD.tsx`, top safe-area mute toggle, 3-chapter 10-level drawer & total star counter), `useAppUpdate.ts`, and `WinModal.tsx`.
+- `src/ui/` — Directly-bundled iOS thumb HUD (`HUD.tsx`, top safe-area mute toggle, 3-chapter 10-level drawer & total star counter), `useAppUpdate.ts` (dual-signal `version.json` + manual `virtual:pwa-register` SW lifecycle with offline fallback), and `WinModal.tsx`.
 - `public/` — Static iOS Standalone PWA manifest (`manifest.webmanifest`) and icons (`icon.svg`, `apple-touch-icon.png`).
-- `tests/` — Vitest unit & solver gate suites: `tests/core/` (`optics.test.ts`, `engine.test.ts`, `levels.solver.test.ts`) and `tests/audio/synth.test.ts`.
+- `tests/` — Vitest unit & solver gate suites: `tests/core/` (`optics.test.ts`, `engine.test.ts`, `levels.solver.test.ts`), `tests/audio/synth.test.ts`, and `tests/ui/useAppUpdate.test.ts`.
 - `e2e/visual-and-input.spec.ts` & `playwright.config.ts` — SwiftShader WebGL E2E (`?testMode=1` deterministic L01–L10 screenshots, 390×844 real pointer drag/click win, 10-level chapter drawer, and mute toggle persistence/isolation).
 - `.github/workflows/deploy.yml` — CI (`typecheck`, `lint`, `test`, `build`, `check:bundle`, `test:e2e`) and GitHub Pages deploy on `main`.
 - `.agents/` — Cloud VM bootstrap (`environment.json`), `src/core/` purity hook (`hooks.json`), and project skills (`level-authoring`, `verify-and-ship`).
@@ -31,7 +31,7 @@
 - **No hardcoded tunable numbers in tests**: Import `MAX_FIXED_POINT_ROUNDS`, `TWO_STAR_MARGIN`, and `DEFAULT_MAX_VISITED_STATES` from `src/core/types.ts`.
 - **Pure core boundary**: Never import React, Zustand, Three.js, or access DOM globals (`window`, `document`, `localStorage`) inside `src/core/`.
 - **Deterministic tests**: Seed/mock RNG and clocks; E2E uses `?testMode=1` (frozen ambient clock `t=0`, `dpr=1`) and `window.__GAME_DEBUG__.waitForIdle()`.
-- **Bundle & caching budget**: Keep true first-load JS gzip `<= 300 KB` in Phase 1B+ (`npm run check:bundle`, excluding lazy chunks) and never lazy-load `WinModal` (avoid heavy `@react-three/drei` imports on first load). Phase 1 relies on Vite asset hashes + `vite:preloadError`; offline PWA (`vite-plugin-pwa` with `helio-terrarium-`) is deferred to Phase 3.
+- **Bundle & offline PWA budget**: Keep true first-load JS gzip `<= 300 KB` (`npm run check:bundle`, excluding lazy chunks) and never lazy-load `WinModal`. `vite-plugin-pwa` uses `registerType: 'prompt'`, `injectRegister: null` (registered manually only outside DEV/`?testMode=1`), `manifest: false`, Workbox `cacheId: 'helio-terrarium'`, `version.json` excluded from precache & routed `NetworkOnly`, and `scripts/check-bundle-size.mjs` audits both bundle size and `dist/sw.js` invariants.
 
 ## 4. Verification Ladder (Auto-Push & Deploy)
 1. **Sync before edits & push**: Run `git pull --rebase` before starting edits and again before pushing.

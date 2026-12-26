@@ -5,15 +5,15 @@
 ## 在线试玩
 
 - **GitHub Pages**：<https://lishiyi.github.io/3D-game/>
-- **iOS 全屏体验（推荐）**：在 iOS Safari 中打开试玩链接 → 点击底部「分享」按钮 → 选择「添加到主屏幕」，即可作为独立全屏应用启动（已适配安全区与防误触手势）。
+- **iOS 全屏离线体验（推荐）**：在 iOS Safari 中打开试玩链接并完整加载一次 → 点击底部「分享」按钮 → 选择「添加到主屏幕」，即可作为独立全屏 PWA 启动，**支持飞行模式完全离线畅玩**（已适配安全区与防误触手势）。
 
 ## 核心机制与工程特性
 
-- **纯逻辑核心层（`src/core/`）**：零 React / Three.js / DOM 依赖的纯 TypeScript 光学引擎与网格状态机，支持多轮不动点光学结算、推石与 4 朝向 L 型棱镜反射。
-- **宏动作 BFS 自动验关（`src/core/solver.ts`）**：内置三态死局判定与最优步数求解器，作为单元测试门禁自动校验所有关卡的可解性与星级步数基线。
+- **完整 10 关三章节递进战役（`src/levels/`）**：涵盖「初窥光影（L01–L03）」「分流浮升（L04–L07）」「枯山纵深（L08–L10）」十道精雕箱庭谜题，支持 4 朝向 L 型折光棱镜、双面楔形 T 型分光镜、墨玉遮光石推落/搬运、光藤桥/幽影桥与光感升降台联动，内置章节选关抽屉与 30 星总进度统计。
+- **纯逻辑核心层与异步 BFS 验关（`src/core/` & `src/workers/`）**：零 React / Three.js / DOM 依赖的纯 TypeScript 光学引擎与 16 轮不动点状态机；内置完备三态宏动作 BFS 求解器（Web Worker 异步后台运行，不阻塞主线程渲染），作为 Vitest 单测门禁自动验证全部 10 关 100% 可解与三星步数基线。
 - **程序化低模 + 枯山水微缩光影（`src/scene/`）**：基于 React Three Fiber 与 Three.js 轻量别名裁剪构建，零外部模型/贴图资产，包含确定性白砂耙纹与同心波纹、浅青水池光泽微波动效、折光金尘 `InstancedMesh` 粒子、桥体凝实/消散 Spring 波纹及通关仪式感镜头缓绕，首屏 JS gzip 严格控制在 `<= 300 KB`。
 - **纯 Web Audio API 五声音阶实时合成器（`src/audio/synth.ts`）**：零外部音频文件，实时合成木琴脚步、玻璃风铃转镜/分光镜、石块滑擦落石、光藤/幽影桥共鸣、升降台石柱滑音与通关琶音和弦，支持 iOS Safari 主屏幕首次触摸自动解锁 `AudioContext` 与顶部安全区一键静音持久化。
-- **轻量级 `version.json` 自动更新检测**：每次构建自动生成版本清单，前端在切回前台或加载时检测新版本并提示平滑刷新，同时保留当前关卡进度。
+- **安全离线 PWA 与非侵入式更新（`vite-plugin-pwa` + `version.json`）**：Workbox 缓存强制带 `helio-terrarium-` 前缀防同源污染，`version.json` 排除预缓存并走 `NetworkOnly`；采用 `registerType: 'prompt'` 绝不静默打断解谜，SW `needRefresh` 与 `version.json` 双信号合一提示「发现新版本 · 点击更新」，刷新后自动保留当前关卡，离线检查更新时优雅提示本地缓存状态。
 
 ## 本地开发与验证
 
@@ -29,7 +29,7 @@ npm run typecheck
 npm run lint
 npm run test -- --reporter=dot
 
-# 生产构建与首屏 JS gzip 包体预算校验（<= 300 KB）
+# 生产构建与首屏 JS gzip + PWA 产物校验（<= 300 KB）
 npm run build
 npm run check:bundle
 
@@ -42,11 +42,11 @@ npm run test:e2e
 
 本地开发模式下访问 `http://localhost:5173/?debug=1`（按需懒加载，不计入首屏包体），可打开 2D 分层光路调试视图与内置关卡编辑器，支持实时编辑布局与导出 JSON。
 
-## 开发进度
+## 开发进度（v1.0 终版已收官）
 
 - [x] **Phase 1A**：纯 TS 光学与推箱核心引擎、宏动作 BFS 自动验关、2D 调试视图与关卡编辑器、L01–L03 教学关。
 - [x] **Phase 1B**：R3F 3D 正交箱庭渲染、iOS 拇指 HUD 与主屏幕适配、`version.json` 轻量更新检测、首屏包体预算校验、Playwright SwiftShader E2E 与 GitHub Actions 全自动门禁部署。
 - [x] **Phase 2A**：T 型分光镜与光感升降台核心机制、Web Worker 异步后台求解、L04–L05 新机制教学关。
 - [x] **Phase 2B**：L06–L10 五个高阶创意关卡（完整 10 关主线战役）、三章节选关抽屉与总星数统计、全量 10 关 Vitest 与 Playwright E2E 门禁。
 - [x] **Phase 3A**：纯 Web Audio API 五声音阶实时合成器与静音开关、白砂同心耙纹升级、浅青水池微波动效、折光金尘粒子、桥体凝实/消散 Spring 波纹与通关镜头缓绕。
-- [ ] **Phase 3B（规划中）**：`vite-plugin-pwa` 离线支持与增量缓存策略。
+- [x] **Phase 3B**：`vite-plugin-pwa` 安全离线 PWA 缓存（`helio-terrarium-` 前缀隔离、`registerType: 'prompt'`、`version.json` `NetworkOnly`）、双信号更新胶囊与离线友好提示，完成 v1.0 终版发布。

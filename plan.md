@@ -1,6 +1,6 @@
 # 《棱镜枯山水》（Helio-Terrarium）项目设计开发计划（plan.md）
 
-> **文档状态**：已修订（v1.4，Phase 1A/1B 及 CI 门禁已收官；锁定 Phase 2 分光棱镜与光感升降台契约、L04–L10 蓝图与 Phase 2A/2B 拆期）  
+> **文档状态**：v1.0 终版收官（Phase 1A/1B、Phase 2A/2B、Phase 3A/3B 全部完成并上线；日晷仪列为后续 v1.1+ 扩展备选）  
 > **目标平台**：**iOS 手机主屏幕模式（Safari 添加至主屏幕 / Standalone PWA）为核心优先平台**，兼顾桌面端与 Android，GitHub Pages 纯静态托管  
 > **核心定位**：日式枯山水 × 极简几何微缩箱庭 × 离散 3D 光影实体化寻路解谜  
 
@@ -15,7 +15,7 @@
 | 维度 | 约束规范 |
 | :--- | :--- |
 | **前端与 3D 栈** | `Vite + React + TypeScript + Tailwind CSS + Three.js + @react-three/fiber + @react-three/drei + Zustand + Vitest + Playwright` |
-| **静态部署与精简构建** | GitHub Pages 纯静态托管（无后端、无 `COOP/COEP` 响应头），Vite 配置 `base: './'` 相对路径加载；Phase 1/2 不手写 Service Worker，依赖 Vite 哈希构建 + `dist/version.json` 轻量更新提示（用户点击更新 + `localStorage` 保留当前关卡）+ `vite:preloadError` 兜底；离线缓存后置至 Phase 3 使用 `vite-plugin-pwa` 并强制加 `helio-terrarium-` 前缀防同源污染 |
+| **静态部署与离线 PWA** | GitHub Pages 纯静态托管（无后端、无 `COOP/COEP` 响应头），Vite 配置 `base: './'` 相对路径加载；已接入 `vite-plugin-pwa`（`registerType: 'prompt'`、`injectRegister: null` 仅在非 DEV 且非 `?testMode=1` 下手动注册、`manifest: false` 复用 `public/manifest.webmanifest`、Workbox `cacheId: 'helio-terrarium'` 严防同源污染、`version.json` 排除预缓存并走 `NetworkOnly`、`navigateFallback: 'index.html'`），与 `dist/version.json` 双信号合一驱动非侵入式更新胶囊 + `localStorage` 保留当前关卡 + `vite:preloadError` 兜底 |
 | **首屏包体预算** | 限制**真实首屏加载 JS 的 gzip 总量**（`npm run check:bundle` 解析 `dist/index.html` 引用，排除懒加载 chunk）：Phase 1B+ 保持 **`<= 300 KB gzip`**；仅对开发态面板（`Debug2DView` / `LevelEditorPanel`）按需懒加载，`WinModal` 直接打包不拆分 |
 | **iOS 主屏幕模式适配** | 配置 `manifest.webmanifest`（`display: standalone`）、`apple-mobile-web-app-capable`、`viewport-fit=cover` 与 `apple-touch-icon`；HUD 适配 `env(safe-area-inset-*)`；画布禁用橡皮筋回弹、双击放大与长按弹窗；WebGL `dpr` 锁定 `[1, 2]`；正式版默认隐藏 2D 调试入口与 `window.__GAME_DEBUG__`（仅 DEV / `?debug=1` / `?testMode=1` 启用） |
 | **架构解耦原则** | `src/core/` 为 **100% 纯 TypeScript 逻辑层**（严禁引入 React / Zustand / Three.js / DOM API，由 `.agents/hooks.json` 自动拦截守护）；`src/scene/` 与 `src/ui/` 仅消费状态并执行平滑插值动画 |
@@ -259,29 +259,29 @@ z\x 0 1 2 3 4 5 6             z\x 0 1 2 3 4 5 6               z\x 0 1 2 3 4 5 6
 ### Phase 1A & Phase 1B（✅ 已完成并上线）
 * 已完成纯 TS 内核、完备三态 BFS 验关、L01–L03、2D 调试/编辑器、3D 正交微缩箱庭、iOS 主屏幕安全区与单手 HUD、`localStorage` 关卡记忆 + `version.json` 非侵入式更新胶囊、真实首屏包体校验（`<= 300 KB gzip`）与 GitHub Actions 全量 Playwright E2E 自动部署门禁。
 
-### Phase 2A：新机关内核（分光镜 + 升降台）、异步 Worker 与 L04–L05（当前开工阶段）
+### Phase 2A：新机关内核（分光镜 + 升降台）、异步 Worker 与 L04–L05（✅ 已完成并上线）
 **目标**：把两大新机关的纯逻辑、异步求解器、3D 表现、2D 编辑器与两关精雕教学关（L04、L05）完整跑通并上线验证。
 * **`src/core/` 与单测**：落地 `splitter` 与 `lightLift` 全部规则、校验、不动点升降/搬运/挤压/振荡回滚、三态全站位 BFS，补齐对应单元测试与 `level04.json`、`level05.json` 验关门禁。
 * **异步 Worker**：落地 `src/workers/solver.worker.ts`（`{ requestId, stateHash }` 防过期），在 `useGameStore.ts` 中平滑接入（`?testMode=1` 保同步确定性）。
 * **3D / 2D 表现与 E2E**：完成分光镜与光感升降台程序化低模及垂直载物动画、更新 2D 编辑器、扩展 Playwright E2E 覆盖 L01–L05 初始态与通关态截图及真实触控点击。
 * **Phase 2A 完成定义（DoD）**：全量本地与 CI 门禁绿灯（含 `check:bundle <= 300 KB gzip` 与 L01–L05 Playwright E2E 绿灯），GitHub Pages 上线可真机试玩 L01–L05。
 
-### Phase 2B：补齐 L06–L10 完整 10 关与选关交互升级
+### Phase 2B：补齐 L06–L10 完整 10 关与选关交互升级（✅ 已完成并上线）
 **目标**：完成 L06–L10 五个高阶创意关卡，形成完整 10 关递进体验。
 * **5 个高阶关卡**：交付 `level06.json`（踏光截影）、`level07.json`（分流合围）、`level08.json`（借台搬石）、`level09.json`（升柱生影）、`level10.json`（枯山幻境），逐关经 Vitest 完备 BFS 验证（单关 `< 200ms`，防逃课下限与多分支死局覆盖）。
 * **选关抽屉体验升级**：适配 10 关规模（iOS 竖屏顺滑滚动、章节分组与总星数统计，如 `★ 18 / 30`）。
 * **DoD**：10 关全部通过 Vitest 验关门禁与 Playwright 确定性截图巡检，首屏 JS gzip `<= 300 KB`。
 
-### Phase 3：枯山水氛围精修、Web Audio 五声音阶与 `vite-plugin-pwa` 离线支持
+### Phase 3A & Phase 3B：枯山水氛围精修、Web Audio 五声音阶与 `vite-plugin-pwa` 离线支持（✅ 已完成，v1.0 终版收官）
 **目标**：打磨“可把玩的微缩手办”视听细节与真机离线体验。
-* **视觉与音效**：白砂同心耙纹升级、浅青水池微波动效、折光金尘粒子、桥体/浮台 Spring 动效、通关镜头环绕特写；纯 Web Audio API 五声音阶实时合成器（适配 iOS 首次触摸解锁 `AudioContext` 与一键静音）。
-* **离线 PWA**：接入 `vite-plugin-pwa`（缓存名强制带 `helio-terrarium-` 前缀防同源污染）并配合更新提示弹窗。
-* **扩展评估**：最终真机与全量 Playwright 验收后，评估是否在后续版本引入日晷仪（Sundial）。
+* **Phase 3A（✅ 已完成）**：白砂同心耙纹升级、浅青水池微波动效、折光金尘 `InstancedMesh` 粒子、桥体/浮台 Spring 动效、通关镜头环绕特写；纯 Web Audio API 五声音阶实时合成器（适配 iOS 首次触摸解锁 `AudioContext` 与顶部安全区一键静音持久化）。
+* **Phase 3B（✅ 已完成）**：接入 `vite-plugin-pwa`（`registerType: 'prompt'`、`injectRegister: null`、`manifest: false`、Workbox `cacheId: 'helio-terrarium'` 隔离缓存、`version.json` 排除预缓存并走 `NetworkOnly`、`navigateFallback: 'index.html'`），与 `useAppUpdate.ts` 双信号合一驱动非侵入式更新胶囊、前台恢复主动 `registration.update()` 及离线友好反馈。
+* **后续 v1.1+ 扩展备选**：日晷仪（Sundial，旋转全局入射光方向）保留为后续 v1.1+ 扩展机制备选，不纳入 v1.0 范围以保持 10 关核心体验聚焦与轻量包体。
 
 ---
 
-## 7. 审阅决策记录（v1.4 定稿）
+## 7. 审阅决策记录（v1.0 收官）
 
 - [x] **Phase 1 收官基线**：已完成自动更新不踢回 L01（持久化当前关 + 取消静默重载）、390px 竖屏镜头拉近、正式版隐藏调试入口与调试桥、真实首屏包体门禁（`<= 300 KB gzip`）、Playwright E2E 进 CI 及 `README.md` 重写。
-- [x] **Phase 2 机关契约锁定**：`splitter` 采用 4 朝向双面楔形 T 型分光表；`lightLift` 采用同层 `(x, y+1, z)` 感光、高位立柱“先标亮后阻断”实现自稳与挡光双用，并严格纳入 16 轮不动点载物搬运、挤压/振荡回滚及 `solver.ts` 规范键。
-- [x] **Phase 2 拆期**：先以 **Phase 2A** 落地机制内核 + 异步 Worker + 3D/2D 表现 + 顺序连贯的 **L04《一光双影》/ L05《浮台初升》**，再以 **Phase 2B** 专注打磨 **L06–L10** 完整 10 关体验。
+- [x] **Phase 2 机关契约锁定与 10 关落地**：`splitter` 采用 4 朝向双面楔形 T 型分光表；`lightLift` 采用同层 `(x, y+1, z)` 感光、高位立柱“先标亮后阻断”实现自稳与挡光双用，并严格纳入 16 轮不动点载物搬运、挤压/振荡回滚及 `solver.ts` 规范键；Phase 2A/2B 完成 L04–L10 全 10 关与三章节选关抽屉。
+- [x] **Phase 3A/3B v1.0 终版收官**：完成程序化五声音阶合成器与枯山水氛围精修（3A）以及 `vite-plugin-pwa` 安全离线缓存与双信号更新融合（3B）；日晷仪（Sundial）作为后续 v1.1+ 扩展备选。
