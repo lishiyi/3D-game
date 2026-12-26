@@ -16,6 +16,7 @@ import {
 import {
   MAX_FIXED_POINT_ROUNDS,
   type BeamSegment,
+  type BridgePreviewChange,
   type Coord3D,
   type DerivedWorld,
   type Dir,
@@ -23,9 +24,12 @@ import {
   type GameState,
   type LevelDefinition,
   type LevelTile,
+  type LiftPreviewChange,
   type PrismFacing,
   type PrismRuntime,
   type RejectReason,
+  type RotationPreviewResult,
+  type RotationPreviewTarget,
   type SplitterRuntime,
 } from './types';
 
@@ -553,4 +557,117 @@ export function resolveFixedPoint(
   }
 
   return { ok: false, reason: 'OSCILLATION_LIMIT' };
+}
+
+/**
+ * Pure side-effect-free preview of rotating a target prism or splitter clockwise by 90 degrees.
+ * Never mutates `state`; returns predicted beams, lit coordinates, bridge flips, and lift changes.
+ */
+export function previewNextRotation(
+  level: LevelDefinition,
+  state: GameState,
+  target: RotationPreviewTarget,
+): RotationPreviewResult {
+  const currentWorld = computeOpticsWorld(level, state);
+  const draft = cloneGameState(state);
+
+  if (target.kind === 'prism') {
+    const prism = level.prisms.find((p) => p.id === target.id);
+    if (!prism) {
+      return {
+        beams: currentWorld.beams,
+        litCoords: new Set(currentWorld.litCoords),
+        changedBridges: [],
+        changedLifts: [],
+      };
+    }
+    const curFacing = draft.prismFacings[prism.id] ?? prism.facing;
+    draft.prismFacings[prism.id] = rotatePrismFacing(curFacing);
+  } else {
+    const splitter = (level.splitters ?? []).find((s) => s.id === target.id);
+    if (!splitter) {
+      return {
+        beams: currentWorld.beams,
+        litCoords: new Set(currentWorld.litCoords),
+        changedBridges: [],
+        changedLifts: [],
+      };
+    }
+    const curFacing = draft.splitterFacings[splitter.id] ?? splitter.facing;
+    draft.splitterFacings[splitter.id] = rotatePrismFacing(curFacing);
+  }
+
+  let nextWorld: DerivedWorld;
+  let nextLiftStates: Record<string, boolean>;
+
+  const resolved = resolveFixedPoint(level, draft, currentWorld.activeBridges);
+  if (resolved.ok) {
+    nextWorld = resolved.world;
+    nextLiftStates = resolved.state.liftStates;
+  } else {
+    // Fallback to pure optical propagation when rotation would fail physical constraints
+    // (e.g. player currently standing on a bridge that would dissolve) so preview still shows beam changes
+    const simState = cloneGameState(draft);
+    const lifts = getSortedLightLifts(level);
+    let simWorld = computeOpticsWorld(level, simState, currentWorld.activeBridges);
+
+    for (let round = 0; round < 4; round += 1) {
+      let anyLiftChanged = false;
+      for (const lift of lifts) {
+        const liftKey = coordKey(lift.pos);
+        const sensorKey = coordKey([lift.pos[0], lift.pos[1] + 1, lift.pos[2]]);
+        const nextRaised = simWorld.litCoords.has(sensorKey);
+        if (Boolean(simState.liftStates[liftKey]) !== nextRaised) {
+          simState.liftStates[liftKey] = nextRaised;
+          anyLiftChanged = true;
+        }
+      }
+      const nextSimWorld = computeOpticsWorld(level, simState, simWorld.activeBridges);
+      const bridgesStable =
+        serializeSet(nextSimWorld.activeBridges) === serializeSet(simWorld.activeBridges);
+      simWorld = nextSimWorld;
+      if (!anyLiftChanged && bridgesStable) break;
+    }
+
+    nextWorld = simWorld;
+    nextLiftStates = simState.liftStates;
+  }
+
+  const changedBridges: BridgePreviewChange[] = [];
+  for (const tile of level.tiles) {
+    if (tile.type !== 'lightBridge' && tile.type !== 'shadowBridge') continue;
+    const key = coordKey(tile.pos);
+    const wasActive = currentWorld.activeBridges.has(key);
+    const nextActive = nextWorld.activeBridges.has(key);
+    if (wasActive !== nextActive) {
+      changedBridges.push({
+        key,
+        pos: cloneCoord(tile.pos),
+        kind: tile.type === 'lightBridge' ? 'light' : 'shadow',
+        nextActive,
+      });
+    }
+  }
+
+  const changedLifts: LiftPreviewChange[] = [];
+  for (const tile of level.tiles) {
+    if (tile.type !== 'lightLift') continue;
+    const key = coordKey(tile.pos);
+    const wasRaised = Boolean(state.liftStates[key]);
+    const nextRaised = Boolean(nextLiftStates[key]);
+    if (wasRaised !== nextRaised) {
+      changedLifts.push({
+        key,
+        pos: cloneCoord(tile.pos),
+        nextRaised,
+      });
+    }
+  }
+
+  return {
+    beams: nextWorld.beams,
+    litCoords: nextWorld.litCoords,
+    changedBridges,
+    changedLifts,
+  };
 }

@@ -125,6 +125,7 @@ function invokeAllSynthMethods(synth: ReturnType<typeof createPentatonicSynth>) 
   synth.playBridgeChange('shadow', false);
   synth.playLiftMove(true);
   synth.playLiftMove(false);
+  synth.playPreview();
   synth.playReject();
   synth.playWin();
 }

@@ -1,6 +1,6 @@
 # 《棱镜枯山水》（Helio-Terrarium）项目设计开发计划（plan.md）
 
-> **文档状态**：v1.0 终版收官（Phase 1A/1B、Phase 2A/2B、Phase 3A/3B 全部完成并上线；日晷仪列为后续 v1.1+ 扩展备选）  
+> **文档状态**：v1.5（v1.0 Phase 1–3B 与 **v1.1 质感与体验溢价包** 全部完成并上线；日晷仪列为后续 v1.2+ 扩展备选）  
 > **目标平台**：**iOS 手机主屏幕模式（Safari 添加至主屏幕 / Standalone PWA）为核心优先平台**，兼顾桌面端与 Android，GitHub Pages 纯静态托管  
 > **核心定位**：日式枯山水 × 极简几何微缩箱庭 × 离散 3D 光影实体化寻路解谜  
 
@@ -276,12 +276,20 @@ z\x 0 1 2 3 4 5 6             z\x 0 1 2 3 4 5 6               z\x 0 1 2 3 4 5 6
 **目标**：打磨“可把玩的微缩手办”视听细节与真机离线体验。
 * **Phase 3A（✅ 已完成）**：白砂同心耙纹升级、浅青水池微波动效、折光金尘 `InstancedMesh` 粒子、桥体/浮台 Spring 动效、通关镜头环绕特写；纯 Web Audio API 五声音阶实时合成器（适配 iOS 首次触摸解锁 `AudioContext` 与顶部安全区一键静音持久化）。
 * **Phase 3B（✅ 已完成）**：接入 `vite-plugin-pwa`（`registerType: 'prompt'`、`injectRegister: null`、`manifest: false`、Workbox `cacheId: 'helio-terrarium'` 隔离缓存、`version.json` 排除预缓存并走 `NetworkOnly`、`navigateFallback: 'index.html'`），与 `useAppUpdate.ts` 双信号合一驱动非侵入式更新胶囊、前台恢复主动 `registration.update()` 及离线友好反馈。
-* **后续 v1.1+ 扩展备选**：日晷仪（Sundial，旋转全局入射光方向）保留为后续 v1.1+ 扩展机制备选，不纳入 v1.0 范围以保持 10 关核心体验聚焦与轻量包体。
+
+### v1.1 质感与体验溢价包（方向 C，✅ 已完成并上线）
+**目标**：在不改动 `src/core/` 既有解谜契约、零外部贴图/音频资产、首屏 JS `<= 300 KB gzip` 前提下，全面提升首次开启仪式感、触控思考体验与昼夜质感。
+* **长按光路预演**：`src/core/optics.ts` 新增无副作用 `previewNextRotation`；`useLongPressPreview` 在棱镜/分光镜上实现 300ms 三态防冲突手势（`>= 8px` 拖动或双指缩放即时取消，触发预演后松手抑制误转）；`BeamRenderer.tsx` 以低 draw-call `InstancedMesh` 虚线光带 + 桥体/升降台变化轮廓环呈现，配 `playPreview()` 轻柔提示音与非遮挡 HUD 胶囊。
+* **三套昼夜光影皮肤**：`src/scene/themes.ts` 提供「白昼枯山（`day`，像素级保持 v1.0 基线）」「暮色灯影（`dusk`）」「月夜霜庭（`night`）」，复用程序化白砂纹理并同步 `body` 背景、`--bg-washi` 与 `<meta name="theme-color">`，支持 `helio-terrarium:theme` 持久化（`?testMode=1` 锁定 `day`），提供顶部图标按钮与选关抽屉三段式切换。
+* **禅意开屏封面态**：直接打包 `src/ui/ZenCover.tsx`，冷启动展示实时 3D 箱庭缓绕、进度徽章与皮肤/静音快捷切换，点击「入庭解谜 / 继续」同步解锁 iOS Web Audio 并平滑归位镜头；`?testMode=1`、`?debug=1` 与更新重载（`_v` 标记 `sessionStorage`）自动跳过封面。
+* **通关最佳步数纪录**：新增向后兼容 `helio-terrarium:best-moves` 持久化；`WinModal` 展示「本次 X 步 · 最佳 Y 步」与「新纪录」「最优解」徽章；选关抽屉头部新增已通关数，关卡卡片展示紧凑最佳步数。
+* **后续 v1.2+ 扩展备选**：日晷仪（Sundial，旋转全局入射光方向）保留为后续 v1.2+ 扩展机制备选。
 
 ---
 
-## 7. 审阅决策记录（v1.0 收官）
+## 7. 审阅决策记录（v1.5）
 
 - [x] **Phase 1 收官基线**：已完成自动更新不踢回 L01（持久化当前关 + 取消静默重载）、390px 竖屏镜头拉近、正式版隐藏调试入口与调试桥、真实首屏包体门禁（`<= 300 KB gzip`）、Playwright E2E 进 CI 及 `README.md` 重写。
 - [x] **Phase 2 机关契约锁定与 10 关落地**：`splitter` 采用 4 朝向双面楔形 T 型分光表；`lightLift` 采用同层 `(x, y+1, z)` 感光、高位立柱“先标亮后阻断”实现自稳与挡光双用，并严格纳入 16 轮不动点载物搬运、挤压/振荡回滚及 `solver.ts` 规范键；Phase 2A/2B 完成 L04–L10 全 10 关与三章节选关抽屉。
-- [x] **Phase 3A/3B v1.0 终版收官**：完成程序化五声音阶合成器与枯山水氛围精修（3A）以及 `vite-plugin-pwa` 安全离线缓存与双信号更新融合（3B）；日晷仪（Sundial）作为后续 v1.1+ 扩展备选。
+- [x] **Phase 3A/3B v1.0 终版收官**：完成程序化五声音阶合成器与枯山水氛围精修（3A）以及 `vite-plugin-pwa` 安全离线缓存与双信号更新融合（3B）。
+- [x] **v1.1 质感与体验溢价包落地**：完成长按 300ms 虚线光路预演、三套昼夜光影皮肤与状态栏同步、禅意开屏封面态（含更新重载一次跳过）与最佳步数纪录；日晷仪（Sundial）作为后续 v1.2+ 扩展备选。

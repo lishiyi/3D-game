@@ -82,6 +82,11 @@ export function cleanVersionQueryParam(): void {
   try {
     const url = new URL(window.location.href);
     if (!url.searchParams.has('_v')) return;
+    try {
+      window.sessionStorage?.setItem('helio-terrarium:skip-cover-once', '1');
+    } catch {
+      // Ignore restricted sessionStorage
+    }
     url.searchParams.delete('_v');
     const nextUrl = `${url.pathname}${url.search}${url.hash}`;
     window.history.replaceState(window.history.state, '', nextUrl);
@@ -291,6 +296,11 @@ export function useAppUpdate(): AppUpdateState {
   }, [runCheck]);
 
   const applyUpdate = useCallback(() => {
+    try {
+      window.sessionStorage?.setItem('helio-terrarium:skip-cover-once', '1');
+    } catch {
+      // Ignore restricted sessionStorage
+    }
     const fallbackVersion = availableVersion ?? String(Date.now());
     if (needRefreshRef.current && updateSWRef.current) {
       void updateSWRef.current(true).catch(() => {

@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { applyAction, deriveWorld, initState } from '../../src/core/engine';
 import { coordKey } from '../../src/core/grid';
-import { reflectPrism, reflectSplitter, resolveFixedPoint } from '../../src/core/optics';
+import {
+  previewNextRotation,
+  reflectPrism,
+  reflectSplitter,
+  resolveFixedPoint,
+} from '../../src/core/optics';
 import {
   MAX_FIXED_POINT_ROUNDS,
   type Dir,
@@ -584,5 +589,153 @@ describe('optics: reflection table, transparency, cycle guard, and resolution', 
     if (!res.ok) {
       expect(res.reason).toBe('OSCILLATION_LIMIT');
     }
+  });
+
+  it('previewNextRotation predicts L-prism beam, bridge flips, and lift rise/lower without mutating state', () => {
+    const level: LevelDefinition = {
+      id: 'test-preview-prism',
+      name: 'Preview Prism',
+      gridSize: [6, 3, 4],
+      expectedMinMoves: 1,
+      parMoves: 1,
+      tiles: [
+        { pos: [1, 0, 0], type: 'solid' },
+        { pos: [0, 0, 2], type: 'solid' },
+        { pos: [1, 0, 2], type: 'solid' },
+        { pos: [2, 0, 2], type: 'lightBridge' },
+        { pos: [3, 0, 2], type: 'shadowBridge' },
+        { pos: [4, 0, 2], type: 'lightLift' },
+        { pos: [1, 0, 3], type: 'solid' },
+        { pos: [5, 0, 2], type: 'solid' },
+      ],
+      emitters: [{ id: 'e1', pos: [1, 1, 0], dir: 'S' }],
+      // WN (3): S -> W (so E corridor is dark; next clockwise facing 0 (NE): S -> E lights (2,1,2), (3,1,2), (4,1,2))
+      prisms: [{ id: 'p1', pos: [1, 1, 2], facing: 3 }],
+      blocks: [],
+      playerStart: [1, 1, 3],
+      goal: [5, 1, 2],
+    };
+
+    const state = initState(level);
+    const snapshotBefore = JSON.stringify(state);
+
+    const preview = previewNextRotation(level, state, { kind: 'prism', id: 'p1' });
+
+    // Strictly side-effect-free
+    expect(JSON.stringify(state)).toBe(snapshotBefore);
+    expect(state.prismFacings['p1']).toBe(3);
+
+    // Predicted beams include S -> E reflection from p1
+    expect(preview.beams.some((b) => b.dir === 'E' && b.from[0] === 1 && b.from[2] === 2)).toBe(true);
+    expect(preview.litCoords.has(coordKey([2, 1, 2]))).toBe(true);
+    expect(preview.litCoords.has(coordKey([3, 1, 2]))).toBe(true);
+    expect(preview.litCoords.has(coordKey([4, 1, 2]))).toBe(true);
+
+    // LightBridge turns real, ShadowBridge dissolves, LightLift rises
+    expect(preview.changedBridges).toEqual(
+      expect.arrayContaining([
+        { key: coordKey([2, 0, 2]), pos: [2, 0, 2], kind: 'light', nextActive: true },
+        { key: coordKey([3, 0, 2]), pos: [3, 0, 2], kind: 'shadow', nextActive: false },
+      ]),
+    );
+    expect(preview.changedLifts).toEqual([
+      { key: coordKey([4, 0, 2]), pos: [4, 0, 2], nextRaised: true },
+    ]);
+
+    // After actually rotating to facing 0, previewing next rotation (0 -> 1, blocked backplate) predicts reversal
+    const rotated = applyAction(level, state, {
+      type: 'rotatePrism',
+      prismId: 'p1',
+      standPos: [1, 1, 3],
+    });
+    expect(rotated.ok).toBe(true);
+    if (!rotated.ok) return;
+
+    const snap2 = JSON.stringify(rotated.state);
+    const previewOff = previewNextRotation(level, rotated.state, { kind: 'prism', id: 'p1' });
+    expect(JSON.stringify(rotated.state)).toBe(snap2);
+    expect(previewOff.changedBridges).toEqual(
+      expect.arrayContaining([
+        { key: coordKey([2, 0, 2]), pos: [2, 0, 2], kind: 'light', nextActive: false },
+        { key: coordKey([3, 0, 2]), pos: [3, 0, 2], kind: 'shadow', nextActive: true },
+      ]),
+    );
+    expect(previewOff.changedLifts).toEqual([
+      { key: coordKey([4, 0, 2]), pos: [4, 0, 2], nextRaised: false },
+    ]);
+  });
+
+  it('previewNextRotation predicts T-splitter split beams and bridge/lift flips without mutating state', () => {
+    const level: LevelDefinition = {
+      id: 'test-preview-splitter',
+      name: 'Preview Splitter',
+      gridSize: [5, 3, 4],
+      expectedMinMoves: 1,
+      parMoves: 1,
+      tiles: [
+        { pos: [2, 0, 0], type: 'solid' },
+        { pos: [0, 0, 2], type: 'lightBridge' },
+        { pos: [1, 0, 2], type: 'solid' },
+        { pos: [2, 0, 2], type: 'solid' },
+        { pos: [3, 0, 2], type: 'lightLift' },
+        { pos: [2, 0, 3], type: 'solid' },
+      ],
+      emitters: [{ id: 'e1', pos: [2, 1, 0], dir: 'S' }],
+      prisms: [],
+      // Facing 3 (W): S -> [W] only; next clockwise facing 0 (N): S -> [E, W] splits both ways!
+      splitters: [{ id: 's1', pos: [2, 1, 2], facing: 3 }],
+      blocks: [],
+      playerStart: [2, 1, 3],
+      goal: [1, 1, 2],
+    };
+
+    const state = initState(level);
+    const before = JSON.stringify(state);
+    const preview = previewNextRotation(level, state, { kind: 'splitter', id: 's1' });
+
+    expect(JSON.stringify(state)).toBe(before);
+    expect(state.splitterFacings['s1']).toBe(3);
+
+    // Split goes both E and W; W was already lit, E newly raises lightLift at (3,0,2)
+    expect(preview.beams.some((b) => b.dir === 'E')).toBe(true);
+    expect(preview.beams.some((b) => b.dir === 'W')).toBe(true);
+    expect(preview.litCoords.has(coordKey([0, 1, 2]))).toBe(true);
+    expect(preview.litCoords.has(coordKey([3, 1, 2]))).toBe(true);
+    expect(preview.changedBridges).toEqual([]);
+    expect(preview.changedLifts).toEqual([
+      { key: coordKey([3, 0, 2]), pos: [3, 0, 2], nextRaised: true },
+    ]);
+  });
+
+  it('previewNextRotation still reports optical bridge changes even if player stands on a dissolving bridge', () => {
+    const level: LevelDefinition = {
+      id: 'test-preview-player-on-bridge',
+      name: 'Preview Unsupported Fallback',
+      gridSize: [4, 2, 3],
+      expectedMinMoves: 0,
+      parMoves: 0,
+      tiles: [
+        { pos: [1, 0, 0], type: 'solid' },
+        { pos: [1, 0, 1], type: 'solid' },
+        { pos: [1, 0, 2], type: 'solid' },
+        { pos: [2, 0, 2], type: 'lightBridge' },
+        { pos: [3, 0, 2], type: 'solid' },
+      ],
+      emitters: [{ id: 'e1', pos: [1, 1, 0], dir: 'S' }],
+      prisms: [{ id: 'p1', pos: [1, 1, 2], facing: 0 }], // NE: S -> E keeps (2,0,2) real
+      blocks: [],
+      playerStart: [2, 1, 2], // Standing directly on lightBridge
+      goal: [3, 1, 2],
+    };
+
+    const state = initState(level);
+    const before = JSON.stringify(state);
+    const preview = previewNextRotation(level, state, { kind: 'prism', id: 'p1' });
+
+    expect(JSON.stringify(state)).toBe(before);
+    expect(preview.litCoords.has(coordKey([2, 1, 2]))).toBe(false);
+    expect(preview.changedBridges).toEqual([
+      { key: coordKey([2, 0, 2]), pos: [2, 0, 2], kind: 'light', nextActive: false },
+    ]);
   });
 });

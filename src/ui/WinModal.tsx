@@ -1,9 +1,14 @@
 import { calcStars } from '../core/engine';
 import type { LevelDefinition } from '../core/types';
+import { getSceneTheme, type ThemeId } from '../scene/themes';
 
 interface WinModalProps {
   level: LevelDefinition;
   moves: number;
+  bestMoves?: number;
+  isNewBestMoves?: boolean;
+  isOptimal?: boolean;
+  themeId?: ThemeId;
   hasNextLevel: boolean;
   onReplay: () => void;
   onNextLevel: () => void;
@@ -13,39 +18,48 @@ interface WinModalProps {
 export function WinModal({
   level,
   moves,
+  bestMoves = moves,
+  isNewBestMoves = false,
+  isOptimal = moves <= level.parMoves,
+  themeId = 'day',
   hasNextLevel,
   onReplay,
   onNextLevel,
   onOpenLevelSelect,
 }: WinModalProps) {
   const stars = calcStars(moves, level.parMoves);
+  const theme = getSceneTheme(themeId);
 
   return (
     <div
-      className="pointer-events-auto fixed inset-0 z-40 flex touch-none items-center justify-center bg-[#2B303A]/32 p-4"
+      className="pointer-events-auto fixed inset-0 z-40 flex touch-none items-center justify-center bg-[#181C24]/40 p-4"
       role="dialog"
       aria-modal="true"
       aria-label="通关结算"
       onPointerDown={(e) => e.stopPropagation()}
       onTouchStart={(e) => e.stopPropagation()}
     >
-      <div className="w-full max-w-xs rounded-2xl border border-[#D8CFC2] bg-[#F8F5EE] p-6 text-center shadow-xl">
-        <p className="text-xs tracking-[0.2em] text-[#8C5A2B] uppercase">
+      <div
+        className={`w-full max-w-xs rounded-2xl border p-6 text-center shadow-xl ${theme.ui.surfaceSolid}`}
+      >
+        <p className={`text-xs tracking-[0.2em] uppercase ${theme.ui.accent}`}>
           {level.subtitle ?? level.id}
         </p>
-        <h2 className="mt-1 text-2xl font-semibold text-[#2B303A]">{level.name} · 通关</h2>
+        <h2 className={`mt-1 text-2xl font-semibold ${theme.ui.textPrimary}`}>
+          {level.name} · 通关
+        </h2>
         {!hasNextLevel && (
-          <p className="mt-1.5 text-xs font-medium text-[#8C5A2B]">
+          <p className={`mt-1.5 text-xs font-medium ${theme.ui.accent}`}>
             全十关已通关 · 光影圆满
           </p>
         )}
 
-        <div className="my-4 flex items-center justify-center gap-2" aria-label={`获得 ${stars} 星`}>
+        <div className="mt-4 mb-2.5 flex items-center justify-center gap-2" aria-label={`获得 ${stars} 星`}>
           {[1, 2, 3].map((idx) => (
             <span
               key={idx}
               className={`text-3xl leading-none ${
-                idx <= stars ? 'text-[#E6A938]' : 'text-[#D8CFC2]'
+                idx <= stars ? 'text-[#E6A938]' : theme.isDark ? 'text-white/20' : 'text-[#D8CFC2]'
               }`}
             >
               ★
@@ -53,15 +67,36 @@ export function WinModal({
           ))}
         </div>
 
-        <div className="mb-5 flex justify-center gap-6 rounded-xl bg-[#EDE8DF] py-3 text-sm">
-          <div>
-            <div className="text-xs text-[#6B645A]">交互步数</div>
-            <div className="text-lg font-semibold text-[#2B303A]">{moves}</div>
+        {(isNewBestMoves || isOptimal) && (
+          <div className="mb-3 flex items-center justify-center gap-1.5">
+            {isNewBestMoves && (
+              <span
+                data-testid="win-new-best-badge"
+                className="rounded-full bg-[#C86D51]/15 px-2.5 py-0.5 text-[11px] font-semibold text-[#C86D51]"
+              >
+                新纪录
+              </span>
+            )}
+            {isOptimal && (
+              <span
+                data-testid="win-optimal-badge"
+                className="rounded-full bg-[#E6A938]/20 px-2.5 py-0.5 text-[11px] font-semibold text-[#B87A28]"
+              >
+                最优解
+              </span>
+            )}
           </div>
-          <div className="w-px bg-[#D8CFC2]" />
-          <div>
-            <div className="text-xs text-[#6B645A]">三星目标</div>
-            <div className="text-lg font-semibold text-[#8C5A2B]">≤ {level.parMoves}</div>
+        )}
+
+        <div className={`mb-5 rounded-xl px-4 py-3 text-sm ${theme.ui.surfaceMuted}`}>
+          <div
+            data-testid="win-moves-summary"
+            className={`text-sm font-semibold ${theme.ui.textPrimary}`}
+          >
+            本次 {moves} 步 · 最佳 {bestMoves} 步
+          </div>
+          <div className={`mt-1 text-xs ${theme.ui.textSecondary}`}>
+            三星目标 ≤ {level.parMoves} 步
           </div>
         </div>
 
@@ -69,7 +104,7 @@ export function WinModal({
           <button
             type="button"
             onClick={onReplay}
-            className="flex-1 cursor-pointer touch-manipulation rounded-xl border border-[#C7BEB0] bg-white px-4 py-2.5 text-sm font-medium text-[#2B303A] active:scale-95"
+            className={`flex-1 cursor-pointer touch-manipulation rounded-xl border px-4 py-2.5 text-sm font-medium active:scale-95 ${theme.ui.cardIdle} ${theme.ui.textPrimary}`}
           >
             重玩本关
           </button>
@@ -77,7 +112,7 @@ export function WinModal({
             <button
               type="button"
               onClick={onNextLevel}
-              className="flex-1 cursor-pointer touch-manipulation rounded-xl bg-[#C86D51] px-4 py-2.5 text-sm font-medium text-white shadow-xs active:scale-95"
+              className={`flex-1 cursor-pointer touch-manipulation rounded-xl px-4 py-2.5 text-sm font-medium shadow-xs active:scale-95 ${theme.ui.primaryBtn}`}
             >
               下一关
             </button>
@@ -86,7 +121,7 @@ export function WinModal({
               <button
                 type="button"
                 onClick={onOpenLevelSelect}
-                className="flex-1 cursor-pointer touch-manipulation rounded-xl bg-[#C86D51] px-4 py-2.5 text-sm font-medium text-white shadow-xs active:scale-95"
+                className={`flex-1 cursor-pointer touch-manipulation rounded-xl px-4 py-2.5 text-sm font-medium shadow-xs active:scale-95 ${theme.ui.primaryBtn}`}
               >
                 返回选关
               </button>

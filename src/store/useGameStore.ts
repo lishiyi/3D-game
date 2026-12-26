@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { applyAction, calcStars, deriveWorld, initState } from '../core/engine';
 import { cloneCoord, cloneGameState, coordEquals, coordKey, stepCoord } from '../core/grid';
+import { previewNextRotation } from '../core/optics';
 import {
   computeReachable,
   getReachableBlockPushDirs,
@@ -17,6 +18,8 @@ import {
   type LevelDefinition,
   type PrismFacing,
   type RejectReason,
+  type RotationPreviewResult,
+  type RotationPreviewTarget,
   type SolutionStep,
   type SolverResult,
   type StarRating,
@@ -31,79 +34,26 @@ import {
   playWin,
   setAudioTestMode,
 } from '../audio/synth';
-import { getLevelById, LEVELS } from '../levels';
+import { getLevelById } from '../levels';
+import { applyThemeToDocument, getNextThemeId, type ThemeId } from '../scene/themes';
 import { invalidateSolverRequests, scheduleSolverCheck } from '../workers/solverClient';
+import {
+  CURRENT_LEVEL_STORAGE_KEY,
+  evaluateBestMovesRecord,
+  isTestModeUrl,
+  readStoredBestMoves,
+  readStoredLevelId,
+  readStoredStars,
+  readStoredTheme,
+  resolveInitialLevel,
+  resolveInitialShowCover,
+  writeStoredBestMoves,
+  writeStoredLevelId,
+  writeStoredStars,
+  writeStoredTheme,
+} from './persistence';
 
-const STORAGE_KEY = 'helio-terrarium-stars-v1';
-export const CURRENT_LEVEL_STORAGE_KEY = 'helio-terrarium:current-level';
-
-function isTestModeUrl(): boolean {
-  if (typeof window === 'undefined') return false;
-  try {
-    const params = new URLSearchParams(window.location.search);
-    return params.get('testMode') === '1';
-  } catch {
-    return false;
-  }
-}
-
-function readStoredStars(): Record<string, StarRating> {
-  if (isTestModeUrl()) return {};
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return {};
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as Record<string, number>;
-    const out: Record<string, StarRating> = {};
-    for (const [k, v] of Object.entries(parsed)) {
-      if (v === 1 || v === 2 || v === 3) out[k] = v;
-    }
-    return out;
-  } catch {
-    return {};
-  }
-}
-
-function writeStoredStars(stars: Record<string, StarRating>): void {
-  if (isTestModeUrl()) return;
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return;
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(stars));
-  } catch {
-    // Ignore storage quota or private-mode errors
-  }
-}
-
-export function readStoredLevelId(): string | null {
-  if (isTestModeUrl()) return null;
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return null;
-    const raw = window.localStorage.getItem(CURRENT_LEVEL_STORAGE_KEY);
-    if (!raw) return null;
-    return getLevelById(raw) ? raw : null;
-  } catch {
-    return null;
-  }
-}
-
-export function writeStoredLevelId(levelId: string): void {
-  if (isTestModeUrl()) return;
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return;
-    window.localStorage.setItem(CURRENT_LEVEL_STORAGE_KEY, levelId);
-  } catch {
-    // Ignore storage quota or iOS private-mode errors
-  }
-}
-
-export function resolveInitialLevel(): LevelDefinition {
-  const storedId = readStoredLevelId();
-  if (storedId) {
-    const found = getLevelById(storedId);
-    if (found) return found;
-  }
-  return LEVELS[0]!;
-}
+export { CURRENT_LEVEL_STORAGE_KEY, readStoredLevelId, writeStoredLevelId, resolveInitialLevel };
 
 export type DebugCameraPreset = CameraPreset | 'top';
 
@@ -203,6 +153,20 @@ export const animationClock: AnimationClockState = {
   elapsed: 0,
 };
 
+export interface BeamPreviewState {
+  kind: 'prism' | 'splitter';
+  id: string;
+  preview: RotationPreviewResult;
+}
+
+export interface WinRecordSummary {
+  levelId: string;
+  moves: number;
+  bestMoves: number;
+  isNewBestMoves: boolean;
+  isOptimal: boolean;
+}
+
 interface GameStore {
   level: LevelDefinition;
   isCustomLevel: boolean;
@@ -212,6 +176,9 @@ interface GameStore {
   isIdle: boolean;
   sceneMounted: boolean;
   deterministicMode: boolean;
+  theme: ThemeId;
+  showCover: boolean;
+  levelDrawerOpen: boolean;
   cameraPreset: DebugCameraPreset;
   cameraCommandSeq: number;
   cameraCommand: CameraCommand | null;
@@ -225,13 +192,23 @@ interface GameStore {
   solverResult: SolverResult;
   solverPending: boolean;
   hintStep: SolutionStep | null;
+  beamPreview: BeamPreviewState | null;
   pendingPrismSelection: PendingPrismSelection | null;
   pendingSplitterSelection: PendingSplitterSelection | null;
   pendingBlockPush: PendingBlockPush | null;
   completedStars: Record<string, StarRating>;
+  bestMoves: Record<string, number>;
+  lastWinSummary: WinRecordSummary | null;
 
   setSceneMounted: (mounted: boolean) => void;
   setDeterministicMode: (enabled: boolean) => void;
+  setTheme: (theme: ThemeId) => void;
+  cycleTheme: () => ThemeId;
+  setShowCover: (show: boolean) => void;
+  enterFromCover: (openLevelDrawer?: boolean) => void;
+  setLevelDrawerOpen: (open: boolean) => void;
+  setBeamPreview: (target: RotationPreviewTarget) => void;
+  clearBeamPreview: () => void;
   setCameraPreset: (preset: DebugCameraPreset) => void;
   rotateCameraStep: (deltaQuarterTurns: 1 | -1) => void;
   setAnimationPhase: (animId: number, phase: 'action') => void;
@@ -260,6 +237,69 @@ let shakeSeq = 0;
 let anchorSeq = 0;
 let cameraSeq = 0;
 let lastActionSfxAnimId = 0;
+
+function computeWinRecords(params: {
+  level: LevelDefinition;
+  nextState: GameState;
+  prevWon: boolean;
+  isCustomLevel: boolean;
+  completedStars: Record<string, StarRating>;
+  bestMoves: Record<string, number>;
+  prevSummary: WinRecordSummary | null;
+}): {
+  completedStars: Record<string, StarRating>;
+  bestMoves: Record<string, number>;
+  lastWinSummary: WinRecordSummary | null;
+} {
+  const { level, nextState, prevWon, isCustomLevel, completedStars, bestMoves, prevSummary } =
+    params;
+  if (!nextState.isWon) {
+    return { completedStars, bestMoves, lastWinSummary: prevSummary };
+  }
+  if (isCustomLevel) {
+    return {
+      completedStars,
+      bestMoves,
+      lastWinSummary: {
+        levelId: level.id,
+        moves: nextState.moves,
+        bestMoves: nextState.moves,
+        isNewBestMoves: false,
+        isOptimal: nextState.moves <= level.parMoves,
+      },
+    };
+  }
+  if (prevWon && prevSummary && prevSummary.levelId === level.id) {
+    return { completedStars, bestMoves, lastWinSummary: prevSummary };
+  }
+
+  let nextStars = completedStars;
+  const earned = calcStars(nextState.moves, level.parMoves);
+  const prevStars = completedStars[level.id] ?? 0;
+  if (earned > prevStars) {
+    nextStars = { ...completedStars, [level.id]: earned };
+    writeStoredStars(nextStars);
+  }
+
+  let nextBestMoves = bestMoves;
+  const evalBest = evaluateBestMovesRecord(bestMoves[level.id], nextState.moves, level.parMoves);
+  if (evalBest.isNewBestMoves) {
+    nextBestMoves = { ...bestMoves, [level.id]: evalBest.bestMoves };
+    writeStoredBestMoves(nextBestMoves);
+  }
+
+  return {
+    completedStars: nextStars,
+    bestMoves: nextBestMoves,
+    lastWinSummary: {
+      levelId: level.id,
+      moves: nextState.moves,
+      bestMoves: evalBest.bestMoves,
+      isNewBestMoves: evalBest.isNewBestMoves,
+      isOptimal: evalBest.isOptimal,
+    },
+  };
+}
 
 function triggerActionSfx(
   level: LevelDefinition,
@@ -453,6 +493,8 @@ function createAnimationPayload(
 
 const initialLevel = resolveInitialLevel();
 const initialBundle = makeLevelBundle(initialLevel);
+const initialTheme = readStoredTheme();
+applyThemeToDocument(initialTheme);
 
 export const useGameStore = create<GameStore>((set, get) => ({
   level: initialLevel,
@@ -463,6 +505,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
   isIdle: true,
   sceneMounted: false,
   deterministicMode: isTestModeUrl(),
+  theme: initialTheme,
+  showCover: resolveInitialShowCover(),
+  levelDrawerOpen: false,
   cameraPreset: initialLevel.initialCameraPreset ?? 'iso-se',
   cameraCommandSeq: 0,
   cameraCommand: null,
@@ -476,22 +521,107 @@ export const useGameStore = create<GameStore>((set, get) => ({
   solverResult: initialBundle.solverResult,
   solverPending: false,
   hintStep: null,
+  beamPreview: null,
   pendingPrismSelection: null,
   pendingSplitterSelection: null,
   pendingBlockPush: null,
   completedStars: readStoredStars(),
+  bestMoves: readStoredBestMoves(),
+  lastWinSummary: null,
 
   setSceneMounted: (mounted) => {
     set((prev) => ({
       sceneMounted: mounted,
-      ...(mounted ? {} : { activeAnimation: null, visualPhase: 'idle', isIdle: true }),
+      ...(mounted
+        ? {}
+        : { activeAnimation: null, visualPhase: 'idle', isIdle: true, beamPreview: null }),
       ...(mounted && prev.activeAnimation === null ? { isIdle: true } : {}),
     }));
   },
 
   setDeterministicMode: (enabled) => {
     setAudioTestMode(enabled ? true : null);
-    set({ deterministicMode: enabled });
+    if (enabled) {
+      applyThemeToDocument('day');
+      set({
+        deterministicMode: true,
+        theme: 'day',
+        showCover: false,
+        beamPreview: null,
+      });
+    } else {
+      set({ deterministicMode: false });
+    }
+  },
+
+  setTheme: (theme) => {
+    if (get().deterministicMode || isTestModeUrl()) {
+      applyThemeToDocument('day');
+      set({ theme: 'day' });
+      return;
+    }
+    writeStoredTheme(theme);
+    applyThemeToDocument(theme);
+    set({ theme });
+  },
+
+  cycleTheme: () => {
+    if (get().deterministicMode || isTestModeUrl()) {
+      applyThemeToDocument('day');
+      set({ theme: 'day' });
+      return 'day';
+    }
+    const next = getNextThemeId(get().theme);
+    writeStoredTheme(next);
+    applyThemeToDocument(next);
+    set({ theme: next });
+    return next;
+  },
+
+  setShowCover: (show) => {
+    set({
+      showCover: show,
+      ...(show ? { beamPreview: null } : {}),
+    });
+  },
+
+  enterFromCover: (openLevelDrawer = false) => {
+    const { level } = get();
+    const preset: DebugCameraPreset = level.initialCameraPreset ?? 'iso-se';
+    set({
+      showCover: false,
+      levelDrawerOpen: openLevelDrawer,
+      beamPreview: null,
+      cameraPreset: preset,
+      cameraCommandSeq: ++cameraSeq,
+      cameraCommand: { type: 'preset', preset },
+    });
+  },
+
+  setLevelDrawerOpen: (open) => {
+    set({
+      levelDrawerOpen: open,
+      ...(open ? { beamPreview: null } : {}),
+    });
+  },
+
+  setBeamPreview: (target) => {
+    const { level, state, isIdle, showCover } = get();
+    if (!isIdle || state.isWon || showCover) return;
+    const preview = previewNextRotation(level, state, target);
+    set({
+      beamPreview: {
+        kind: target.kind,
+        id: target.id,
+        preview,
+      },
+    });
+  },
+
+  clearBeamPreview: () => {
+    if (get().beamPreview !== null) {
+      set({ beamPreview: null });
+    }
   },
 
   setCameraPreset: (preset) => {
@@ -576,9 +706,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
       solverResult: bundle.solverResult,
       solverPending: false,
       hintStep: null,
+      beamPreview: null,
       pendingPrismSelection: null,
       pendingSplitterSelection: null,
       pendingBlockPush: null,
+      lastWinSummary: null,
     });
   },
 
@@ -606,21 +738,34 @@ export const useGameStore = create<GameStore>((set, get) => ({
       solverResult: bundle.solverResult,
       solverPending: false,
       hintStep: null,
+      beamPreview: null,
       pendingPrismSelection: null,
       pendingSplitterSelection: null,
       pendingBlockPush: null,
+      lastWinSummary: null,
     });
   },
 
   moveTo: (target) => {
-    const { level, state, world, completedStars, isCustomLevel, sceneMounted, deterministicMode, isIdle } =
-      get();
+    const {
+      level,
+      state,
+      world,
+      completedStars,
+      bestMoves,
+      lastWinSummary,
+      isCustomLevel,
+      sceneMounted,
+      deterministicMode,
+      isIdle,
+    } = get();
     if (!isIdle) {
       set({ activeAnimation: null, visualPhase: 'idle', isIdle: true });
     }
 
     if (coordEquals(state.playerPos, target)) {
       set({
+        beamPreview: null,
         pendingPrismSelection: null,
         pendingSplitterSelection: null,
         pendingBlockPush: null,
@@ -632,6 +777,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (!res.ok) {
       playReject();
       set({
+        beamPreview: null,
         pendingPrismSelection: null,
         pendingSplitterSelection: null,
         pendingBlockPush: null,
@@ -648,15 +794,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
       return false;
     }
 
-    let nextStars = completedStars;
-    if (res.state.isWon && !isCustomLevel) {
-      const earned = calcStars(res.state.moves, level.parMoves);
-      const prev = completedStars[level.id] ?? 0;
-      if (earned > prev) {
-        nextStars = { ...completedStars, [level.id]: earned };
-        writeStoredStars(nextStars);
-      }
-    }
+    const winRecords = computeWinRecords({
+      level,
+      nextState: res.state,
+      prevWon: state.isWon,
+      isCustomLevel,
+      completedStars,
+      bestMoves,
+      prevSummary: lastWinSummary,
+    });
 
     const newlyWon = !state.isWon && res.state.isWon;
     const path = res.path ?? [];
@@ -676,11 +822,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
       visualPhase: anim.visualPhase,
       isIdle: anim.isIdle,
       hintStep: null,
+      beamPreview: null,
       pendingPrismSelection: null,
       pendingSplitterSelection: null,
       pendingBlockPush: null,
       rejectToast: null,
-      completedStars: nextStars,
+      completedStars: winRecords.completedStars,
+      bestMoves: winRecords.bestMoves,
+      lastWinSummary: winRecords.lastWinSummary,
     });
     return true;
   },
@@ -692,6 +841,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       world,
       undoStack,
       completedStars,
+      bestMoves,
+      lastWinSummary,
       isCustomLevel,
       sceneMounted,
       deterministicMode,
@@ -712,6 +863,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       if (standPositions.length === 0) {
         playReject();
         set({
+          beamPreview: null,
           pendingPrismSelection: null,
           pendingSplitterSelection: null,
           pendingBlockPush: null,
@@ -753,6 +905,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
         if (distinctSucceeding.length > 1) {
           set({
+            beamPreview: null,
             pendingPrismSelection: { prismId, standPositions: succeedingAll },
             pendingSplitterSelection: null,
             pendingBlockPush: null,
@@ -779,6 +932,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (!res.ok) {
       playReject();
       set({
+        beamPreview: null,
         pendingPrismSelection: null,
         pendingSplitterSelection: null,
         pendingBlockPush: null,
@@ -802,15 +956,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
       set({ solverResult: result, solverPending: false });
     });
 
-    let nextStars = completedStars;
-    if (res.state.isWon && !isCustomLevel) {
-      const earned = calcStars(res.state.moves, level.parMoves);
-      const prev = completedStars[level.id] ?? 0;
-      if (earned > prev) {
-        nextStars = { ...completedStars, [level.id]: earned };
-        writeStoredStars(nextStars);
-      }
-    }
+    const winRecords = computeWinRecords({
+      level,
+      nextState: res.state,
+      prevWon: state.isWon,
+      isCustomLevel,
+      completedStars,
+      bestMoves,
+      prevSummary: lastWinSummary,
+    });
 
     const newlyWon = !state.isWon && res.state.isWon;
     const toFacing = res.state.prismFacings[prismId] ?? prism.facing;
@@ -845,11 +999,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
       solverResult: scheduled.syncResult ?? { status: 'unknown', visitedStates: 0 },
       solverPending: scheduled.syncResult === null,
       hintStep: null,
+      beamPreview: null,
       pendingPrismSelection: null,
       pendingSplitterSelection: null,
       pendingBlockPush: null,
       rejectToast: null,
-      completedStars: nextStars,
+      completedStars: winRecords.completedStars,
+      bestMoves: winRecords.bestMoves,
+      lastWinSummary: winRecords.lastWinSummary,
     });
     return true;
   },
@@ -861,6 +1018,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       world,
       undoStack,
       completedStars,
+      bestMoves,
+      lastWinSummary,
       isCustomLevel,
       sceneMounted,
       deterministicMode,
@@ -881,6 +1040,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       if (standPositions.length === 0) {
         playReject();
         set({
+          beamPreview: null,
           pendingPrismSelection: null,
           pendingSplitterSelection: null,
           pendingBlockPush: null,
@@ -921,6 +1081,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
         if (distinctSucceeding.length > 1) {
           set({
+            beamPreview: null,
             pendingSplitterSelection: { splitterId, standPositions: succeedingAll },
             pendingPrismSelection: null,
             pendingBlockPush: null,
@@ -946,6 +1107,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (!res.ok) {
       playReject();
       set({
+        beamPreview: null,
         pendingPrismSelection: null,
         pendingSplitterSelection: null,
         pendingBlockPush: null,
@@ -969,15 +1131,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
       set({ solverResult: result, solverPending: false });
     });
 
-    let nextStars = completedStars;
-    if (res.state.isWon && !isCustomLevel) {
-      const earned = calcStars(res.state.moves, level.parMoves);
-      const prev = completedStars[level.id] ?? 0;
-      if (earned > prev) {
-        nextStars = { ...completedStars, [level.id]: earned };
-        writeStoredStars(nextStars);
-      }
-    }
+    const winRecords = computeWinRecords({
+      level,
+      nextState: res.state,
+      prevWon: state.isWon,
+      isCustomLevel,
+      completedStars,
+      bestMoves,
+      prevSummary: lastWinSummary,
+    });
 
     const newlyWon = !state.isWon && res.state.isWon;
     const toFacing = res.state.splitterFacings[splitterId] ?? splitter.facing;
@@ -1012,11 +1174,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
       solverResult: scheduled.syncResult ?? { status: 'unknown', visitedStates: 0 },
       solverPending: scheduled.syncResult === null,
       hintStep: null,
+      beamPreview: null,
       pendingPrismSelection: null,
       pendingSplitterSelection: null,
       pendingBlockPush: null,
       rejectToast: null,
-      completedStars: nextStars,
+      completedStars: winRecords.completedStars,
+      bestMoves: winRecords.bestMoves,
+      lastWinSummary: winRecords.lastWinSummary,
     });
     return true;
   },
@@ -1028,6 +1193,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       world,
       undoStack,
       completedStars,
+      bestMoves,
+      lastWinSummary,
       isCustomLevel,
       sceneMounted,
       deterministicMode,
@@ -1049,6 +1216,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       if (reachableDirs.length === 0) {
         playReject();
         set({
+          beamPreview: null,
           pendingPrismSelection: null,
           pendingSplitterSelection: null,
           pendingBlockPush: null,
@@ -1072,6 +1240,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         );
         if (validDirs.length > 1) {
           set({
+            beamPreview: null,
             pendingBlockPush: { blockId, dirs: validDirs },
             pendingPrismSelection: null,
             pendingSplitterSelection: null,
@@ -1100,6 +1269,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (!res.ok) {
       playReject();
       set({
+        beamPreview: null,
         pendingPrismSelection: null,
         pendingSplitterSelection: null,
         pendingBlockPush: null,
@@ -1123,15 +1293,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
       set({ solverResult: result, solverPending: false });
     });
 
-    let nextStars = completedStars;
-    if (res.state.isWon && !isCustomLevel) {
-      const earned = calcStars(res.state.moves, level.parMoves);
-      const prev = completedStars[level.id] ?? 0;
-      if (earned > prev) {
-        nextStars = { ...completedStars, [level.id]: earned };
-        writeStoredStars(nextStars);
-      }
-    }
+    const winRecords = computeWinRecords({
+      level,
+      nextState: res.state,
+      prevWon: state.isWon,
+      isCustomLevel,
+      completedStars,
+      bestMoves,
+      prevSummary: lastWinSummary,
+    });
 
     const newlyWon = !state.isWon && res.state.isWon;
     const path = res.path ?? [];
@@ -1168,11 +1338,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
       solverResult: scheduled.syncResult ?? { status: 'unknown', visitedStates: 0 },
       solverPending: scheduled.syncResult === null,
       hintStep: null,
+      beamPreview: null,
       pendingPrismSelection: null,
       pendingSplitterSelection: null,
       pendingBlockPush: null,
       rejectToast: null,
-      completedStars: nextStars,
+      completedStars: winRecords.completedStars,
+      bestMoves: winRecords.bestMoves,
+      lastWinSummary: winRecords.lastWinSummary,
     });
     return true;
   },
@@ -1231,12 +1404,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
       solverResult,
       solverPending: false,
       hintStep: null,
+      beamPreview: null,
       pendingPrismSelection: null,
       pendingSplitterSelection: null,
       pendingBlockPush: null,
       rejectToast: null,
       rejectShake: null,
       firstPushAnchor: null,
+      lastWinSummary: null,
     });
     return true;
   },
@@ -1260,9 +1435,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
       solverResult: bundle.solverResult,
       solverPending: false,
       hintStep: null,
+      beamPreview: null,
       pendingPrismSelection: null,
       pendingSplitterSelection: null,
       pendingBlockPush: null,
+      lastWinSummary: null,
     });
   },
 
@@ -1275,6 +1452,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (effective.status === 'solvable' && effective.steps && effective.steps.length > 0) {
       set({
         hintStep: effective.steps[0]!,
+        beamPreview: null,
         pendingPrismSelection: null,
         pendingSplitterSelection: null,
         pendingBlockPush: null,
@@ -1284,6 +1462,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   clearSelections: () => {
     set({
+      beamPreview: null,
       pendingPrismSelection: null,
       pendingSplitterSelection: null,
       pendingBlockPush: null,

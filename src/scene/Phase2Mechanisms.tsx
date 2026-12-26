@@ -5,6 +5,7 @@ import { coordKey } from '../core/grid';
 import type { Coord3D, LevelTile, PrismFacing, SplitterDef } from '../core/types';
 import { animationClock, useGameStore } from '../store/useGameStore';
 import { easeLift, NOOP_RAYCAST, pointerGesture } from './sceneUtils';
+import { useLongPressPreview } from './useLongPressPreview';
 
 /**
  * 4-facing T-shaped beam splitter (#6CE5E8 ice-cyan dual-45deg wedge crystal,
@@ -28,6 +29,10 @@ export function SplitterMesh({
   const visualPhase = useGameStore((s) => s.visualPhase);
   const deterministicMode = useGameStore((s) => s.deterministicMode);
   const rejectShake = useGameStore((s) => s.rejectShake);
+  const { handlePointerDown, consumeSuppressedClick } = useLongPressPreview(
+    'splitter',
+    splitter.id,
+  );
 
   const rotorRef = useRef<THREE.Group>(null);
   const rootRef = useRef<THREE.Group>(null);
@@ -79,6 +84,7 @@ export function SplitterMesh({
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
+    if (consumeSuppressedClick()) return;
     if (!pointerGesture.isCleanTap(e)) return;
     onInteract(splitter.id);
   };
@@ -89,6 +95,7 @@ export function SplitterMesh({
     <group
       ref={rootRef}
       position={[x, y, z]}
+      onPointerDown={handlePointerDown}
       onPointerOver={(e) => {
         e.stopPropagation();
         setHovered(true);

@@ -1,7 +1,10 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { installAudioUnlockListeners } from './audio/synth';
 import { GameCanvas } from './scene/GameCanvas';
+import { applyThemeToDocument, getSceneTheme } from './scene/themes';
+import { useGameStore } from './store/useGameStore';
 import { HUD } from './ui/HUD';
+import { ZenCover } from './ui/ZenCover';
 import { reloadWithVersion } from './ui/useAppUpdate';
 
 const LazyDebug2DView = lazy(() =>
@@ -19,9 +22,15 @@ function hasDebugQueryParam(): boolean {
 
 export function App() {
   const [preloadError, setPreloadError] = useState(false);
+  const themeId = useGameStore((s) => s.theme);
+  const theme = getSceneTheme(themeId);
   const debugQuery = hasDebugQueryParam();
   const showDebug2DEntry = import.meta.env.DEV || debugQuery;
   const debug2D = showDebug2DEntry && debugQuery;
+
+  useEffect(() => {
+    applyThemeToDocument(themeId);
+  }, [themeId]);
 
   useEffect(() => {
     const handlePreloadError = (event: Event) => {
@@ -49,9 +58,13 @@ export function App() {
           <LazyDebug2DView />
         </Suspense>
       ) : (
-        <main className="relative h-full w-full overflow-hidden bg-[#EDE8DF]">
+        <main
+          style={{ backgroundColor: theme.bodyBg }}
+          className="relative h-full w-full overflow-hidden transition-colors duration-300"
+        >
           <GameCanvas />
           <HUD showDebug2DEntry={showDebug2DEntry} />
+          <ZenCover />
         </main>
       )}
 

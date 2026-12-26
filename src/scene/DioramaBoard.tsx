@@ -12,38 +12,45 @@ import {
   NOOP_RAYCAST,
   pointerGesture,
 } from './sceneUtils';
+import { getSceneTheme, type SceneTheme } from './themes';
 
-function LitFloorDecal({ pos }: { pos: [number, number, number] }) {
+function LitFloorDecal({
+  pos,
+  theme,
+}: {
+  pos: [number, number, number];
+  theme: SceneTheme;
+}) {
   return (
     <group position={pos}>
       {/* Warm gold glowing fill */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST} renderOrder={2}>
         <planeGeometry args={[0.76, 0.76]} />
         <meshBasicMaterial
-          color="#F6C667"
+          color={theme.litFloorFill}
           transparent
-          opacity={0.78}
+          opacity={theme.litFloorOpacity}
           depthWrite={false}
           polygonOffset
           polygonOffsetFactor={-1}
         />
       </mesh>
-      {/* High-contrast deep amber inner frame (#B87A28) */}
+      {/* High-contrast deep amber inner frame */}
       <mesh position={[0, 0.004, -0.35]} rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST} renderOrder={3}>
         <planeGeometry args={[0.76, 0.06]} />
-        <meshBasicMaterial color="#B87A28" depthWrite={false} />
+        <meshBasicMaterial color={theme.litFloorBorder} depthWrite={false} />
       </mesh>
       <mesh position={[0, 0.004, 0.35]} rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST} renderOrder={3}>
         <planeGeometry args={[0.76, 0.06]} />
-        <meshBasicMaterial color="#B87A28" depthWrite={false} />
+        <meshBasicMaterial color={theme.litFloorBorder} depthWrite={false} />
       </mesh>
       <mesh position={[-0.35, 0.004, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST} renderOrder={3}>
         <planeGeometry args={[0.06, 0.64]} />
-        <meshBasicMaterial color="#B87A28" depthWrite={false} />
+        <meshBasicMaterial color={theme.litFloorBorder} depthWrite={false} />
       </mesh>
       <mesh position={[0.35, 0.004, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST} renderOrder={3}>
         <planeGeometry args={[0.06, 0.64]} />
-        <meshBasicMaterial color="#B87A28" depthWrite={false} />
+        <meshBasicMaterial color={theme.litFloorBorder} depthWrite={false} />
       </mesh>
     </group>
   );
@@ -51,15 +58,17 @@ function LitFloorDecal({ pos }: { pos: [number, number, number] }) {
 
 function SolidBlockTile({
   tile,
+  theme,
   onSelectTop,
 }: {
   tile: LevelTile;
+  theme: SceneTheme;
   onSelectTop: (target: Coord3D) => void;
 }) {
   const [x, y, z] = tile.pos;
   const isAlternate = (x + y + z) % 2 === 1;
-  const mainColor = isAlternate ? '#EFECE3' : '#F4F1EA';
-  const trimColor = '#D8CFC2';
+  const mainColor = isAlternate ? theme.solidMainB : theme.solidMainA;
+  const trimColor = theme.solidTrim;
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
@@ -97,10 +106,12 @@ function SolidBlockTile({
 function TerracottaStairTile({
   tile,
   isLit,
+  theme,
   onSelectStair,
 }: {
   tile: LevelTile;
   isLit: boolean;
+  theme: SceneTheme;
   onSelectStair: (target: Coord3D) => void;
 }) {
   const [x, y, z] = tile.pos;
@@ -117,17 +128,17 @@ function TerracottaStairTile({
       {/* Step 1 (low) */}
       <mesh position={[-1 / 3, 1 / 6, 0]} castShadow receiveShadow onClick={handleClick}>
         <boxGeometry args={[1 / 3 + 0.01, 1 / 3, 0.94]} />
-        <meshStandardMaterial color="#C86D51" roughness={0.82} metalness={0.04} />
+        <meshStandardMaterial color={theme.stairA} roughness={0.82} metalness={0.04} />
       </mesh>
       {/* Step 2 (mid) */}
       <mesh position={[0, 1 / 3, 0]} castShadow receiveShadow onClick={handleClick}>
         <boxGeometry args={[1 / 3 + 0.01, 2 / 3, 0.94]} />
-        <meshStandardMaterial color="#CE7458" roughness={0.82} metalness={0.04} />
+        <meshStandardMaterial color={theme.stairB} roughness={0.82} metalness={0.04} />
       </mesh>
       {/* Step 3 (high) */}
       <mesh position={[1 / 3, 0.5, 0]} castShadow receiveShadow onClick={handleClick}>
         <boxGeometry args={[1 / 3, 1.0, 0.94]} />
-        <meshStandardMaterial color="#C86D51" roughness={0.82} metalness={0.04} />
+        <meshStandardMaterial color={theme.stairA} roughness={0.82} metalness={0.04} />
       </mesh>
 
       {/* Subtle golden lit tread strips when stair cell is lit */}
@@ -135,15 +146,15 @@ function TerracottaStairTile({
         <>
           <mesh position={[-1 / 3, 1 / 3 + 0.012, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST}>
             <planeGeometry args={[0.24, 0.74]} />
-            <meshBasicMaterial color="#F6C667" transparent opacity={0.78} depthWrite={false} />
+            <meshBasicMaterial color={theme.litFloorFill} transparent opacity={theme.litFloorOpacity} depthWrite={false} />
           </mesh>
           <mesh position={[0, 2 / 3 + 0.012, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST}>
             <planeGeometry args={[0.24, 0.74]} />
-            <meshBasicMaterial color="#F6C667" transparent opacity={0.78} depthWrite={false} />
+            <meshBasicMaterial color={theme.litFloorFill} transparent opacity={theme.litFloorOpacity} depthWrite={false} />
           </mesh>
           <mesh position={[1 / 3, 1.012, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST}>
             <planeGeometry args={[0.24, 0.74]} />
-            <meshBasicMaterial color="#F6C667" transparent opacity={0.78} depthWrite={false} />
+            <meshBasicMaterial color={theme.litFloorFill} transparent opacity={theme.litFloorOpacity} depthWrite={false} />
           </mesh>
         </>
       )}
@@ -155,10 +166,12 @@ function WaterAccentDecoration({
   pos,
   waterTexture,
   deterministicMode,
+  theme,
 }: {
   pos: Coord3D;
   waterTexture: THREE.CanvasTexture | null;
   deterministicMode: boolean;
+  theme: SceneTheme;
 }) {
   const [x, y, z] = pos;
   const rippleRef = useRef<THREE.Mesh>(null);
@@ -181,10 +194,10 @@ function WaterAccentDecoration({
       <mesh position={[0, 0.03, 0]} raycast={NOOP_RAYCAST}>
         <boxGeometry args={[0.92, 0.04, 0.92]} />
         <meshStandardMaterial
-          color="#7BA7A3"
+          color={theme.pondColor}
           map={waterTexture ?? undefined}
-          emissive="#4C7D79"
-          emissiveIntensity={0.08}
+          emissive={theme.pondEmissive}
+          emissiveIntensity={theme.pondEmissiveBase}
           roughness={0.22}
           metalness={0.14}
         />
@@ -198,7 +211,7 @@ function WaterAccentDecoration({
         <ringGeometry args={[0.24, 0.3, 20]} />
         <meshBasicMaterial
           ref={rippleMatRef}
-          color="#D5EFEA"
+          color={theme.pondRipple}
           transparent
           opacity={0.22}
           depthWrite={false}
@@ -212,10 +225,12 @@ function BonsaiDecoration({
   deco,
   waterTexture,
   deterministicMode,
+  theme,
 }: {
   deco: DecorationDef;
   waterTexture: THREE.CanvasTexture | null;
   deterministicMode: boolean;
+  theme: SceneTheme;
 }) {
   const [x, y, z] = deco.pos;
 
@@ -235,15 +250,15 @@ function BonsaiDecoration({
         {/* Layered geometric pine tiers */}
         <mesh position={[0, 0.62, 0]} castShadow raycast={NOOP_RAYCAST}>
           <coneGeometry args={[0.36, 0.42, 6]} />
-          <meshStandardMaterial color="#5B7A5E" roughness={0.85} flatShading />
+          <meshStandardMaterial color={theme.pineColors[0]} roughness={0.85} flatShading />
         </mesh>
         <mesh position={[0, 0.9, 0]} castShadow raycast={NOOP_RAYCAST}>
           <coneGeometry args={[0.27, 0.36, 6]} />
-          <meshStandardMaterial color="#4F6E53" roughness={0.85} flatShading />
+          <meshStandardMaterial color={theme.pineColors[1]} roughness={0.85} flatShading />
         </mesh>
         <mesh position={[0, 1.14, 0]} castShadow raycast={NOOP_RAYCAST}>
           <coneGeometry args={[0.17, 0.28, 6]} />
-          <meshStandardMaterial color="#68886A" roughness={0.85} flatShading />
+          <meshStandardMaterial color={theme.pineColors[2]} roughness={0.85} flatShading />
         </mesh>
       </group>
     );
@@ -268,7 +283,7 @@ function BonsaiDecoration({
           <meshStandardMaterial
             color="#FFE49E"
             emissive="#FFBE55"
-            emissiveIntensity={0.85}
+            emissiveIntensity={theme.lanternEmissiveInt}
             roughness={0.4}
           />
         </mesh>
@@ -286,6 +301,7 @@ function BonsaiDecoration({
       pos={deco.pos}
       waterTexture={waterTexture}
       deterministicMode={deterministicMode}
+      theme={theme}
     />
   );
 }
@@ -296,6 +312,7 @@ export function DioramaBoard() {
   const activeAnimation = useGameStore((s) => s.activeAnimation);
   const visualPhase = useGameStore((s) => s.visualPhase);
   const deterministicMode = useGameStore((s) => s.deterministicMode);
+  const themeId = useGameStore((s) => s.theme);
   const pendingPrismSelection = useGameStore((s) => s.pendingPrismSelection);
   const pendingSplitterSelection = useGameStore((s) => s.pendingSplitterSelection);
   const firstPushAnchor = useGameStore((s) => s.firstPushAnchor);
@@ -304,6 +321,7 @@ export function DioramaBoard() {
   const interactPrism = useGameStore((s) => s.interactPrism);
   const interactSplitter = useGameStore((s) => s.interactSplitter);
   const clearFirstPushAnchor = useGameStore((s) => s.clearFirstPushAnchor);
+  const theme = getSceneTheme(themeId);
 
   const displayWorld = visualPhase === 'walk' && activeAnimation ? activeAnimation.preWorld : world;
 
@@ -326,8 +344,8 @@ export function DioramaBoard() {
     }
     if (pondMatRef.current) {
       pondMatRef.current.emissiveIntensity = deterministicMode
-        ? 0.08
-        : 0.08 + Math.sin(t * 1.35) * 0.04;
+        ? theme.pondEmissiveBase
+        : theme.pondEmissiveBase + Math.sin(t * 1.35) * 0.04;
     }
   });
 
@@ -395,22 +413,22 @@ export function DioramaBoard() {
         {/* Upper basalt bezel (Y: -0.30 to -0.02) */}
         <mesh position={[0, -0.16, 0]} receiveShadow raycast={NOOP_RAYCAST}>
           <boxGeometry args={[gx + 1.15, 0.28, gz + 1.15]} />
-          <meshStandardMaterial color="#3A3D42" roughness={0.9} metalness={0.08} />
+          <meshStandardMaterial color={theme.basaltUpper} roughness={0.9} metalness={0.08} />
         </mesh>
         {/* Chamfered floating lower plinth (Y: -0.70 to -0.30) */}
         <mesh position={[0, -0.5, 0]} raycast={NOOP_RAYCAST}>
           <boxGeometry args={[gx + 0.72, 0.4, gz + 0.72]} />
-          <meshStandardMaterial color="#2D3035" roughness={0.92} metalness={0.08} />
+          <meshStandardMaterial color={theme.basaltLower} roughness={0.92} metalness={0.08} />
         </mesh>
         {/* Subtle celadon water pond border strip (Y: -0.02 to 0.00) */}
         <mesh position={[0, -0.01, 0]} receiveShadow raycast={NOOP_RAYCAST}>
           <boxGeometry args={[gx + 0.94, 0.02, gz + 0.94]} />
           <meshStandardMaterial
             ref={pondMatRef}
-            color="#7BA7A3"
+            color={theme.pondColor}
             map={waterTexture ?? undefined}
-            emissive="#4C7D79"
-            emissiveIntensity={0.08}
+            emissive={theme.pondEmissive}
+            emissiveIntensity={theme.pondEmissiveBase}
             roughness={0.24}
             metalness={0.12}
           />
@@ -419,7 +437,7 @@ export function DioramaBoard() {
         <mesh position={[0, 0.015, 0]} receiveShadow raycast={NOOP_RAYCAST}>
           <boxGeometry args={[gx + 0.62, 0.03, gz + 0.62]} />
           <meshStandardMaterial
-            color="#E3DDD1"
+            color={theme.sandTint}
             map={sandTexture ?? undefined}
             roughness={0.95}
             metalness={0.02}
@@ -429,7 +447,7 @@ export function DioramaBoard() {
 
       {/* Architectural Gypsum Solid Tiles */}
       {solidTiles.map((tile) => (
-        <SolidBlockTile key={coordKey(tile.pos)} tile={tile} onSelectTop={moveTo} />
+        <SolidBlockTile key={coordKey(tile.pos)} tile={tile} theme={theme} onSelectTop={moveTo} />
       ))}
 
       {/* 3-Step Terracotta Stairs */}
@@ -438,13 +456,14 @@ export function DioramaBoard() {
           key={coordKey(tile.pos)}
           tile={tile}
           isLit={displayWorld.litCoords.has(coordKey(tile.pos))}
+          theme={theme}
           onSelectStair={moveTo}
         />
       ))}
 
       {/* High-Contrast Lit Floor Decals */}
       {litDecalPositions.map((d) => (
-        <LitFloorDecal key={d.key} pos={d.pos} />
+        <LitFloorDecal key={d.key} pos={d.pos} theme={theme} />
       ))}
 
       {/* Perimeter Bonsai Decorations */}
@@ -454,6 +473,7 @@ export function DioramaBoard() {
           deco={deco}
           waterTexture={waterTexture}
           deterministicMode={deterministicMode}
+          theme={theme}
         />
       ))}
 

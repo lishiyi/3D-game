@@ -13,10 +13,12 @@ import { DioramaBoard } from './DioramaBoard';
 import { InteractiveLayer } from './InteractiveLayer';
 import { PlayerAvatar } from './PlayerAvatar';
 import { computeAdaptiveZoom, getBoardMetrics, pointerGesture } from './sceneUtils';
+import { getSceneTheme } from './themes';
 
 const ISO_POLAR_ANGLE = Math.atan(Math.SQRT2); // ~54.7356° from +Y (35.264° elevation)
 const CAMERA_DISTANCE = 22;
 const WIN_ORBIT_RAD_PER_SEC = 0.16;
+const COVER_ORBIT_RAD_PER_SEC = 0.14;
 
 function presetToSpherical(preset: DebugCameraPreset): { azimuth: number; polar: number } {
   switch (preset) {
@@ -52,6 +54,7 @@ function CameraRig() {
   const level = useGameStore((s) => s.level);
   const isWon = useGameStore((s) => s.state.isWon);
   const isIdle = useGameStore((s) => s.isIdle);
+  const showCover = useGameStore((s) => s.showCover);
   const deterministicMode = useGameStore((s) => s.deterministicMode);
   const cameraCommandSeq = useGameStore((s) => s.cameraCommandSeq);
   const cameraCommand = useGameStore((s) => s.cameraCommand);
@@ -67,6 +70,7 @@ function CameraRig() {
   const lastLevelIdRef = useRef('');
   const winOrbitActiveRef = useRef(false);
   const winOrbitCancelledRef = useRef(false);
+  const coverOrbitActiveRef = useRef(false);
 
   // Sync ceremonial victory orbit state (strictly disabled in deterministicMode)
   useEffect(() => {
@@ -81,6 +85,11 @@ function CameraRig() {
       winOrbitActiveRef.current = false;
     }
   }, [isWon, isIdle, deterministicMode, level.id]);
+
+  // Sync gentle ZenCover orbit state (disabled in deterministicMode)
+  useEffect(() => {
+    coverOrbitActiveRef.current = showCover && !deterministicMode;
+  }, [showCover, deterministicMode]);
 
   // Wire projection context and lightweight pointer orbit + 2-finger pinch + wheel zoom
   useEffect(() => {
@@ -104,6 +113,7 @@ function CameraRig() {
     };
 
     const onPointerDown = (e: PointerEvent) => {
+      if (useGameStore.getState().showCover) return;
       if (e.button !== 0 && e.pointerType === 'mouse') return;
       cancelWinOrbit();
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -151,6 +161,7 @@ function CameraRig() {
     };
 
     const onWheel = (e: WheelEvent) => {
+      if (useGameStore.getState().showCover) return;
       e.preventDefault();
       cancelWinOrbit();
       const factor = e.deltaY > 0 ? 0.92 : 1.08;
@@ -217,13 +228,20 @@ function CameraRig() {
 
     if (cameraCommand.type === 'preset') {
       const { azimuth, polar } = presetToSpherical(cameraCommand.preset);
-      targetAzimuthRef.current = azimuth;
-      targetPolarRef.current = polar;
       if (deterministicMode) {
         curAzimuthRef.current = azimuth;
         curPolarRef.current = polar;
+        targetAzimuthRef.current = azimuth;
+        targetPolarRef.current = polar;
         setCameraFromSpherical(ortho, centerRef.current, azimuth, polar);
         ortho.updateProjectionMatrix();
+      } else {
+        const delta = Math.atan2(
+          Math.sin(azimuth - curAzimuthRef.current),
+          Math.cos(azimuth - curAzimuthRef.current),
+        );
+        targetAzimuthRef.current = curAzimuthRef.current + delta;
+        targetPolarRef.current = polar;
       }
       return;
     }
@@ -246,7 +264,9 @@ function CameraRig() {
     const ortho = camera as THREE.OrthographicCamera;
     const clampedDelta = Math.min(delta, 0.05);
 
-    if (winOrbitActiveRef.current && !deterministicMode) {
+    if (coverOrbitActiveRef.current && !deterministicMode) {
+      targetAzimuthRef.current += clampedDelta * COVER_ORBIT_RAD_PER_SEC;
+    } else if (winOrbitActiveRef.current && !deterministicMode) {
       targetAzimuthRef.current += clampedDelta * WIN_ORBIT_RAD_PER_SEC;
     }
 
@@ -307,8 +327,10 @@ function AnimationTick() {
 export function GameCanvas() {
   const containerRef = useRef<HTMLDivElement>(null);
   const deterministicMode = useGameStore((s) => s.deterministicMode);
+  const themeId = useGameStore((s) => s.theme);
   const setSceneMounted = useGameStore((s) => s.setSceneMounted);
   const clearSelections = useGameStore((s) => s.clearSelections);
+  const theme = getSceneTheme(themeId);
 
   useEffect(() => {
     setSceneMounted(true);
@@ -340,7 +362,8 @@ export function GameCanvas() {
   return (
     <div
       ref={containerRef}
-      className="game-canvas-shell relative h-full w-full overflow-hidden bg-[#EDE8DF]"
+      style={{ backgroundColor: theme.bodyBg }}
+      className="game-canvas-shell relative h-full w-full overflow-hidden transition-colors duration-300"
       onContextMenu={(e) => e.preventDefault()}
     >
       <Canvas
@@ -357,15 +380,15 @@ export function GameCanvas() {
           clearSelections();
         }}
       >
-        <color attach="background" args={['#EDE8DF']} />
-        <fog attach="fog" args={['#EDE8DF', 30, 56]} />
+        <color attach="background" args={[theme.bodyBg]} />
+        <fog attach="fog" args={[theme.fogColor, theme.fogNear, theme.fogFar]} />
 
         {/* Low-contrast soft ambient + directional lighting so env shadows never mimic logical shadow */}
-        <hemisphereLight args={['#FFFDF8', '#D7CFC2', 1.18]} />
+        <hemisphereLight args={[theme.hemiSky, theme.hemiGround, theme.hemiIntensity]} />
         <directionalLight
-          position={[9, 17, 11]}
-          intensity={0.82}
-          color="#FFF7E8"
+          position={theme.keyPos}
+          intensity={theme.keyIntensity}
+          color={theme.keyColor}
           castShadow
           shadow-mapSize={[1024, 1024]}
           shadow-bias={-0.0005}
@@ -376,7 +399,11 @@ export function GameCanvas() {
           shadow-camera-top={11}
           shadow-camera-bottom={-11}
         />
-        <directionalLight position={[-8, 9, -7]} intensity={0.28} color="#EEF3F7" />
+        <directionalLight
+          position={theme.fillPos}
+          intensity={theme.fillIntensity}
+          color={theme.fillColor}
+        />
 
         <CameraRig />
         <AnimationTick />

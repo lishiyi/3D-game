@@ -5,6 +5,7 @@ import { DIR_VECTORS } from '../core/grid';
 import type { BeamSegment } from '../core/types';
 import { useGameStore } from '../store/useGameStore';
 import { NOOP_RAYCAST } from './sceneUtils';
+import { getSceneTheme } from './themes';
 
 const MAX_PARTICLES = 96;
 
@@ -114,6 +115,8 @@ export function AtmosphereParticles() {
   const activeAnimation = useGameStore((s) => s.activeAnimation);
   const visualPhase = useGameStore((s) => s.visualPhase);
   const deterministicMode = useGameStore((s) => s.deterministicMode);
+  const themeId = useGameStore((s) => s.theme);
+  const theme = getSceneTheme(themeId);
 
   const displayWorld = visualPhase === 'walk' && activeAnimation ? activeAnimation.preWorld : world;
   const seeds = useMemo(() => buildDustSeeds(displayWorld.beams), [displayWorld.beams]);
@@ -162,9 +165,9 @@ export function AtmosphereParticles() {
     >
       <octahedronGeometry args={[0.028, 0]} />
       <meshBasicMaterial
-        color="#FFE8A3"
+        color={theme.dustColor}
         transparent
-        opacity={0.78}
+        opacity={theme.dustOpacity}
         depthWrite={false}
         blending={THREE.AdditiveBlending}
         toneMapped={false}

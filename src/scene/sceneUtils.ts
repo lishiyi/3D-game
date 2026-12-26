@@ -77,6 +77,10 @@ class PointerGestureTracker {
   isCleanTap(event: ThreeEvent<MouseEvent>): boolean {
     return event.delta < 8 && this.lastReleaseWasCleanTap;
   }
+
+  getActivePointerCount(): number {
+    return this.activePointers.size;
+  }
 }
 
 export const pointerGesture = new PointerGestureTracker();

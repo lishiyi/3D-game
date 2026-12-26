@@ -13,6 +13,48 @@ interface CanvasPixelAudit {
   distinctBuckets: number;
 }
 
+/**
+ * Pure isometric-SE orthographic screen projection matching GameCanvas + sceneUtils
+ * so production-route E2E tests (without window.__GAME_DEBUG__) can target exact 3D objects.
+ */
+function projectIsoSEPoint(
+  pos: [number, number, number],
+  gridSize: [number, number, number],
+  width: number,
+  height: number,
+): { x: number; y: number } {
+  const [gx, gy, gz] = gridSize;
+  const cx = (gx - 1) / 2;
+  const cy = Math.max(0.5, gy * 0.42);
+  const cz = (gz - 1) / 2;
+
+  const hx = gx / 2 + 0.6;
+  const hy = gy / 2 + 0.65;
+  const hz = gz / 2 + 0.6;
+  const maxHorizHalf = Math.hypot(hx, hz);
+  const maxVertHalf = (1 / Math.sqrt(3)) * maxHorizHalf + Math.sqrt(2 / 3) * hy;
+
+  const isPortrait = width < height;
+  const horizFill = isPortrait ? 0.89 : 0.84;
+  const usableVert = isPortrait
+    ? Math.min(height * 0.72, Math.max(180, height - 220))
+    : Math.min(height * 0.78, Math.max(180, height - 160));
+  const zoom = Math.min((width * horizFill) / (2 * maxHorizHalf), usableVert / (2 * maxVertHalf));
+
+  const dx = pos[0] - cx;
+  const dy = pos[1] - cy;
+  const dz = pos[2] - cz;
+
+  // Camera at iso-se (+1,+1,+1) looking at origin: right = (1,0,-1)/sqrt(2), up = (-1,2,-1)/sqrt(6)
+  const rightDot = (dx - dz) / Math.SQRT2;
+  const upDot = (-dx + 2 * dy - dz) / Math.sqrt(6);
+
+  return {
+    x: width / 2 + rightDot * zoom,
+    y: height / 2 - upDot * zoom,
+  };
+}
+
 async function auditCanvasPixels(page: Page): Promise<CanvasPixelAudit> {
   return page.evaluate(() => {
     const canvas = document.querySelector('canvas');
@@ -88,6 +130,14 @@ async function waitForBridgeReady(page: Page) {
   });
 }
 
+async function dismissCoverIfVisible(page: Page) {
+  const cover = page.getByTestId('zen-cover');
+  if (await cover.isVisible()) {
+    await page.getByTestId('cover-enter-btn').click();
+    await expect(cover).toBeHidden();
+  }
+}
+
 test.beforeAll(() => {
   fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 });
@@ -107,6 +157,10 @@ test('Case 1: deterministic full-level screenshots (L01-L10 initial, active & wo
 
   await page.goto('/?testMode=1', { waitUntil: 'networkidle' });
   await waitForBridgeReady(page);
+
+  // ?testMode=1 must auto-skip ZenCover and lock day theme
+  await expect(page.getByTestId('zen-cover')).toHaveCount(0);
+  await expect(page.getByTestId('hud-theme-toggle')).toHaveAttribute('data-theme', 'day');
 
   const levels: Array<{ id: string; preset: 'iso-se'; expectedMoves: number }> = [
     { id: 'level01', preset: 'iso-se', expectedMoves: 2 },
@@ -198,7 +252,7 @@ test('Case 1: deterministic full-level screenshots (L01-L10 initial, active & wo
   expect(errors).toEqual([]);
 });
 
-test('Case 2: iOS 390x844 real pointer drag (>20px) + real screen clicks solve L01', async ({
+test('Case 2: iOS 390x844 cold-start ZenCover -> drag (>20px) -> long-press preview (>=350ms) -> real clicks solve L01 with best-moves & optimal badge', async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -210,73 +264,85 @@ test('Case 2: iOS 390x844 real pointer drag (>20px) + real screen clicks solve L
   });
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/?testMode=1', { waitUntil: 'networkidle' });
-  await waitForBridgeReady(page);
+  await page.goto('/', { waitUntil: 'networkidle' });
 
-  await page.evaluate(async () => {
-    const dbg = window.__GAME_DEBUG__!;
-    dbg.loadLevel('level01');
-    dbg.setCameraPreset('iso-se');
-    await dbg.waitForIdle(5000);
-  });
+  // 1. Cold start displays ZenCover with "入庭解谜" primary CTA
+  const cover = page.getByTestId('zen-cover');
+  await expect(cover).toBeVisible();
+  await expect(cover).toContainText('棱镜枯山水');
+  const enterBtn = page.getByTestId('cover-enter-btn');
+  await expect(enterBtn).toHaveText('入庭解谜');
 
-  const beforeDrag = await page.evaluate(() => window.__GAME_DEBUG__!.getState());
-  expect(beforeDrag.playerPos).toEqual([0, 1, 3]);
-  expect(beforeDrag.moves).toBe(0);
+  await enterBtn.click();
+  await expect(cover).toBeHidden();
+  await expect(page.getByRole('heading', { name: '初光' })).toBeVisible();
+  await expect(page.getByTestId('hud-moves')).toHaveText('0');
 
-  // 1. Drag > 20px horizontally on the canvas to rotate camera; verify <8px threshold prevents accidental move
+  // Wait for smooth camera return to iso-se preset
+  await page.waitForTimeout(550);
+
+  // 2. Drag > 20px horizontally to orbit camera without moving player, then drag back to iso-se
   await page.mouse.move(170, 420);
   await page.mouse.down();
-  await page.mouse.move(230, 420, { steps: 8 });
+  await page.mouse.move(215, 420, { steps: 8 });
   await page.mouse.up();
+  await page.waitForTimeout(250);
+  await expect(page.getByTestId('hud-moves')).toHaveText('0');
 
-  await page.evaluate(() => window.__GAME_DEBUG__!.waitForIdle(5000));
-  const afterDrag = await page.evaluate(() => window.__GAME_DEBUG__!.getState());
-  expect(afterDrag.playerPos).toEqual([0, 1, 3]);
-  expect(afterDrag.moves).toBe(0);
+  await page.mouse.move(215, 420);
+  await page.mouse.down();
+  await page.mouse.move(170, 420, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(450);
 
-  // 2. Click prism p1 at (1, 1, 2) twice via real screen coordinates
-  for (let expectedMove = 1; expectedMove <= 2; expectedMove += 1) {
-    const prismScreen = await page.evaluate(() =>
-      window.__GAME_DEBUG__!.projectWorldPoint([1, 1.45, 2]),
-    );
-    expect(prismScreen).not.toBeNull();
-    await page.mouse.click(prismScreen!.x, prismScreen!.y);
-    await page.evaluate(() => window.__GAME_DEBUG__!.waitForIdle(5000));
+  // 3. Long-press L01 prism p1 at (1, 1.45, 2) for >= 350ms: preview capsule appears, release cancels without rotating
+  const prismScreen = projectIsoSEPoint([1, 1.45, 2], [6, 3, 5], 390, 844);
+  await page.mouse.move(prismScreen.x, prismScreen.y);
+  await page.mouse.down();
+  await page.waitForTimeout(380);
 
-    const st = await page.evaluate(() => window.__GAME_DEBUG__!.getState());
-    expect(st.moves).toBe(expectedMove);
-  }
+  const previewCapsule = page.getByTestId('beam-preview-capsule');
+  await expect(previewCapsule).toBeVisible();
+  await expect(previewCapsule).toContainText('预演下一转光路');
 
-  // 3. Click goal shrine at (5, 2, 2) via real screen coordinates to cross activated lightBridge & stair
-  const goalScreen = await page.evaluate(() =>
-    window.__GAME_DEBUG__!.projectWorldPoint([5, 2.35, 2]),
-  );
-  expect(goalScreen).not.toBeNull();
-  await page.mouse.click(goalScreen!.x, goalScreen!.y);
-  await page.evaluate(() => window.__GAME_DEBUG__!.waitForIdle(5000));
+  await page.mouse.up();
+  await expect(previewCapsule).toBeHidden();
+  await page.waitForTimeout(220);
+  await expect(page.getByTestId('hud-moves')).toHaveText('0');
 
-  const wonState = await page.evaluate(() => window.__GAME_DEBUG__!.getState());
-  expect(wonState.isWon).toBe(true);
-  expect(wonState.moves).toBe(2);
-  expect(wonState.playerPos).toEqual([5, 2, 2]);
+  // 4. Click prism p1 twice via real screen coordinates
+  await page.mouse.click(prismScreen.x, prismScreen.y);
+  await expect(page.getByTestId('hud-moves')).toHaveText('1');
+  await page.waitForTimeout(550);
+
+  await page.mouse.click(prismScreen.x, prismScreen.y);
+  await expect(page.getByTestId('hud-moves')).toHaveText('2');
+  await page.waitForTimeout(450);
+
+  // 5. Click goal shrine at (5, 2.35, 2) via real screen coordinates to win L01
+  const goalScreen = projectIsoSEPoint([5, 2.35, 2], [6, 3, 5], 390, 844);
+  await page.mouse.click(goalScreen.x, goalScreen.y);
 
   const winDialog = page.getByRole('dialog', { name: '通关结算' });
-  await expect(winDialog).toBeVisible();
+  await expect(winDialog).toBeVisible({ timeout: 5000 });
+  await expect(winDialog.getByTestId('win-moves-summary')).toContainText('本次 2 步 · 最佳 2 步');
+  await expect(winDialog.getByTestId('win-new-best-badge')).toBeVisible();
+  await expect(winDialog.getByTestId('win-optimal-badge')).toBeVisible();
 
   await page.screenshot({
     path: path.join(SCREENSHOT_DIR, 'level01-real-input-won.png'),
     animations: 'disabled',
   });
 
-  // 4. Regression: click "下一关" inside WinModal and verify transition to level02
+  // 6. Click "下一关" inside WinModal and verify transition to L02 and best-moves persistence
   await winDialog.getByRole('button', { name: '下一关' }).click();
-  await page.evaluate(() => window.__GAME_DEBUG__!.waitForIdle(5000));
-
-  const nextLevelState = await page.evaluate(() => window.__GAME_DEBUG__!.getState());
-  expect(nextLevelState.levelId).toBe('level02');
-  expect(nextLevelState.isWon).toBe(false);
   await expect(winDialog).toBeHidden();
+  await expect(page.getByRole('heading', { name: '借影' })).toBeVisible();
+  await expect(page.getByTestId('hud-moves')).toHaveText('0');
+  const storedBestMoves = await page.evaluate(() =>
+    window.localStorage.getItem('helio-terrarium:best-moves'),
+  );
+  expect(storedBestMoves).toBe(JSON.stringify({ level01: 2 }));
 
   expect(errors).toEqual([]);
 });
@@ -293,6 +359,7 @@ test('Case 3: production default route hides 2D debug entry and window.__GAME_DE
   });
 
   await page.goto('/', { waitUntil: 'networkidle' });
+  await dismissCoverIfVisible(page);
 
   // Debug bridge must remain undefined on default production access
   const debugBridgeType = await page.evaluate(() => typeof window.__GAME_DEBUG__);
@@ -311,7 +378,7 @@ test('Case 3: production default route hides 2D debug entry and window.__GAME_DE
   expect(errors).toEqual([]);
 });
 
-test('Case 4: level persistence + new version.json shows update capsule without auto-reload', async ({
+test('Case 4: level persistence + new version.json shows update capsule without auto-reload & skips cover on _v reload', async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -323,6 +390,7 @@ test('Case 4: level persistence + new version.json shows update capsule without 
   });
 
   await page.goto('/', { waitUntil: 'networkidle' });
+  await dismissCoverIfVisible(page);
 
   // 1. Switch to level03 via level picker and confirm moves === 0 & localStorage persisted
   await page.getByRole('button', { name: '选关' }).click();
@@ -338,7 +406,7 @@ test('Case 4: level persistence + new version.json shows update capsule without 
   );
   expect(storedLevel).toBe('level03');
 
-  // 2. Mock a newer version.json, reload so app restores level03 (moves === 0) and runs update check
+  // 2. Mock a newer version.json, reload so app restores level03 and runs update check
   await page.route('**/version.json*', async (route) => {
     await route.fulfill({
       status: 200,
@@ -348,6 +416,8 @@ test('Case 4: level persistence + new version.json shows update capsule without 
   });
 
   await page.reload({ waitUntil: 'networkidle' });
+  await expect(page.getByTestId('cover-enter-btn')).toContainText('继续 · 03 关');
+  await dismissCoverIfVisible(page);
 
   let unexpectedReloads = 0;
   const onFrameNav = () => {
@@ -366,7 +436,7 @@ test('Case 4: level persistence + new version.json shows update capsule without 
   await expect(page.getByRole('heading', { name: '光影流转' })).toBeVisible();
   await expect(page.getByTestId('hud-moves')).toHaveText('0');
 
-  // 3. Clicking the capsule triggers cache-busted reload and preserves level03
+  // 3. Clicking the capsule triggers cache-busted reload, preserves level03, and auto-skips ZenCover once
   page.off('framenavigated', onFrameNav);
   let sawCacheBustRequest = false;
   page.on('request', (req) => {
@@ -380,6 +450,7 @@ test('Case 4: level persistence + new version.json shows update capsule without 
     updateBanner.click(),
   ]);
   expect(sawCacheBustRequest).toBe(true);
+  await expect(page.getByTestId('zen-cover')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: '光影流转' })).toBeVisible();
   expect(page.url()).not.toContain('_v=');
 
@@ -389,6 +460,7 @@ test('Case 4: level persistence + new version.json shows update capsule without 
     window.localStorage.setItem('helio-terrarium:current-level', 'invalid-level');
   });
   await page.reload({ waitUntil: 'networkidle' });
+  await dismissCoverIfVisible(page);
   await expect(page.getByRole('heading', { name: '初光' })).toBeVisible();
 
   await page.evaluate(() => {
@@ -406,7 +478,7 @@ test('Case 4: level persistence + new version.json shows update capsule without 
   expect(errors).toEqual([]);
 });
 
-test('Case 5: 10-level chapter drawer shows total stars, 2-digit numbering (10 · 枯山幻境), and switches to L10', async ({
+test('Case 5: 10-level chapter drawer shows total stars, cleared count, 2-digit numbering (10 · 枯山幻境), and switches to L10', async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -419,14 +491,16 @@ test('Case 5: 10-level chapter drawer shows total stars, 2-digit numbering (10 �
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/', { waitUntil: 'networkidle' });
+  await dismissCoverIfVisible(page);
 
   await page.getByRole('button', { name: '选关' }).click();
   const levelDialog = page.getByRole('dialog', { name: '选择关卡' });
   await expect(levelDialog).toBeVisible();
 
-  // Verify total star counter and all 3 chapter headings
+  // Verify total star counter, cleared counter, and all 3 chapter headings
   const totalStars = levelDialog.getByTestId('drawer-total-stars');
   await expect(totalStars).toHaveText(/^★ \d+ \/ 30$/);
+  await expect(levelDialog.getByTestId('drawer-cleared-count')).toHaveText(/^已通 \d+ \/ 10$/);
   await expect(levelDialog).toContainText('第一章');
   await expect(levelDialog).toContainText('第二章');
   await expect(levelDialog).toContainText('第三章');
@@ -459,6 +533,7 @@ test('Case 6: top safe-area mute toggle persists state on 390x844 and stays isol
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/', { waitUntil: 'networkidle' });
+  await dismissCoverIfVisible(page);
 
   const muteBtn = page.getByTestId('hud-mute-toggle');
   await expect(muteBtn).toBeVisible();
@@ -479,6 +554,7 @@ test('Case 6: top safe-area mute toggle persists state on 390x844 and stays isol
   expect(storedMuted).toBe('true');
 
   await page.reload({ waitUntil: 'networkidle' });
+  await dismissCoverIfVisible(page);
   await expect(page.getByTestId('hud-mute-toggle')).toHaveAttribute('aria-pressed', 'true');
 
   // Toggle mute OFF and verify persistence
@@ -537,4 +613,62 @@ test('Case 6: top safe-area mute toggle persists state on 390x844 and stays isol
   expect(errors).toEqual([]);
 });
 
+test('Case 7: day/dusk/night theme cycling syncs theme-color meta, persists across reload, and stays locked to day in ?testMode=1', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(`console.error: ${msg.text()}`);
+  });
+  page.on('pageerror', (err) => {
+    errors.push(`pageerror: ${err.message}`);
+  });
 
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.goto('/', { waitUntil: 'networkidle' });
+  await dismissCoverIfVisible(page);
+
+  const getThemeColorMeta = () =>
+    page.evaluate(
+      () => document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content ?? null,
+    );
+
+  const themeBtn = page.getByTestId('hud-theme-toggle');
+  await expect(themeBtn).toHaveAttribute('data-theme', 'day');
+  expect(await getThemeColorMeta()).toBe('#EDE8DF');
+
+  // Cycle day -> dusk
+  await themeBtn.click();
+  await expect(themeBtn).toHaveAttribute('data-theme', 'dusk');
+  await expect(page.getByTestId('theme-toast')).toContainText('暮色灯影');
+  expect(await getThemeColorMeta()).toBe('#4A3642');
+
+  // Cycle dusk -> night
+  await themeBtn.click();
+  await expect(themeBtn).toHaveAttribute('data-theme', 'night');
+  await expect(page.getByTestId('theme-toast')).toContainText('月夜霜庭');
+  expect(await getThemeColorMeta()).toBe('#192236');
+
+  const storedNight = await page.evaluate(() =>
+    window.localStorage.getItem('helio-terrarium:theme'),
+  );
+  expect(storedNight).toBe('night');
+
+  // Reload and verify night theme persists immediately (including theme-color meta)
+  await page.reload({ waitUntil: 'networkidle' });
+  expect(await getThemeColorMeta()).toBe('#192236');
+  await dismissCoverIfVisible(page);
+  await expect(page.getByTestId('hud-theme-toggle')).toHaveAttribute('data-theme', 'night');
+
+  // ?testMode=1 forces day theme without overwriting stored 'night'
+  await page.goto('/?testMode=1', { waitUntil: 'networkidle' });
+  await waitForBridgeReady(page);
+  await expect(page.getByTestId('hud-theme-toggle')).toHaveAttribute('data-theme', 'day');
+  expect(await getThemeColorMeta()).toBe('#EDE8DF');
+  const untouchedTheme = await page.evaluate(() =>
+    window.localStorage.getItem('helio-terrarium:theme'),
+  );
+  expect(untouchedTheme).toBe('night');
+
+  expect(errors).toEqual([]);
+});

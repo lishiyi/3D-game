@@ -12,16 +12,20 @@ import {
   pointerGesture,
 } from './sceneUtils';
 import { LightLiftMesh, SplitterMesh } from './Phase2Mechanisms';
+import { getSceneTheme, type SceneTheme } from './themes';
+import { useLongPressPreview } from './useLongPressPreview';
 
 const BRIDGE_DASHED_GEOM = createDashedBridgeGeometry(0.92, 0.24, 0.92);
 
 function BridgeTile({
   tile,
   isReal,
+  theme,
   onSelectTop,
 }: {
   tile: LevelTile;
   isReal: boolean;
+  theme: SceneTheme;
   onSelectTop: (target: Coord3D) => void;
 }) {
   const [x, y, z] = tile.pos;
@@ -128,12 +132,13 @@ function BridgeTile({
     [-0.41, 0.41],
   ];
 
-  const slabColor = isLight ? '#F6C667' : '#4B5C8F';
-  const emissiveColor = isLight ? '#D99B29' : '#1E2A4D';
-  const frameColor = isLight ? '#C5A059' : '#2C3A63';
+  const slabColor = isLight ? theme.lightBridgeSlab : theme.shadowBridgeSlab;
+  const emissiveColor = isLight ? theme.lightBridgeEmissive : theme.shadowBridgeEmissive;
+  const emissiveInt = isLight ? theme.lightBridgeEmissiveInt : theme.shadowBridgeEmissiveInt;
+  const frameColor = isLight ? theme.lightBridgeFrame : theme.shadowBridgeFrame;
   const rippleColor = isLight ? '#FFE49E' : '#8FA2DB';
-  const dashColor = isLight ? '#8C5A2B' : '#2C3A63';
-  const fillOpacity = isLight ? 0.25 : 0.16;
+  const dashColor = isLight ? theme.lightBridgeDash : theme.shadowBridgeDash;
+  const fillOpacity = isLight ? theme.lightBridgeFillOpacity : theme.shadowBridgeFillOpacity;
 
   return (
     <group position={[x, y, z]}>
@@ -145,7 +150,7 @@ function BridgeTile({
             <meshStandardMaterial
               color={slabColor}
               emissive={emissiveColor}
-              emissiveIntensity={isLight ? 0.22 : 0.14}
+              emissiveIntensity={emissiveInt}
               roughness={0.55}
               metalness={0.12}
             />
@@ -321,6 +326,7 @@ function PrismMesh({
   const visualPhase = useGameStore((s) => s.visualPhase);
   const deterministicMode = useGameStore((s) => s.deterministicMode);
   const rejectShake = useGameStore((s) => s.rejectShake);
+  const { handlePointerDown, consumeSuppressedClick } = useLongPressPreview('prism', prism.id);
 
   const rotorRef = useRef<THREE.Group>(null);
   const rootRef = useRef<THREE.Group>(null);
@@ -373,6 +379,7 @@ function PrismMesh({
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
+    if (consumeSuppressedClick()) return;
     if (!pointerGesture.isCleanTap(e)) return;
     onInteract(prism.id);
   };
@@ -383,6 +390,7 @@ function PrismMesh({
     <group
       ref={rootRef}
       position={[x, y, z]}
+      onPointerDown={handlePointerDown}
       onPointerOver={(e) => {
         e.stopPropagation();
         setHovered(true);
@@ -478,11 +486,13 @@ function PrismMesh({
 
 function InkstoneBlockMesh({
   block,
+  theme,
   pendingDirs,
   onInteract,
   onPickDir,
 }: {
   block: BlockState;
+  theme: SceneTheme;
   pendingDirs: Dir[] | null;
   onInteract: (id: string) => void;
   onPickDir: (id: string, dir: Dir) => void;
@@ -566,33 +576,45 @@ function InkstoneBlockMesh({
 
   return (
     <group ref={rootRef} position={[block.pos[0], block.pos[1], block.pos[2]]}>
-      {/* Matte heavy inkstone cube (#2B303A) */}
+      {/* Matte heavy inkstone cube */}
       <mesh position={[0, 0.42, 0]} castShadow receiveShadow onClick={handleClick}>
         <boxGeometry args={[0.84, 0.84, 0.84]} />
-        <meshStandardMaterial color="#2B303A" roughness={0.86} metalness={0.1} />
+        <meshStandardMaterial
+          color={theme.inkstoneBody}
+          emissive={theme.inkstoneEmissive}
+          emissiveIntensity={theme.inkstoneEmissiveInt}
+          roughness={0.86}
+          metalness={0.1}
+        />
       </mesh>
       {/* Subtle top bevel crown */}
       <mesh position={[0, 0.86, 0]} castShadow receiveShadow onClick={handleClick}>
         <boxGeometry args={[0.72, 0.05, 0.72]} />
-        <meshStandardMaterial color="#3B4250" roughness={0.78} metalness={0.12} />
+        <meshStandardMaterial
+          color={theme.inkstoneCrown}
+          emissive={theme.inkstoneEmissive}
+          emissiveIntensity={theme.inkstoneEmissiveInt}
+          roughness={0.78}
+          metalness={0.12}
+        />
       </mesh>
 
       {/* Four-sided carved push-grip grooves */}
       <mesh position={[0, 0.42, 0.425]} raycast={NOOP_RAYCAST}>
         <boxGeometry args={[0.42, 0.14, 0.03]} />
-        <meshStandardMaterial color="#181C23" roughness={0.95} />
+        <meshStandardMaterial color={theme.inkstoneGroove} roughness={0.95} />
       </mesh>
       <mesh position={[0, 0.42, -0.425]} raycast={NOOP_RAYCAST}>
         <boxGeometry args={[0.42, 0.14, 0.03]} />
-        <meshStandardMaterial color="#181C23" roughness={0.95} />
+        <meshStandardMaterial color={theme.inkstoneGroove} roughness={0.95} />
       </mesh>
       <mesh position={[0.425, 0.42, 0]} raycast={NOOP_RAYCAST}>
         <boxGeometry args={[0.03, 0.14, 0.42]} />
-        <meshStandardMaterial color="#181C23" roughness={0.95} />
+        <meshStandardMaterial color={theme.inkstoneGroove} roughness={0.95} />
       </mesh>
       <mesh position={[-0.425, 0.42, 0]} raycast={NOOP_RAYCAST}>
         <boxGeometry args={[0.03, 0.14, 0.42]} />
-        <meshStandardMaterial color="#181C23" roughness={0.95} />
+        <meshStandardMaterial color={theme.inkstoneGroove} roughness={0.95} />
       </mesh>
 
       {/* 3D push direction arrows when multiple directions are reachable */}
@@ -724,6 +746,7 @@ export function InteractiveLayer() {
   const world = useGameStore((s) => s.world);
   const activeAnimation = useGameStore((s) => s.activeAnimation);
   const visualPhase = useGameStore((s) => s.visualPhase);
+  const themeId = useGameStore((s) => s.theme);
   const pendingPrismSelection = useGameStore((s) => s.pendingPrismSelection);
   const pendingSplitterSelection = useGameStore((s) => s.pendingSplitterSelection);
   const pendingBlockPush = useGameStore((s) => s.pendingBlockPush);
@@ -732,6 +755,7 @@ export function InteractiveLayer() {
   const interactPrism = useGameStore((s) => s.interactPrism);
   const interactSplitter = useGameStore((s) => s.interactSplitter);
   const interactBlock = useGameStore((s) => s.interactBlock);
+  const theme = getSceneTheme(themeId);
 
   const displayWorld = visualPhase === 'walk' && activeAnimation ? activeAnimation.preWorld : world;
 
@@ -755,6 +779,7 @@ export function InteractiveLayer() {
             key={`${level.id}-${key}`}
             tile={tile}
             isReal={isReal}
+            theme={theme}
             onSelectTop={moveTo}
           />
         );
@@ -812,6 +837,7 @@ export function InteractiveLayer() {
         <InkstoneBlockMesh
           key={block.id}
           block={block}
+          theme={theme}
           pendingDirs={pendingBlockPush?.blockId === block.id ? pendingBlockPush.dirs : null}
           onInteract={(id) => interactBlock(id)}
           onPickDir={(id, dir) => interactBlock(id, dir)}

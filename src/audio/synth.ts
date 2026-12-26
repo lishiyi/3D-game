@@ -65,6 +65,7 @@ export interface PentatonicSynth {
   playPushBlock: (hasDrop: boolean) => void;
   playBridgeChange: (kind: 'light' | 'shadow', active: boolean) => void;
   playLiftMove: (raised: boolean) => void;
+  playPreview: () => void;
   playReject: () => void;
   playWin: () => void;
 }
@@ -553,6 +554,32 @@ export function createPentatonicSynth(env: SynthEnvironment = {}): PentatonicSyn
     });
   };
 
+  const playPreview = () => {
+    withAudio((ctx, out, now) => {
+      // Ultra-soft crystal shimmer cue for long-press optical preview
+      scheduleTone(ctx, out, {
+        type: 'sine',
+        freqStart: PENTATONIC_HZ[4], // A5
+        startTime: now,
+        attack: 0.016,
+        decay: 0.19,
+        peakGain: 0.075,
+        filterType: 'highpass',
+        filterFreq: 680,
+      });
+      scheduleTone(ctx, out, {
+        type: 'sine',
+        freqStart: PENTATONIC_HZ[5] * 1.25, // E6 soft harmonic
+        startTime: now + 0.014,
+        attack: 0.014,
+        decay: 0.16,
+        peakGain: 0.042,
+        filterType: 'highpass',
+        filterFreq: 1000,
+      });
+    });
+  };
+
   const playReject = () => {
     withAudio((ctx, out, now) => {
       // Short low soft double-tone rollback cue
@@ -673,6 +700,7 @@ export function createPentatonicSynth(env: SynthEnvironment = {}): PentatonicSyn
     playPushBlock,
     playBridgeChange,
     playLiftMove,
+    playPreview,
     playReject,
     playWin,
   };
@@ -694,5 +722,6 @@ export const playPushBlock = (hasDrop: boolean) => audioSynth.playPushBlock(hasD
 export const playBridgeChange = (kind: 'light' | 'shadow', active: boolean) =>
   audioSynth.playBridgeChange(kind, active);
 export const playLiftMove = (raised: boolean) => audioSynth.playLiftMove(raised);
+export const playPreview = () => audioSynth.playPreview();
 export const playReject = () => audioSynth.playReject();
 export const playWin = () => audioSynth.playWin();

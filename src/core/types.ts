@@ -113,6 +113,31 @@ export interface DerivedWorld {
   beams: BeamSegment[];
 }
 
+export interface RotationPreviewTarget {
+  kind: 'prism' | 'splitter';
+  id: string;
+}
+
+export interface BridgePreviewChange {
+  key: string;
+  pos: Coord3D;
+  kind: 'light' | 'shadow';
+  nextActive: boolean;
+}
+
+export interface LiftPreviewChange {
+  key: string;
+  pos: Coord3D;
+  nextRaised: boolean;
+}
+
+export interface RotationPreviewResult {
+  beams: BeamSegment[];
+  litCoords: Set<string>;
+  changedBridges: BridgePreviewChange[];
+  changedLifts: LiftPreviewChange[];
+}
+
 export type RejectReason =
   | 'OUT_OF_BOUNDS'
   | 'PLAYER_UNSUPPORTED'

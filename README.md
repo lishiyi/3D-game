@@ -9,11 +9,11 @@
 
 ## 核心机制与工程特性
 
-- **完整 10 关三章节递进战役（`src/levels/`）**：涵盖「初窥光影（L01–L03）」「分流浮升（L04–L07）」「枯山纵深（L08–L10）」十道精雕箱庭谜题，支持 4 朝向 L 型折光棱镜、双面楔形 T 型分光镜、墨玉遮光石推落/搬运、光藤桥/幽影桥与光感升降台联动，内置章节选关抽屉与 30 星总进度统计。
-- **纯逻辑核心层与异步 BFS 验关（`src/core/` & `src/workers/`）**：零 React / Three.js / DOM 依赖的纯 TypeScript 光学引擎与 16 轮不动点状态机；内置完备三态宏动作 BFS 求解器（Web Worker 异步后台运行，不阻塞主线程渲染），作为 Vitest 单测门禁自动验证全部 10 关 100% 可解与三星步数基线。
-- **程序化低模 + 枯山水微缩光影（`src/scene/`）**：基于 React Three Fiber 与 Three.js 轻量别名裁剪构建，零外部模型/贴图资产，包含确定性白砂耙纹与同心波纹、浅青水池光泽微波动效、折光金尘 `InstancedMesh` 粒子、桥体凝实/消散 Spring 波纹及通关仪式感镜头缓绕，首屏 JS gzip 严格控制在 `<= 300 KB`。
-- **纯 Web Audio API 五声音阶实时合成器（`src/audio/synth.ts`）**：零外部音频文件，实时合成木琴脚步、玻璃风铃转镜/分光镜、石块滑擦落石、光藤/幽影桥共鸣、升降台石柱滑音与通关琶音和弦，支持 iOS Safari 主屏幕首次触摸自动解锁 `AudioContext` 与顶部安全区一键静音持久化。
-- **安全离线 PWA 与非侵入式更新（`vite-plugin-pwa` + `version.json`）**：Workbox 缓存强制带 `helio-terrarium-` 前缀防同源污染，`version.json` 排除预缓存并走 `NetworkOnly`；采用 `registerType: 'prompt'` 绝不静默打断解谜，SW `needRefresh` 与 `version.json` 双信号合一提示「发现新版本 · 点击更新」，刷新后自动保留当前关卡，离线检查更新时优雅提示本地缓存状态。
+- **完整 10 关三章节递进战役与最佳步数纪录（`src/levels/`）**：涵盖「初窥光影（L01–L03）」「分流浮升（L04–L07）」「枯山纵深（L08–L10）」十道精雕箱庭谜题，支持 4 朝向 L 型折光棱镜、双面楔形 T 型分光镜、墨玉遮光石推落/搬运、光藤桥/幽影桥与光感升降台联动；内置章节选关抽屉、30 星总进度、通关关数与单关最佳步数纪录（「新纪录」「最优解」徽章）。
+- **纯逻辑核心层与无副作用光路预演（`src/core/` & `src/workers/`）**：零 React / Three.js / DOM 依赖的纯 TypeScript 光学引擎与 16 轮不动点状态机；支持长按棱镜/分光镜（300ms）触发无副作用下一转光路虚线预演与桥体/升降台变化轮廓提示，三态手势防冲突（拖动旋转与双指缩放零阻塞）；内置完备三态宏动作 BFS 求解器（Web Worker 异步运行）与 Vitest 门禁。
+- **三套程序化昼夜光影皮肤与禅意开屏封面（`src/scene/themes.ts` & `src/ui/ZenCover.tsx`）**：零外部模型/贴图资产，支持「白昼枯山」「暮色灯影」「月夜霜庭」三套昼夜皮肤一键切换并同步 iOS 状态栏 `theme-color`；冷启动展示实时 3D 箱庭缓绕禅意封面（支持一键入庭/续关、切换皮肤与静音，并在首次交互同步解锁 iOS 音效）；首屏 JS gzip 严格控制在 `<= 300 KB`。
+- **纯 Web Audio API 五声音阶实时合成器（`src/audio/synth.ts`）**：零外部音频文件，实时合成木琴脚步、玻璃风铃转镜/分光镜、长按预演轻音、石块滑擦落石、光藤/幽影桥共鸣、升降台石柱滑音与通关琶音和弦，支持 iOS Safari 主屏幕首次触摸自动解锁 `AudioContext` 与顶部安全区一键静音持久化。
+- **安全离线 PWA 与非侵入式更新（`vite-plugin-pwa` + `version.json`）**：Workbox 缓存强制带 `helio-terrarium-` 前缀防同源污染，`version.json` 排除预缓存并走 `NetworkOnly`；采用 `registerType: 'prompt'` 绝不静默打断解谜，SW `needRefresh` 与 `version.json` 双信号合一提示「发现新版本 · 点击更新」，更新重载后自动保留当前关卡并跳过封面，离线检查更新时优雅提示本地缓存状态。
 
 ## 本地开发与验证
 
@@ -42,7 +42,7 @@ npm run test:e2e
 
 本地开发模式下访问 `http://localhost:5173/?debug=1`（按需懒加载，不计入首屏包体），可打开 2D 分层光路调试视图与内置关卡编辑器，支持实时编辑布局与导出 JSON。
 
-## 开发进度（v1.0 终版已收官）
+## 开发进度（v1.1 已上线）
 
 - [x] **Phase 1A**：纯 TS 光学与推箱核心引擎、宏动作 BFS 自动验关、2D 调试视图与关卡编辑器、L01–L03 教学关。
 - [x] **Phase 1B**：R3F 3D 正交箱庭渲染、iOS 拇指 HUD 与主屏幕适配、`version.json` 轻量更新检测、首屏包体预算校验、Playwright SwiftShader E2E 与 GitHub Actions 全自动门禁部署。
@@ -50,3 +50,4 @@ npm run test:e2e
 - [x] **Phase 2B**：L06–L10 五个高阶创意关卡（完整 10 关主线战役）、三章节选关抽屉与总星数统计、全量 10 关 Vitest 与 Playwright E2E 门禁。
 - [x] **Phase 3A**：纯 Web Audio API 五声音阶实时合成器与静音开关、白砂同心耙纹升级、浅青水池微波动效、折光金尘粒子、桥体凝实/消散 Spring 波纹与通关镜头缓绕。
 - [x] **Phase 3B**：`vite-plugin-pwa` 安全离线 PWA 缓存（`helio-terrarium-` 前缀隔离、`registerType: 'prompt'`、`version.json` `NetworkOnly`）、双信号更新胶囊与离线友好提示，完成 v1.0 终版发布。
+- [x] **v1.1（质感与体验溢价包）**：长按 300ms 光路虚线预演（纯逻辑无副作用预测 + 桥体/升降台变化环 + 防误触手势）、三套程序化昼夜光影皮肤（白昼/暮色/月夜 + `theme-color` 同步）、实时 3D 禅意开屏封面态与通关最佳步数纪录（「新纪录」/「最优解」徽章）。
