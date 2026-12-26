@@ -349,7 +349,7 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
 
           {pendingBlockPush && (
             <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-[#C86D51]/40 bg-[#FFF8F5]/95 px-3.5 py-1.5 text-xs font-medium text-[#9A4730] shadow-sm">
-              <span>请点选石块旁箭标确定推动方向</span>
+              <span>请点选箭标或目标格推动石块</span>
               <button
                 type="button"
                 onClick={clearSelections}

@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { applyAction, calcStars, deriveWorld, initState } from '../core/engine';
-import { cloneCoord, cloneGameState, coordEquals, coordKey, stepCoord } from '../core/grid';
+import { cloneCoord, cloneGameState, coordEquals, coordKey, DIR_VECTORS, stepCoord } from '../core/grid';
 import { previewNextRotation } from '../core/optics';
 import {
   computeReachable,
@@ -751,6 +751,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       level,
       state,
       world,
+      pendingBlockPush,
       completedStars,
       bestMoves,
       lastWinSummary,
@@ -761,6 +762,32 @@ export const useGameStore = create<GameStore>((set, get) => ({
     } = get();
     if (!isIdle) {
       set({ activeAnimation: null, visualPhase: 'idle', isIdle: true });
+    }
+
+    if (pendingBlockPush) {
+      const pendingBlock = state.blocks.find((b) => b.id === pendingBlockPush.blockId);
+      if (pendingBlock) {
+        const matchedDir = pendingBlockPush.dirs.find((dir) => {
+          const [dx, , dz] = DIR_VECTORS[dir];
+          return (
+            target[0] === pendingBlock.pos[0] + dx &&
+            target[2] === pendingBlock.pos[2] + dz &&
+            target[1] <= pendingBlock.pos[1]
+          );
+        });
+        if (matchedDir) {
+          return get().interactBlock(pendingBlockPush.blockId, matchedDir);
+        }
+      }
+      // While choosing a push direction, tapping a non-target cell cancels selection
+      // rather than accidentally walking the player across the board.
+      set({
+        beamPreview: null,
+        pendingPrismSelection: null,
+        pendingSplitterSelection: null,
+        pendingBlockPush: null,
+      });
+      return false;
     }
 
     if (coordEquals(state.playerPos, target)) {

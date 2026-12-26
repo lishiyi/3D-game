@@ -617,7 +617,7 @@ function InkstoneBlockMesh({
         <meshStandardMaterial color={theme.inkstoneGroove} roughness={0.95} />
       </mesh>
 
-      {/* 3D push direction arrows when multiple directions are reachable */}
+      {/* 3D push direction targets & arrows when multiple directions are reachable */}
       {pendingDirs &&
         pendingDirs.map((dir) => {
           const [dx, , dz] = DIR_VECTORS[dir];
@@ -625,7 +625,7 @@ function InkstoneBlockMesh({
           return (
             <group
               key={`push-${dir}`}
-              position={[dx * 0.76, 0.52, dz * 0.76]}
+              position={[dx, 0, dz]}
               rotation={[0, rotY, 0]}
               onClick={(e) => {
                 e.stopPropagation();
@@ -633,19 +633,52 @@ function InkstoneBlockMesh({
                 onPickDir(block.id, dir);
               }}
             >
-              <mesh rotation={[0, 0, -Math.PI / 2]}>
-                <coneGeometry args={[0.17, 0.34, 8]} />
-                <meshStandardMaterial
+              {/* Generous full-cell transparent hit target so angled taps never slip through to the floor behind */}
+              <mesh position={[0, 0.44, 0]}>
+                <boxGeometry args={[0.94, 0.88, 0.94]} />
+                <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+              </mesh>
+              {/* Target-cell floor highlight pad & square frame */}
+              <mesh position={[0, 0.035, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST}>
+                <planeGeometry args={[0.78, 0.78]} />
+                <meshBasicMaterial
                   color="#C86D51"
-                  emissive="#D95B43"
-                  emissiveIntensity={0.45}
-                  roughness={0.4}
+                  transparent
+                  opacity={0.22}
+                  depthWrite={false}
+                  side={THREE.DoubleSide}
                 />
               </mesh>
-              <mesh position={[-0.2, 0, 0]}>
-                <boxGeometry args={[0.16, 0.1, 0.1]} />
-                <meshStandardMaterial color="#F6C667" emissive="#E6A938" emissiveIntensity={0.4} />
+              <mesh
+                position={[0, 0.04, 0]}
+                rotation={[-Math.PI / 2, 0, Math.PI / 4]}
+                raycast={NOOP_RAYCAST}
+              >
+                <ringGeometry args={[0.48, 0.56, 4]} />
+                <meshBasicMaterial
+                  color="#E87A56"
+                  transparent
+                  opacity={0.92}
+                  depthWrite={false}
+                  side={THREE.DoubleSide}
+                />
               </mesh>
+              {/* Floating directional arrow */}
+              <group position={[-0.12, 0.48, 0]}>
+                <mesh position={[0.08, 0, 0]} rotation={[0, 0, -Math.PI / 2]} raycast={NOOP_RAYCAST}>
+                  <coneGeometry args={[0.2, 0.38, 8]} />
+                  <meshStandardMaterial
+                    color="#C86D51"
+                    emissive="#D95B43"
+                    emissiveIntensity={0.5}
+                    roughness={0.38}
+                  />
+                </mesh>
+                <mesh position={[-0.16, 0, 0]} raycast={NOOP_RAYCAST}>
+                  <boxGeometry args={[0.2, 0.12, 0.12]} />
+                  <meshStandardMaterial color="#F6C667" emissive="#E6A938" emissiveIntensity={0.45} />
+                </mesh>
+              </group>
             </group>
           );
         })}
