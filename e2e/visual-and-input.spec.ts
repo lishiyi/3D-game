@@ -501,6 +501,39 @@ test('Case 6: top safe-area mute toggle persists state on 390x844 and stays isol
   );
   expect(untouchedMute).toBe('false');
 
+  // Verify iOS standalone PWA top-edge sentinel satisfies WebKit fixedContainerEdges rules
+  const sentinelAudit = await page.evaluate(() => {
+    const el = document.querySelector<HTMLElement>('.ios-status-bar-sentinel');
+    const statusBarMeta = document.querySelector<HTMLMetaElement>(
+      'meta[name="apple-mobile-web-app-status-bar-style"]',
+    );
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    const style = window.getComputedStyle(el);
+    return {
+      statusBarStyle: statusBarMeta?.content ?? null,
+      position: style.position,
+      backgroundColor: style.backgroundColor,
+      backgroundClip: style.backgroundClip,
+      pointerEvents: style.pointerEvents,
+      backdropFilter: style.backdropFilter,
+      top: rect.top,
+      width: rect.width,
+      height: rect.height,
+      viewportWidth: window.innerWidth,
+    };
+  });
+  expect(sentinelAudit).not.toBeNull();
+  expect(sentinelAudit!.statusBarStyle).not.toBe('black-translucent');
+  expect(sentinelAudit!.position).toBe('fixed');
+  expect(sentinelAudit!.top).toBe(0);
+  expect(sentinelAudit!.width).toBeGreaterThanOrEqual(sentinelAudit!.viewportWidth * 0.9);
+  expect(sentinelAudit!.height).toBeGreaterThan(10);
+  expect(sentinelAudit!.backgroundColor).toBe('rgb(237, 232, 223)');
+  expect(sentinelAudit!.backgroundClip).toBe('text');
+  expect(sentinelAudit!.pointerEvents).toBe('none');
+  expect(sentinelAudit!.backdropFilter).toBe('none');
+
   expect(errors).toEqual([]);
 });
 
