@@ -135,6 +135,10 @@ function createDebugBridge(): GameDebugBridge {
 
 export function installDebugBridge(): () => void {
   if (typeof window === 'undefined' || !isDebugBridgeEnabled()) return () => {};
+  void import('./BeamRenderer');
+  void import('./GoalTorii');
+  void import('./PlayerAvatar');
+  void import('./HintGuideOverlay');
   void import('./Phase2Mechanisms');
   void import('./VerticalPrismMesh');
   void import('./InkstoneBlock');

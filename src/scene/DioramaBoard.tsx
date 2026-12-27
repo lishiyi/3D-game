@@ -2,7 +2,9 @@ import { lazy, Suspense, useEffect, useMemo } from 'react';
 import type { ThreeEvent } from '@react-three/fiber';
 import { coordKey } from '../core/grid';
 import type { Coord3D, LevelTile } from '../core/types';
+import { isTestModeUrl } from '../store/persistence';
 import { useGameStore } from '../store/useGameStore';
+import { getOnboardingGuide } from '../ui/onboarding';
 import {
   dirToRotationY,
   getPlayerFootY,
@@ -23,6 +25,9 @@ const LazyFloatingBasaltPedestal = lazy(() =>
 );
 const LazyBonsaiDecorations = lazy(() =>
   import('./BonsaiDecorations').then((m) => ({ default: m.BonsaiDecorations })),
+);
+const LazyHintGuideOverlay = lazy(() =>
+  import('./HintGuideOverlay').then((m) => ({ default: m.HintGuideOverlay })),
 );
 
 function LitFloorDecal({
@@ -310,16 +315,24 @@ function TerracottaStairTile({
 
 export function DioramaBoard() {
   const level = useGameStore((s) => s.level);
+  const state = useGameStore((s) => s.state);
   const world = useGameStore((s) => s.world);
   const activeAnimation = useGameStore((s) => s.activeAnimation);
   const visualPhase = useGameStore((s) => s.visualPhase);
   const deterministicMode = useGameStore((s) => s.deterministicMode);
+  const showCover = useGameStore((s) => s.showCover);
   const themeId = useGameStore((s) => s.theme);
   const pendingPrismSelection = useGameStore((s) => s.pendingPrismSelection);
   const pendingSplitterSelection = useGameStore((s) => s.pendingSplitterSelection);
   const pendingVerticalPrismSelection = useGameStore((s) => s.pendingVerticalPrismSelection);
+  const hasPushedInLevel = useGameStore((s) => s.hasPushedInLevel);
   const firstPushAnchor = useGameStore((s) => s.firstPushAnchor);
   const hintStep = useGameStore((s) => s.hintStep);
+  const hintTier = useGameStore((s) => s.hintTier);
+  const completedStars = useGameStore((s) => s.completedStars);
+  const bestMoves = useGameStore((s) => s.bestMoves);
+  const seenTips = useGameStore((s) => s.seenTips);
+  const dismissedOnboarding = useGameStore((s) => s.dismissedOnboarding);
   const moveTo = useGameStore((s) => s.moveTo);
   const interactPrism = useGameStore((s) => s.interactPrism);
   const interactSplitter = useGameStore((s) => s.interactSplitter);
@@ -374,26 +387,36 @@ export function DioramaBoard() {
     return positions;
   }, [level.tiles, displayWorld]);
 
-  const hintRingPos: [number, number, number] | null = useMemo(() => {
-    if (!hintStep) return null;
-    if (hintStep.type === 'rotatePrism') {
-      const p = level.prisms.find((item) => item.id === hintStep.prismId);
-      return p ? [p.pos[0], p.pos[1] + 0.04, p.pos[2]] : null;
-    }
-    if (hintStep.type === 'rotateSplitter') {
-      const s = (level.splitters ?? []).find((item) => item.id === hintStep.splitterId);
-      return s ? [s.pos[0], s.pos[1] + 0.04, s.pos[2]] : null;
-    }
-    if (hintStep.type === 'rotateVerticalPrism') {
-      const vp = (level.verticalPrisms ?? []).find((item) => item.id === hintStep.verticalPrismId);
-      return vp ? [vp.pos[0], vp.pos[1] + (vp.tilt === 'down' ? 0.14 : 0.04), vp.pos[2]] : null;
-    }
-    if (hintStep.type === 'pushBlock') {
-      const b = useGameStore.getState().state.blocks.find((item) => item.id === hintStep.blockId);
-      return b ? [b.pos[0], b.pos[1] + 0.04, b.pos[2]] : null;
-    }
-    return [hintStep.target[0], getPlayerFootY(level, hintStep.target) + 0.04, hintStep.target[2]];
-  }, [hintStep, level]);
+  const guideTarget = useMemo(() => {
+    if (hintStep) return null;
+    return (
+      getOnboardingGuide({
+        level,
+        world: displayWorld,
+        isWon: state.isWon,
+        showCover,
+        isTestMode: isTestModeUrl(),
+        deterministicMode,
+        hasPushedInLevel,
+        completedStars,
+        bestMoves,
+        seenTips,
+        dismissedOnboarding,
+      })?.highlightTarget ?? null
+    );
+  }, [
+    hintStep,
+    level,
+    displayWorld,
+    state.isWon,
+    showCover,
+    deterministicMode,
+    hasPushedInLevel,
+    completedStars,
+    bestMoves,
+    seenTips,
+    dismissedOnboarding,
+  ]);
 
   return (
     <group name="diorama-board">
@@ -517,12 +540,18 @@ export function DioramaBoard() {
         </mesh>
       )}
 
-      {/* Optional solver hint ring */}
-      {hintRingPos && (
-        <mesh position={hintRingPos} rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST}>
-          <ringGeometry args={[0.38, 0.48, 28]} />
-          <meshBasicMaterial color="#E6A938" transparent opacity={0.9} depthWrite={false} />
-        </mesh>
+      {/* Lazy-loaded 3D onboarding & two-tier hint highlight overlay (all NOOP_RAYCAST) */}
+      {(hintStep || guideTarget) && (
+        <Suspense fallback={null}>
+          <LazyHintGuideOverlay
+            level={level}
+            blocks={state.blocks}
+            hintStep={hintStep}
+            hintTier={hintTier}
+            guideTarget={guideTarget}
+            displayWorld={displayWorld}
+          />
+        </Suspense>
       )}
     </group>
   );

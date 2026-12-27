@@ -2,13 +2,21 @@ import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } fro
 import { isAudioMuted, subscribeAudioMute, toggleAudioMuted } from '../audio/client';
 import { LEVELS } from '../levels';
 import { getSceneTheme, type ThemeId } from '../scene/themes';
+import { isDebugModeUrl, isTestModeUrl } from '../store/persistence';
 import { useGameStore } from '../store/useGameStore';
+import { getOnboardingGuide, isMechanicTipLevel } from './onboarding';
 import { ThemeIcon } from './ThemeIcon';
 import { WinModal } from './WinModal';
 import { useAppUpdate } from './useAppUpdate';
 
 const LazyLevelDrawerModal = lazy(() =>
   import('./LevelDrawerModal').then((mod) => ({ default: mod.LevelDrawerModal })),
+);
+const LazyMechanicTipCard = lazy(() =>
+  import('./MechanicTipCard').then((mod) => ({ default: mod.MechanicTipCard })),
+);
+const LazyOnboardingGuideBubble = lazy(() =>
+  import('./MechanicTipCard').then((mod) => ({ default: mod.OnboardingGuideBubble })),
 );
 
 const DIR_LABELS: Record<string, string> = {
@@ -20,12 +28,7 @@ const DIR_LABELS: Record<string, string> = {
 
 function canShowDebug2DEntry(): boolean {
   if (import.meta.env.DEV) return true;
-  if (typeof window === 'undefined') return false;
-  try {
-    return new URLSearchParams(window.location.search).get('debug') === '1';
-  } catch {
-    return false;
-  }
+  return isDebugModeUrl();
 }
 
 export interface HUDProps {
@@ -35,19 +38,27 @@ export interface HUDProps {
 export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
   const level = useGameStore((s) => s.level);
   const state = useGameStore((s) => s.state);
+  const world = useGameStore((s) => s.world);
   const isIdle = useGameStore((s) => s.isIdle);
+  const deterministicMode = useGameStore((s) => s.deterministicMode);
   const showCover = useGameStore((s) => s.showCover);
   const themeId = useGameStore((s) => s.theme);
   const levelDrawerOpen = useGameStore((s) => s.levelDrawerOpen);
   const undoStack = useGameStore((s) => s.undoStack);
   const solverResult = useGameStore((s) => s.solverResult);
   const rejectToast = useGameStore((s) => s.rejectToast);
+  const hasPushedInLevel = useGameStore((s) => s.hasPushedInLevel);
   const hintStep = useGameStore((s) => s.hintStep);
+  const hintTier = useGameStore((s) => s.hintTier);
+  const usedExplicitHint = useGameStore((s) => s.usedExplicitHint);
+  const seenTips = useGameStore((s) => s.seenTips);
+  const dismissedOnboarding = useGameStore((s) => s.dismissedOnboarding);
   const beamPreview = useGameStore((s) => s.beamPreview);
   const pendingPrismSelection = useGameStore((s) => s.pendingPrismSelection);
   const pendingSplitterSelection = useGameStore((s) => s.pendingSplitterSelection);
   const pendingVerticalPrismSelection = useGameStore((s) => s.pendingVerticalPrismSelection);
   const pendingBlockPush = useGameStore((s) => s.pendingBlockPush);
+  const completedStars = useGameStore((s) => s.completedStars);
   const bestMoves = useGameStore((s) => s.bestMoves);
   const lastWinSummary = useGameStore((s) => s.lastWinSummary);
 
@@ -60,6 +71,8 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
   const dismissToast = useGameStore((s) => s.dismissToast);
   const setLevelDrawerOpen = useGameStore((s) => s.setLevelDrawerOpen);
   const cycleTheme = useGameStore((s) => s.cycleTheme);
+  const markTipSeen = useGameStore((s) => s.markTipSeen);
+  const dismissOnboarding = useGameStore((s) => s.dismissOnboarding);
 
   const [themeToast, setThemeToast] = useState<string | null>(null);
   const themeToastTimerRef = useRef<number | null>(null);
@@ -67,6 +80,8 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
   const { currentVersion, hasUpdate, manualStatus, checkNow, applyUpdate } = useAppUpdate();
 
   const theme = getSceneTheme(themeId);
+  const isTestMode = isTestModeUrl();
+  const isDebugMode = isDebugModeUrl();
 
   const showThemeFeedback = (nextId: ThemeId) => {
     setThemeToast(getSceneTheme(nextId).fullName);
@@ -127,17 +142,55 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
   const nextLevelId = hasNextLevel ? LEVELS[currentIdx + 1]!.id : null;
   const isUnsolvable = solverResult.status === 'unsolvable' && !state.isWon;
 
-  const hintMessage = hintStep
-    ? hintStep.type === 'rotatePrism'
-      ? '提示：点击高亮的折光棱镜旋转'
-      : hintStep.type === 'rotateSplitter'
-        ? '提示：点击高亮的分光棱镜旋转'
-        : hintStep.type === 'rotateVerticalPrism'
-          ? '提示：点击高亮的竖直折光镜旋转'
-          : hintStep.type === 'pushBlock'
-            ? `提示：向${DIR_LABELS[hintStep.dir] ?? hintStep.dir}推动高亮的墨玉石`
-            : '提示：前往发光的朱红终点神龛'
-    : null;
+  const onboardingGuide = getOnboardingGuide({
+    level,
+    world,
+    isWon: state.isWon,
+    showCover,
+    isTestMode,
+    deterministicMode,
+    hasPushedInLevel,
+    completedStars,
+    bestMoves,
+    seenTips,
+    dismissedOnboarding,
+  });
+
+  const mechanicTipLevelId =
+    !showCover &&
+    !isTestMode &&
+    !deterministicMode &&
+    !isDebugMode &&
+    !state.isWon &&
+    !seenTips[level.id] &&
+    isMechanicTipLevel(level.id)
+      ? level.id
+      : null;
+
+  const canMountOnboarding =
+    !showCover &&
+    !isTestMode &&
+    !deterministicMode &&
+    (level.id === 'level01' || level.id === 'level02');
+
+  const hintMessage =
+    hintStep && hintTier === 1
+      ? hintStep.type === 'pushBlock'
+        ? '提示 1/2（免费）：试着推动高亮的墨玉石 · 再点看具体步法（封顶 2 星）'
+        : hintStep.type === 'moveToGoal'
+          ? '提示 1/2（免费）：通路已通，试着前往高亮目标 · 再点看具体步法（封顶 2 星）'
+          : '提示 1/2（免费）：试着操作高亮的机关 · 再点看具体步法（封顶 2 星）'
+      : hintStep && hintTier === 2
+        ? hintStep.type === 'rotatePrism'
+          ? '提示 2/2：站至绿环并旋转高亮折光棱镜 · 本局最高 2 星'
+          : hintStep.type === 'rotateSplitter'
+            ? '提示 2/2：站至绿环并旋转高亮分光棱镜 · 本局最高 2 星'
+            : hintStep.type === 'rotateVerticalPrism'
+              ? '提示 2/2：站至绿环并旋转高亮竖直折光镜 · 本局最高 2 星'
+              : hintStep.type === 'pushBlock'
+                ? `提示 2/2：向${DIR_LABELS[hintStep.dir] ?? hintStep.dir}推动高亮墨玉石 · 本局最高 2 星`
+                : '提示 2/2：前往发光的朱红鸟居终点即可通关 · 本局最高 2 星'
+        : null;
 
   const winBestMoves =
     lastWinSummary && lastWinSummary.levelId === level.id
@@ -149,6 +202,12 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
     lastWinSummary && lastWinSummary.levelId === level.id
       ? lastWinSummary.isOptimal
       : state.moves <= level.parMoves;
+  const winEarnedStars =
+    lastWinSummary && lastWinSummary.levelId === level.id ? lastWinSummary.earnedStars : undefined;
+  const winUsedExplicitHint =
+    lastWinSummary && lastWinSummary.levelId === level.id
+      ? lastWinSummary.usedExplicitHint
+      : usedExplicitHint;
 
   return (
     <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between select-none">
@@ -187,9 +246,14 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
                 </div>
                 <div className={`h-5 w-px ${theme.isDark ? 'bg-white/15' : 'bg-[#D8CFC2]'}`} />
                 <div>
-                  <div className={`text-[10px] ${theme.ui.accent}`}>三星</div>
-                  <div className={`text-xs leading-tight font-semibold ${theme.ui.accent}`}>
-                    ★ ≤ {level.parMoves}
+                  <div className={`text-[10px] ${theme.ui.accent}`}>
+                    {usedExplicitHint ? '封顶★★' : '三星'}
+                  </div>
+                  <div
+                    data-testid={usedExplicitHint ? 'hud-hint-cap-badge' : undefined}
+                    className={`text-xs leading-tight font-semibold ${theme.ui.accent}`}
+                  >
+                    {usedExplicitHint ? '★★ 封顶' : `★ ≤ ${level.parMoves}`}
                   </div>
                 </div>
               </div>
@@ -277,6 +341,16 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
             </div>
           )}
 
+          {!beamPreview && !themeToast && canMountOnboarding && (
+            <Suspense fallback={null}>
+              <LazyOnboardingGuideBubble
+                guide={onboardingGuide}
+                theme={theme}
+                onDismiss={dismissOnboarding}
+              />
+            </Suspense>
+          )}
+
           {hasUpdate && (
             <div className="flex justify-center">
               <button
@@ -292,16 +366,17 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
         </div>
       )}
 
-      {/* Center-Bottom Contextual Banners & Floating Thumb Bar */}
-      {!showCover && (
+      {/* Center-Bottom Contextual Banners & Floating Thumb Bar (hidden once won so celebration & drawer breathe) */}
+      {!showCover && !state.isWon && (
         <div className="safe-bottom flex flex-col items-center gap-2 px-3">
           {/* Dead-end warning ONLY when solverStatus === 'unsolvable' */}
           {isUnsolvable && (
             <div
               role="status"
+              data-testid="hud-unsolvable-banner"
               className="pointer-events-auto flex items-center gap-2 rounded-full border border-[#D95B43]/50 bg-[#FFF5F2]/95 px-4 py-1.5 text-xs font-medium text-[#A93C27] shadow-sm backdrop-blur-xs"
             >
-              <span>当前局面已无法通关</span>
+              <span>当前已无解，建议撤回或重置</span>
               {undoStack.length > 0 && (
                 <button
                   type="button"
@@ -341,9 +416,14 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
             </div>
           )}
 
-          {/* Solver hint capsule */}
+          {/* Two-tier solver hint capsule */}
           {hintMessage && !isUnsolvable && (
-            <div className="pointer-events-auto rounded-full border border-[#E6A938]/55 bg-[#FFFBEF]/95 px-3.5 py-1.5 text-xs font-medium text-[#8C5A2B] shadow-sm">
+            <div
+              role="status"
+              data-testid="hud-hint-capsule"
+              data-hint-tier={hintTier}
+              className="pointer-events-none max-w-md rounded-2xl border border-[#E6A938]/55 bg-[#FFFBEF]/95 px-3.5 py-1.5 text-center text-xs font-medium text-[#8C5A2B] shadow-sm backdrop-blur-xs"
+            >
               {hintMessage}
             </div>
           )}
@@ -356,6 +436,17 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
             >
               {rejectToast.message}
             </div>
+          )}
+
+          {/* First-appearance new mechanic tip card (L04 / L05 / L11, lazy-loaded) */}
+          {mechanicTipLevelId && (
+            <Suspense fallback={null}>
+              <LazyMechanicTipCard
+                levelId={mechanicTipLevelId}
+                theme={theme}
+                onAcknowledge={() => markTipSeen(mechanicTipLevelId)}
+              />
+            </Suspense>
           )}
 
           {/* iOS One-Hand Bottom Thumb Toolbar */}
@@ -386,14 +477,29 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
 
             <button
               type="button"
+              data-testid="hud-hint-btn"
               onClick={() => requestHint()}
-              aria-label="提示"
+              aria-label={
+                isUnsolvable
+                  ? '当前已无解'
+                  : hintTier === 1
+                    ? '查看明细提示（封顶 2 星）'
+                    : '提示'
+              }
               className={`flex flex-1 flex-col items-center justify-center rounded-xl py-2 text-xs font-medium transition active:scale-95 ${
-                isUnsolvable ? 'bg-[#D95B43]/15 text-[#E87158]' : theme.ui.accent
+                isUnsolvable
+                  ? 'bg-[#D95B43]/15 text-[#E87158]'
+                  : hintTier === 1
+                    ? 'bg-[#E6A938]/15 text-[#C07D20]'
+                    : theme.ui.accent
               }`}
             >
-              <span className="text-base leading-none">{isUnsolvable ? '!' : '✦'}</span>
-              <span className="mt-0.5 text-[10px]">{isUnsolvable ? '死局' : '提示'}</span>
+              <span className="text-base leading-none">
+                {isUnsolvable ? '!' : hintTier === 1 ? '✦✦' : '✦'}
+              </span>
+              <span className="mt-0.5 text-[10px]">
+                {isUnsolvable ? '死局' : hintTier === 1 ? '明细提示' : '提示'}
+              </span>
             </button>
 
             <div className={`h-7 w-px ${theme.isDark ? 'bg-white/15' : 'bg-[#D8CFC2]'}`} />
@@ -431,7 +537,7 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
         </div>
       )}
 
-      {/* Lazy-loaded 10-Level Chapter Picker Modal Sheet */}
+      {/* Lazy-loaded 15-Level Chapter Picker Modal Sheet */}
       {levelDrawerOpen && (
         <Suspense fallback={null}>
           <LazyLevelDrawerModal
@@ -446,16 +552,19 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
         </Suspense>
       )}
 
-      {/* Directly bundled WinModal (never lazy-loaded) */}
+      {/* Directly bundled delayed bottom-drawer WinModal (never lazy-loaded) */}
       {!showCover && state.isWon && isIdle && (
         <WinModal
           level={level}
           moves={state.moves}
           bestMoves={winBestMoves}
+          earnedStars={winEarnedStars}
+          usedExplicitHint={winUsedExplicitHint}
           isNewBestMoves={winIsNewBest}
           isOptimal={winIsOptimal}
           themeId={themeId}
           hasNextLevel={hasNextLevel}
+          instant={isTestMode || deterministicMode}
           onReplay={() => resetLevel()}
           onNextLevel={() => {
             if (nextLevelId) loadLevel(nextLevelId);

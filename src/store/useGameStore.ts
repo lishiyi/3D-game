@@ -40,15 +40,18 @@ import { invalidateSolverRequests, scheduleSolverCheck } from '../workers/solver
 import {
   CURRENT_LEVEL_STORAGE_KEY,
   evaluateBestMovesRecord,
+  evaluateEarnedStars,
   isTestModeUrl,
   readStoredBestMoves,
   readStoredLevelId,
+  readStoredSeenTips,
   readStoredStars,
   readStoredTheme,
   resolveInitialLevel,
   resolveInitialShowCover,
   writeStoredBestMoves,
   writeStoredLevelId,
+  writeStoredSeenTips,
   writeStoredStars,
   writeStoredTheme,
 } from './persistence';
@@ -171,12 +174,16 @@ export interface BeamPreviewState {
   preview: RotationPreviewResult;
 }
 
+export type HintTier = 0 | 1 | 2;
+
 export interface WinRecordSummary {
   levelId: string;
   moves: number;
   bestMoves: number;
   isNewBestMoves: boolean;
   isOptimal: boolean;
+  earnedStars: StarRating;
+  usedExplicitHint: boolean;
 }
 
 interface GameStore {
@@ -204,6 +211,10 @@ interface GameStore {
   solverResult: SolverResult;
   solverPending: boolean;
   hintStep: SolutionStep | null;
+  hintTier: HintTier;
+  usedExplicitHint: boolean;
+  seenTips: Record<string, true>;
+  dismissedOnboarding: Record<string, true>;
   beamPreview: BeamPreviewState | null;
   pendingPrismSelection: PendingPrismSelection | null;
   pendingSplitterSelection: PendingSplitterSelection | null;
@@ -220,6 +231,8 @@ interface GameStore {
   setShowCover: (show: boolean) => void;
   enterFromCover: (openLevelDrawer?: boolean) => void;
   setLevelDrawerOpen: (open: boolean) => void;
+  markTipSeen: (tipId: string) => void;
+  dismissOnboarding: (levelId: string) => void;
   setBeamPreview: (target: RotationPreviewTarget) => void;
   clearBeamPreview: () => void;
   setCameraPreset: (preset: DebugCameraPreset) => void;
@@ -257,6 +270,7 @@ function computeWinRecords(params: {
   nextState: GameState;
   prevWon: boolean;
   isCustomLevel: boolean;
+  usedExplicitHint: boolean;
   completedStars: Record<string, StarRating>;
   bestMoves: Record<string, number>;
   prevSummary: WinRecordSummary | null;
@@ -265,11 +279,21 @@ function computeWinRecords(params: {
   bestMoves: Record<string, number>;
   lastWinSummary: WinRecordSummary | null;
 } {
-  const { level, nextState, prevWon, isCustomLevel, completedStars, bestMoves, prevSummary } =
-    params;
+  const {
+    level,
+    nextState,
+    prevWon,
+    isCustomLevel,
+    usedExplicitHint,
+    completedStars,
+    bestMoves,
+    prevSummary,
+  } = params;
   if (!nextState.isWon) {
     return { completedStars, bestMoves, lastWinSummary: prevSummary };
   }
+  const rawStars = calcStars(nextState.moves, level.parMoves);
+  const earned = evaluateEarnedStars(rawStars, usedExplicitHint);
   if (isCustomLevel) {
     return {
       completedStars,
@@ -280,6 +304,8 @@ function computeWinRecords(params: {
         bestMoves: nextState.moves,
         isNewBestMoves: false,
         isOptimal: nextState.moves <= level.parMoves,
+        earnedStars: earned,
+        usedExplicitHint,
       },
     };
   }
@@ -288,7 +314,6 @@ function computeWinRecords(params: {
   }
 
   let nextStars = completedStars;
-  const earned = calcStars(nextState.moves, level.parMoves);
   const prevStars = completedStars[level.id] ?? 0;
   if (earned > prevStars) {
     nextStars = { ...completedStars, [level.id]: earned };
@@ -311,6 +336,8 @@ function computeWinRecords(params: {
       bestMoves: evalBest.bestMoves,
       isNewBestMoves: evalBest.isNewBestMoves,
       isOptimal: evalBest.isOptimal,
+      earnedStars: earned,
+      usedExplicitHint,
     },
   };
 }
@@ -524,6 +551,7 @@ function runRotatableInteraction(
     completedStars,
     bestMoves,
     lastWinSummary,
+    usedExplicitHint,
     isCustomLevel,
     sceneMounted,
     deterministicMode,
@@ -600,6 +628,7 @@ function runRotatableInteraction(
               : null,
           pendingBlockPush: null,
           hintStep: null,
+          hintTier: 0,
         });
         return false;
       }
@@ -635,6 +664,7 @@ function runRotatableInteraction(
     nextState: res.state,
     prevWon: state.isWon,
     isCustomLevel,
+    usedExplicitHint,
     completedStars,
     bestMoves,
     prevSummary: lastWinSummary,
@@ -682,6 +712,7 @@ function runRotatableInteraction(
     solverResult: scheduled.syncResult ?? { status: 'unknown', visitedStates: 0 },
     solverPending: scheduled.syncResult === null,
     hintStep: null,
+    hintTier: 0,
     beamPreview: null,
     pendingPrismSelection: null,
     pendingSplitterSelection: null,
@@ -725,6 +756,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
   solverResult: initialBundle.solverResult,
   solverPending: false,
   hintStep: null,
+  hintTier: 0,
+  usedExplicitHint: false,
+  seenTips: readStoredSeenTips(),
+  dismissedOnboarding: {},
   beamPreview: null,
   pendingPrismSelection: null,
   pendingSplitterSelection: null,
@@ -808,6 +843,31 @@ export const useGameStore = create<GameStore>((set, get) => ({
       levelDrawerOpen: open,
       ...(open ? { beamPreview: null } : {}),
     });
+  },
+
+  markTipSeen: (tipId) => {
+    const { seenTips, deterministicMode } = get();
+    if (seenTips[tipId]) return;
+    const next: Record<string, true> = { ...seenTips, [tipId]: true };
+    if (!deterministicMode && !isTestModeUrl()) {
+      writeStoredSeenTips(next);
+    }
+    set({ seenTips: next });
+  },
+
+  dismissOnboarding: (levelId) => {
+    const { dismissedOnboarding, seenTips, deterministicMode } = get();
+    const tipKey = `guide:${levelId}`;
+    const nextDismissed: Record<string, true> = dismissedOnboarding[levelId]
+      ? dismissedOnboarding
+      : { ...dismissedOnboarding, [levelId]: true };
+    const nextSeen: Record<string, true> = seenTips[tipKey]
+      ? seenTips
+      : { ...seenTips, [tipKey]: true };
+    if (!deterministicMode && !isTestModeUrl() && !seenTips[tipKey]) {
+      writeStoredSeenTips(nextSeen);
+    }
+    set({ dismissedOnboarding: nextDismissed, seenTips: nextSeen });
   },
 
   setBeamPreview: (target) => {
@@ -911,6 +971,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       solverResult: bundle.solverResult,
       solverPending: false,
       hintStep: null,
+      hintTier: 0,
+      usedExplicitHint: false,
       beamPreview: null,
       pendingPrismSelection: null,
       pendingSplitterSelection: null,
@@ -944,6 +1006,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       solverResult: bundle.solverResult,
       solverPending: false,
       hintStep: null,
+      hintTier: 0,
+      usedExplicitHint: false,
       beamPreview: null,
       pendingPrismSelection: null,
       pendingSplitterSelection: null,
@@ -962,6 +1026,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       completedStars,
       bestMoves,
       lastWinSummary,
+      usedExplicitHint,
       isCustomLevel,
       sceneMounted,
       deterministicMode,
@@ -992,7 +1057,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         beamPreview: null,
         pendingPrismSelection: null,
         pendingSplitterSelection: null,
-      pendingVerticalPrismSelection: null,
+        pendingVerticalPrismSelection: null,
         pendingBlockPush: null,
       });
       return false;
@@ -1003,7 +1068,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         beamPreview: null,
         pendingPrismSelection: null,
         pendingSplitterSelection: null,
-      pendingVerticalPrismSelection: null,
+        pendingVerticalPrismSelection: null,
         pendingBlockPush: null,
       });
       return true;
@@ -1016,7 +1081,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         beamPreview: null,
         pendingPrismSelection: null,
         pendingSplitterSelection: null,
-      pendingVerticalPrismSelection: null,
+        pendingVerticalPrismSelection: null,
         pendingBlockPush: null,
         rejectToast: {
           id: ++toastSeq,
@@ -1036,6 +1101,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       nextState: res.state,
       prevWon: state.isWon,
       isCustomLevel,
+      usedExplicitHint,
       completedStars,
       bestMoves,
       prevSummary: lastWinSummary,
@@ -1059,6 +1125,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       visualPhase: anim.visualPhase,
       isIdle: anim.isIdle,
       hintStep: null,
+      hintTier: 0,
       beamPreview: null,
       pendingPrismSelection: null,
       pendingSplitterSelection: null,
@@ -1093,6 +1160,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       completedStars,
       bestMoves,
       lastWinSummary,
+      usedExplicitHint,
       isCustomLevel,
       sceneMounted,
       deterministicMode,
@@ -1145,6 +1213,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
             pendingSplitterSelection: null,
             pendingVerticalPrismSelection: null,
             hintStep: null,
+            hintTier: 0,
           });
           return false;
         }
@@ -1199,6 +1268,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       nextState: res.state,
       prevWon: state.isWon,
       isCustomLevel,
+      usedExplicitHint,
       completedStars,
       bestMoves,
       prevSummary: lastWinSummary,
@@ -1239,6 +1309,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       solverResult: scheduled.syncResult ?? { status: 'unknown', visitedStates: 0 },
       solverPending: scheduled.syncResult === null,
       hintStep: null,
+      hintTier: 0,
       beamPreview: null,
       pendingPrismSelection: null,
       pendingSplitterSelection: null,
@@ -1299,6 +1370,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
     invalidateSolverRequests(level, restored);
     const solverResult = solveFromState(level, restored);
 
+    // Note: Undo intentionally preserves `usedExplicitHint` to prevent
+    // viewing a tier-2 answer, undoing, and reclaiming a 3-star rating.
     set({
       state: restored,
       world,
@@ -1310,6 +1383,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       solverResult,
       solverPending: false,
       hintStep: null,
+      hintTier: 0,
       beamPreview: null,
       pendingPrismSelection: null,
       pendingSplitterSelection: null,
@@ -1342,6 +1416,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       solverResult: bundle.solverResult,
       solverPending: false,
       hintStep: null,
+      hintTier: 0,
+      usedExplicitHint: false,
       beamPreview: null,
       pendingPrismSelection: null,
       pendingSplitterSelection: null,
@@ -1352,21 +1428,51 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   requestHint: () => {
-    const { level, state, solverResult, solverPending } = get();
+    const { level, state, solverResult, solverPending, hintTier, hintStep } = get();
+    if (state.isWon) return;
     const effective = solverPending ? solveFromState(level, state) : solverResult;
     if (solverPending) {
       set({ solverResult: effective, solverPending: false });
     }
-    if (effective.status === 'solvable' && effective.steps && effective.steps.length > 0) {
+    if (effective.status !== 'solvable' || !effective.steps || effective.steps.length === 0) {
       set({
-        hintStep: effective.steps[0]!,
+        hintStep: null,
+        hintTier: 0,
         beamPreview: null,
         pendingPrismSelection: null,
         pendingSplitterSelection: null,
-      pendingVerticalPrismSelection: null,
+        pendingVerticalPrismSelection: null,
         pendingBlockPush: null,
       });
+      return;
     }
+
+    const nextStep = effective.steps[0]!;
+    if (hintTier === 0 || !hintStep) {
+      // Tier 1 (free): directional target highlight only, no star penalty
+      set({
+        hintStep: nextStep,
+        hintTier: 1,
+        beamPreview: null,
+        pendingPrismSelection: null,
+        pendingSplitterSelection: null,
+        pendingVerticalPrismSelection: null,
+        pendingBlockPush: null,
+      });
+      return;
+    }
+
+    // Tier 2 (explicit): full instruction + direction/stand marker, caps earned stars at 2
+    set({
+      hintStep: nextStep,
+      hintTier: 2,
+      usedExplicitHint: true,
+      beamPreview: null,
+      pendingPrismSelection: null,
+      pendingSplitterSelection: null,
+      pendingVerticalPrismSelection: null,
+      pendingBlockPush: null,
+    });
   },
 
   clearSelections: () => {

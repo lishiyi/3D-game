@@ -1,16 +1,23 @@
+import { useEffect, useState } from 'react';
 import { calcStars } from '../core/engine';
-import type { LevelDefinition } from '../core/types';
+import type { LevelDefinition, StarRating } from '../core/types';
 import { LEVELS } from '../levels';
 import { getSceneTheme, type ThemeId } from '../scene/themes';
+import { evaluateEarnedStars } from '../store/persistence';
+
+export const WIN_DRAWER_DELAY_MS = 1200;
 
 interface WinModalProps {
   level: LevelDefinition;
   moves: number;
   bestMoves?: number;
+  earnedStars?: StarRating;
+  usedExplicitHint?: boolean;
   isNewBestMoves?: boolean;
   isOptimal?: boolean;
   themeId?: ThemeId;
   hasNextLevel: boolean;
+  instant?: boolean;
   onReplay: () => void;
   onNextLevel: () => void;
   onOpenLevelSelect?: () => void;
@@ -20,56 +27,106 @@ export function WinModal({
   level,
   moves,
   bestMoves = moves,
+  earnedStars,
+  usedExplicitHint = false,
   isNewBestMoves = false,
   isOptimal = moves <= level.parMoves,
   themeId = 'day',
   hasNextLevel,
+  instant = false,
   onReplay,
   onNextLevel,
   onOpenLevelSelect,
 }: WinModalProps) {
-  const stars = calcStars(moves, level.parMoves);
+  const [visible, setVisible] = useState(instant);
+  const [entered, setEntered] = useState(instant);
+
+  useEffect(() => {
+    if (instant) {
+      setVisible(true);
+      setEntered(true);
+      return;
+    }
+
+    setVisible(false);
+    setEntered(false);
+    let rafId: number | null = null;
+    const timer = window.setTimeout(() => {
+      setVisible(true);
+      rafId = window.requestAnimationFrame(() => {
+        setEntered(true);
+      });
+    }, WIN_DRAWER_DELAY_MS);
+
+    return () => {
+      window.clearTimeout(timer);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
+  }, [instant, level.id]);
+
+  if (!visible) return null;
+
+  const stars =
+    earnedStars ?? evaluateEarnedStars(calcStars(moves, level.parMoves), usedExplicitHint);
   const theme = getSceneTheme(themeId);
 
   return (
-    <div
-      className="pointer-events-auto fixed inset-0 z-40 flex touch-none items-center justify-center bg-[#181C24]/40 p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label="通关结算"
-      onPointerDown={(e) => e.stopPropagation()}
-      onTouchStart={(e) => e.stopPropagation()}
-    >
+    <div className="pointer-events-none fixed inset-0 z-40 flex items-end justify-center">
       <div
-        className={`w-full max-w-xs rounded-2xl border p-6 text-center shadow-xl ${theme.ui.surfaceSolid}`}
+        role="dialog"
+        aria-modal="false"
+        aria-label="通关结算"
+        data-testid="win-drawer"
+        onPointerDown={(e) => e.stopPropagation()}
+        onTouchStart={(e) => e.stopPropagation()}
+        className={`pointer-events-auto safe-bottom w-full max-w-md touch-none rounded-t-3xl border-x border-t px-5 pt-2.5 shadow-2xl backdrop-blur-md transition-all duration-300 ease-out ${
+          theme.ui.surfaceSolid
+        } ${entered ? 'translate-y-0 opacity-100' : 'translate-y-10 opacity-0'}`}
       >
-        <p className={`text-xs tracking-[0.2em] uppercase ${theme.ui.accent}`}>
-          {level.subtitle ?? level.id}
-        </p>
-        <h2 className={`mt-1 text-2xl font-semibold ${theme.ui.textPrimary}`}>
-          {level.name} · 通关
-        </h2>
-        {!hasNextLevel && (
-          <p className={`mt-1.5 text-xs font-medium ${theme.ui.accent}`}>
-            全 {LEVELS.length} 关已通关 · 光影圆满
-          </p>
-        )}
+        {/* Subtle drawer grip pill */}
+        <div
+          aria-hidden="true"
+          className={`mx-auto mb-2.5 h-1 w-9 rounded-full ${
+            theme.isDark ? 'bg-white/20' : 'bg-[#C9BEB0]'
+          }`}
+        />
 
-        <div className="mt-4 mb-2.5 flex items-center justify-center gap-2" aria-label={`获得 ${stars} 星`}>
-          {[1, 2, 3].map((idx) => (
-            <span
-              key={idx}
-              className={`text-3xl leading-none ${
-                idx <= stars ? 'text-[#E6A938]' : theme.isDark ? 'text-white/20' : 'text-[#D8CFC2]'
-              }`}
-            >
-              ★
-            </span>
-          ))}
+        {/* Compact Header + Star Rating */}
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0 text-left">
+            <p className={`text-[10px] tracking-[0.2em] uppercase ${theme.ui.accent}`}>
+              {level.subtitle ?? level.id}
+            </p>
+            <h2 className={`mt-0.5 text-xl leading-tight font-semibold ${theme.ui.textPrimary}`}>
+              {level.name} · 通关
+            </h2>
+            {!hasNextLevel && (
+              <p className={`mt-0.5 text-[11px] font-medium ${theme.ui.accent}`}>
+                全 {LEVELS.length} 关已通关 · 光影圆满
+              </p>
+            )}
+          </div>
+
+          <div
+            className="flex shrink-0 items-center gap-1 pt-1"
+            aria-label={`获得 ${stars} 星`}
+          >
+            {[1, 2, 3].map((idx) => (
+              <span
+                key={idx}
+                className={`text-2xl leading-none ${
+                  idx <= stars ? 'text-[#E6A938]' : theme.isDark ? 'text-white/20' : 'text-[#D8CFC2]'
+                }`}
+              >
+                ★
+              </span>
+            ))}
+          </div>
         </div>
 
-        {(isNewBestMoves || isOptimal) && (
-          <div className="mb-3 flex items-center justify-center gap-1.5">
+        {/* Status & Achievement Badges */}
+        {(isNewBestMoves || isOptimal || usedExplicitHint) && (
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
             {isNewBestMoves && (
               <span
                 data-testid="win-new-best-badge"
@@ -86,34 +143,57 @@ export function WinModal({
                 最优解
               </span>
             )}
+            {usedExplicitHint && (
+              <span
+                data-testid="win-hint-cap-badge"
+                className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${theme.ui.surfaceMuted} ${theme.ui.textSecondary}`}
+              >
+                已用明细提示 · 最高 2 星
+              </span>
+            )}
           </div>
         )}
 
-        <div className={`mb-5 rounded-xl px-4 py-3 text-sm ${theme.ui.surfaceMuted}`}>
-          <div
+        {/* Compact Moves Summary Bar */}
+        <div
+          className={`mt-3 mb-3.5 flex items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-xs ${theme.ui.surfaceMuted}`}
+        >
+          <span
             data-testid="win-moves-summary"
-            className={`text-sm font-semibold ${theme.ui.textPrimary}`}
+            className={`font-semibold ${theme.ui.textPrimary}`}
           >
             本次 {moves} 步 · 最佳 {bestMoves} 步
-          </div>
-          <div className={`mt-1 text-xs ${theme.ui.textSecondary}`}>
-            三星目标 ≤ {level.parMoves} 步
-          </div>
+          </span>
+          <span className={theme.ui.textSecondary}>三星目标 ≤ {level.parMoves} 步</span>
         </div>
 
-        <div className="flex gap-2.5">
+        {/* Action Row */}
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={onReplay}
-            className={`flex-1 cursor-pointer touch-manipulation rounded-xl border px-4 py-2.5 text-sm font-medium active:scale-95 ${theme.ui.cardIdle} ${theme.ui.textPrimary}`}
+            className={`cursor-pointer touch-manipulation rounded-xl border px-3.5 py-2.5 text-sm font-medium transition active:scale-95 ${
+              hasNextLevel && onOpenLevelSelect ? 'flex-1' : 'flex-1'
+            } ${theme.ui.cardIdle} ${theme.ui.textPrimary}`}
           >
-            重玩本关
+            重玩
           </button>
+
+          {hasNextLevel && onOpenLevelSelect && (
+            <button
+              type="button"
+              onClick={onOpenLevelSelect}
+              className={`flex-1 cursor-pointer touch-manipulation rounded-xl border px-3.5 py-2.5 text-sm font-medium transition active:scale-95 ${theme.ui.cardIdle} ${theme.ui.textPrimary}`}
+            >
+              选关
+            </button>
+          )}
+
           {hasNextLevel ? (
             <button
               type="button"
               onClick={onNextLevel}
-              className={`flex-1 cursor-pointer touch-manipulation rounded-xl px-4 py-2.5 text-sm font-medium shadow-xs active:scale-95 ${theme.ui.primaryBtn}`}
+              className={`flex-[1.35] cursor-pointer touch-manipulation rounded-xl px-4 py-2.5 text-sm font-semibold shadow-xs transition active:scale-95 ${theme.ui.primaryBtn}`}
             >
               下一关
             </button>
@@ -122,7 +202,7 @@ export function WinModal({
               <button
                 type="button"
                 onClick={onOpenLevelSelect}
-                className={`flex-1 cursor-pointer touch-manipulation rounded-xl px-4 py-2.5 text-sm font-medium shadow-xs active:scale-95 ${theme.ui.primaryBtn}`}
+                className={`flex-[1.35] cursor-pointer touch-manipulation rounded-xl px-4 py-2.5 text-sm font-semibold shadow-xs transition active:scale-95 ${theme.ui.primaryBtn}`}
               >
                 返回选关
               </button>

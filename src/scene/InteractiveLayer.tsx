@@ -10,7 +10,6 @@ import {
   NOOP_RAYCAST,
   pointerGesture,
 } from './sceneUtils';
-import { GoalTorii } from './GoalTorii';
 import { ContactShadow } from './ContactShadow';
 import {
   getBrassDialTexture,
@@ -20,6 +19,9 @@ import {
 import { getSceneTheme, type SceneTheme } from './themes';
 import { useLongPressPreview } from './useLongPressPreview';
 
+const LazyGoalTorii = lazy(() =>
+  import('./GoalTorii').then((m) => ({ default: m.GoalTorii })),
+);
 const LazySplitterMesh = lazy(() =>
   import('./Phase2Mechanisms').then((m) => ({ default: m.SplitterMesh })),
 );
@@ -671,7 +673,9 @@ export function InteractiveLayer() {
       )}
 
       {/* Goal Miniature Vermilion Torii Shrine */}
-      <GoalTorii pos={level.goal} theme={theme} onSelectGoal={moveTo} />
+      <Suspense fallback={null}>
+        <LazyGoalTorii pos={level.goal} theme={theme} onSelectGoal={moveTo} />
+      </Suspense>
     </group>
   );
 }

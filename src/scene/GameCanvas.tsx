@@ -6,13 +6,17 @@ import {
   useGameStore,
   type DebugCameraPreset,
 } from '../store/useGameStore';
-import { BeamRenderer } from './BeamRenderer';
 import { DioramaBoard } from './DioramaBoard';
 import { InteractiveLayer } from './InteractiveLayer';
-import { PlayerAvatar } from './PlayerAvatar';
 import { computeAdaptiveZoom, getBoardMetrics, pointerGesture } from './sceneUtils';
 import { getSceneTheme } from './themes';
 
+const LazyBeamRenderer = lazy(() =>
+  import('./BeamRenderer').then((m) => ({ default: m.BeamRenderer })),
+);
+const LazyPlayerAvatar = lazy(() =>
+  import('./PlayerAvatar').then((m) => ({ default: m.PlayerAvatar })),
+);
 const LazyAtmosphereParticles = lazy(() =>
   import('./AtmosphereParticles').then((m) => ({ default: m.AtmosphereParticles })),
 );
@@ -456,11 +460,11 @@ export function GameCanvas() {
 
         <DioramaBoard />
         <InteractiveLayer />
-        <BeamRenderer />
         <Suspense fallback={null}>
+          <LazyBeamRenderer />
           <LazyAtmosphereParticles />
+          <LazyPlayerAvatar />
         </Suspense>
-        <PlayerAvatar />
       </Canvas>
     </div>
   );

@@ -7,6 +7,7 @@ export const CURRENT_LEVEL_STORAGE_KEY = 'helio-terrarium:current-level';
 export const BEST_MOVES_STORAGE_KEY = 'helio-terrarium:best-moves';
 export const THEME_STORAGE_KEY = 'helio-terrarium:theme';
 export const SKIP_COVER_ONCE_SESSION_KEY = 'helio-terrarium:skip-cover-once';
+export const SEEN_TIPS_STORAGE_KEY = 'helio-terrarium:seen-tips';
 
 export function isTestModeUrl(search?: string): boolean {
   if (search === undefined && typeof window === 'undefined') return false;
@@ -181,4 +182,60 @@ export function resolveInitialShowCover(): boolean {
     // Ignore restricted sessionStorage
   }
   return true;
+}
+
+/**
+ * Pure star-rating cap evaluator: explicit (tier 2) hints cap the run's earned stars at 2,
+ * while free (tier 1) hints preserve full 3-star eligibility.
+ */
+export function evaluateEarnedStars(
+  rawStars: StarRating,
+  usedExplicitHint: boolean,
+): StarRating {
+  if (!usedExplicitHint) return rawStars;
+  return Math.min(rawStars, 2) as StarRating;
+}
+
+export function readStoredSeenTips(
+  storage?: Pick<Storage, 'getItem'>,
+  search?: string,
+): Record<string, true> {
+  if (isTestModeUrl(search)) return {};
+  try {
+    const store = storage ?? (typeof window !== 'undefined' ? window.localStorage : undefined);
+    if (!store) return {};
+    const raw = store.getItem(SEEN_TIPS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    const out: Record<string, true> = {};
+    if (Array.isArray(parsed)) {
+      for (const item of parsed) {
+        if (typeof item === 'string' && item.length > 0) out[item] = true;
+      }
+      return out;
+    }
+    if (parsed && typeof parsed === 'object') {
+      for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+        if (v === true && k.length > 0) out[k] = true;
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export function writeStoredSeenTips(
+  tips: Record<string, true>,
+  storage?: Pick<Storage, 'setItem'>,
+  search?: string,
+): void {
+  if (isTestModeUrl(search)) return;
+  try {
+    const store = storage ?? (typeof window !== 'undefined' ? window.localStorage : undefined);
+    if (!store) return;
+    store.setItem(SEEN_TIPS_STORAGE_KEY, JSON.stringify(Object.keys(tips)));
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
 }

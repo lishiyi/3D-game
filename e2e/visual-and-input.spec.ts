@@ -200,6 +200,10 @@ test('Case 1: deterministic full-level screenshots (L01-L15 initial, active & wo
     expect(initAudit.nonBackgroundRatio).toBeGreaterThan(0.08);
     expect(initAudit.distinctBuckets).toBeGreaterThan(6);
 
+    // ?testMode=1 must never render onboarding bubbles or mechanic tip cards
+    await expect(page.getByTestId('onboarding-guide-bubble')).toHaveCount(0);
+    await expect(page.getByTestId(`mechanic-tip-card-${lvl.id}`)).toHaveCount(0);
+
     await page.screenshot({
       path: path.join(SCREENSHOT_DIR, `${lvl.id}-initial.png`),
       animations: 'disabled',
@@ -235,9 +239,11 @@ test('Case 1: deterministic full-level screenshots (L01-L15 initial, active & wo
     expect(finalState.isIdle).toBe(true);
     expect(finalState.moves).toBe(lvl.expectedMoves);
 
+    // ?testMode=1 skips the 1200ms victory drawer delay so WinModal is immediately visible
+    const winDialog = page.getByRole('dialog', { name: '通关结算' });
+    await expect(winDialog).toBeVisible({ timeout: 500 });
+
     if (lvl.id === 'level15') {
-      const winDialog = page.getByRole('dialog', { name: '通关结算' });
-      await expect(winDialog).toBeVisible();
       await expect(winDialog).toContainText('全 15 关已通关');
       await expect(winDialog.getByRole('button', { name: '返回选关' })).toBeVisible();
       await expect(winDialog.getByRole('button', { name: '下一关' })).toHaveCount(0);
@@ -257,7 +263,7 @@ test('Case 1: deterministic full-level screenshots (L01-L15 initial, active & wo
   expect(errors).toEqual([]);
 });
 
-test('Case 2: iOS 390x844 cold-start ZenCover -> drag (>20px) -> long-press preview (>=350ms) -> real clicks solve L01 with best-moves & optimal badge', async ({
+test('Case 2: iOS 390x844 split ZenCover -> non-blocking L01 onboarding -> drag & long-press preview -> real clicks solve L01 -> delayed bottom WinModal drawer', async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -271,10 +277,17 @@ test('Case 2: iOS 390x844 cold-start ZenCover -> drag (>20px) -> long-press prev
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/', { waitUntil: 'networkidle' });
 
-  // 1. Cold start displays ZenCover with "入庭解谜" primary CTA
+  // 1. Cold start displays top/bottom split ZenCover leaving central diorama unobstructed
   const cover = page.getByTestId('zen-cover');
   await expect(cover).toBeVisible();
   await expect(cover).toContainText('棱镜枯山水');
+  const topBandBox = await page.getByTestId('cover-top-band').boundingBox();
+  const bottomBandBox = await page.getByTestId('cover-bottom-band').boundingBox();
+  expect(topBandBox).not.toBeNull();
+  expect(bottomBandBox).not.toBeNull();
+  const clearCenterRatio = (bottomBandBox!.y - (topBandBox!.y + topBandBox!.height)) / 844;
+  expect(clearCenterRatio).toBeGreaterThanOrEqual(0.45);
+
   const enterBtn = page.getByTestId('cover-enter-btn');
   await expect(enterBtn).toHaveText('入庭解谜');
 
@@ -282,6 +295,12 @@ test('Case 2: iOS 390x844 cold-start ZenCover -> drag (>20px) -> long-press prev
   await expect(cover).toBeHidden();
   await expect(page.getByRole('heading', { name: '初光' })).toBeVisible();
   await expect(page.getByTestId('hud-moves')).toHaveText('0');
+
+  // Lightweight L01 Stage-1 onboarding bubble appears without blocking canvas input
+  const guideBubble = page.getByTestId('onboarding-guide-bubble');
+  await expect(guideBubble).toBeVisible();
+  await expect(guideBubble).toHaveAttribute('data-stage', 'level01-prism');
+  await expect(guideBubble).toContainText('点击高亮的棱镜旋转');
 
   // Wait for smooth camera return to iso-se preset
   await page.waitForTimeout(550);
@@ -315,7 +334,7 @@ test('Case 2: iOS 390x844 cold-start ZenCover -> drag (>20px) -> long-press prev
   await page.waitForTimeout(220);
   await expect(page.getByTestId('hud-moves')).toHaveText('0');
 
-  // 4. Click prism p1 twice via real screen coordinates
+  // 4. Click prism p1 twice via real screen coordinates -> light bridge materializes -> Stage-2 guide bubble
   await page.mouse.click(prismScreen.x, prismScreen.y);
   await expect(page.getByTestId('hud-moves')).toHaveText('1');
   await page.waitForTimeout(550);
@@ -324,26 +343,41 @@ test('Case 2: iOS 390x844 cold-start ZenCover -> drag (>20px) -> long-press prev
   await expect(page.getByTestId('hud-moves')).toHaveText('2');
   await page.waitForTimeout(450);
 
+  await expect(guideBubble).toHaveAttribute('data-stage', 'level01-goal');
+  await expect(guideBubble).toContainText('光藤桥已凝实');
+
   // 5. Click goal shrine at (5, 2.35, 2) via real screen coordinates to win L01
   const goalScreen = projectIsoSEPoint([5, 2.35, 2], [6, 3, 5], 390, 844);
   await page.mouse.click(goalScreen.x, goalScreen.y);
 
+  // Onboarding bubble disappears on win; delayed bottom drawer slides in after 1200ms
+  await expect(guideBubble).toBeHidden({ timeout: 2500 });
   const winDialog = page.getByRole('dialog', { name: '通关结算' });
   await expect(winDialog).toBeVisible({ timeout: 5000 });
   await expect(winDialog.getByTestId('win-moves-summary')).toContainText('本次 2 步 · 最佳 2 步');
   await expect(winDialog.getByTestId('win-new-best-badge')).toBeVisible();
   await expect(winDialog.getByTestId('win-optimal-badge')).toBeVisible();
 
+  // Bottom drawer occupies only the lower band (~32%-38%), keeping upper diorama exposed
+  const drawerBox = await winDialog.boundingBox();
+  expect(drawerBox).not.toBeNull();
+  expect(drawerBox!.height).toBeLessThanOrEqual(844 * 0.42);
+  expect(drawerBox!.y).toBeGreaterThanOrEqual(844 * 0.55);
+
   await page.screenshot({
     path: path.join(SCREENSHOT_DIR, 'level01-real-input-won.png'),
     animations: 'disabled',
   });
 
-  // 6. Click "下一关" inside WinModal and verify transition to L02 and best-moves persistence
+  // 6. Click "下一关" inside WinModal and verify transition to L02, L02 onboarding bubble, and best-moves persistence
   await winDialog.getByRole('button', { name: '下一关' }).click();
   await expect(winDialog).toBeHidden();
   await expect(page.getByRole('heading', { name: '借影' })).toBeVisible();
   await expect(page.getByTestId('hud-moves')).toHaveText('0');
+  await expect(page.getByTestId('onboarding-guide-bubble')).toHaveAttribute(
+    'data-stage',
+    'level02-block',
+  );
   const storedBestMoves = await page.evaluate(() =>
     window.localStorage.getItem('helio-terrarium:best-moves'),
   );
