@@ -8,8 +8,8 @@ import {
   getBrassDialTexture,
   getSharedBrassMaterial,
   getSharedFresnelCrystalMaterial,
-  getWoodTextureSet,
 } from './proceduralMaterials';
+import { getWoodTextureSet } from './gardenAssets';
 import { NOOP_RAYCAST, pointerGesture } from './sceneUtils';
 import type { SceneTheme } from './themes';
 import { useLongPressPreview } from './useLongPressPreview';

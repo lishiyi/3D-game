@@ -12,9 +12,9 @@ import {
 import { NOOP_RAYCAST, pointerGesture } from './sceneUtils';
 import type { SceneTheme } from './themes';
 
-const VERMILION_MAT = new THREE.MeshStandardMaterial({ color: '#D9523B', roughness: 0.48, metalness: 0.08 });
-const LINTEL_MAT = new THREE.MeshStandardMaterial({ color: '#C84630', roughness: 0.46, metalness: 0.1 });
-const DARK_CAP_MAT = new THREE.MeshStandardMaterial({ color: '#26282E', roughness: 0.68, metalness: 0.14 });
+const VERMILION_MAT = new THREE.MeshStandardMaterial({ color: '#DC5038', roughness: 0.44, metalness: 0.08 });
+const LINTEL_MAT = new THREE.MeshStandardMaterial({ color: '#C8432D', roughness: 0.42, metalness: 0.1 });
+const DARK_CAP_MAT = new THREE.MeshStandardMaterial({ color: '#1B1D23', roughness: 0.3, metalness: 0.22 });
 const PLINTH_MAT = new THREE.MeshStandardMaterial({ color: '#343840', roughness: 0.86, metalness: 0.12, flatShading: true });
 const SEAL_CORE_MAT = new THREE.MeshStandardMaterial({
   color: '#FFF0B8',
@@ -28,7 +28,8 @@ const SIDES = [-1, 1] as const;
 
 /**
  * Miniature Vermilion Torii Goal Shrine with stone plinths, twin tapered pillars,
- * nuki tie-beam, upturned curved eaves, plaque, and rotating warm-gold Zen Seal.
+ * nuki tie-beam, glossy black-lacquer kasagi cap with upturned wing tips,
+ * black-and-gold framed plaque, and rotating warm-gold Zen Seal.
  * All decorative meshes use NOOP_RAYCAST; picking is handled solely by the hit box & dais.
  */
 export function GoalTorii({
@@ -87,7 +88,7 @@ export function GoalTorii({
         <meshBasicMaterial color="#FFE49E" transparent opacity={0.62} depthWrite={false} />
       </mesh>
 
-      {/* Symmetric stone plinths, tapered vermilion pillars, wedges & upturned eaves */}
+      {/* Symmetric stone plinths, tapered vermilion pillars, wedges & upturned wing tips */}
       {SIDES.map((s) => (
         <group key={s}>
           <mesh position={[s * 0.31, 0.075, 0]} castShadow receiveShadow raycast={NOOP_RAYCAST} material={PLINTH_MAT}>
@@ -99,18 +100,18 @@ export function GoalTorii({
           <mesh position={[s * 0.31, 0.72, 0]} raycast={NOOP_RAYCAST} material={DARK_CAP_MAT}>
             <boxGeometry args={[0.11, 0.072, 0.082]} />
           </mesh>
-          <group position={[s * 0.43, 0.905, 0]} rotation={[0, 0, s * 0.24]}>
+          <group position={[s * 0.435, 0.908, 0]} rotation={[0, 0, s * 0.29]}>
             <mesh castShadow raycast={NOOP_RAYCAST} material={LINTEL_MAT}>
-              <boxGeometry args={[0.16, 0.05, 0.094]} />
+              <boxGeometry args={[0.165, 0.048, 0.094]} />
             </mesh>
-            <mesh position={[0, 0.032, 0]} castShadow raycast={NOOP_RAYCAST} material={DARK_CAP_MAT}>
-              <boxGeometry args={[0.17, 0.03, 0.114]} />
+            <mesh position={[s * 0.008, 0.032, 0]} castShadow raycast={NOOP_RAYCAST} material={DARK_CAP_MAT}>
+              <boxGeometry args={[0.182, 0.032, 0.118]} />
             </mesh>
           </group>
         </group>
       ))}
 
-      {/* Lower crossbeam (nuki), upper lintel (shimaki + kasagi) & center tablet */}
+      {/* Lower crossbeam (nuki), upper lintel (shimaki + glossy black-lacquer kasagi) */}
       <mesh position={[0, 0.72, 0]} castShadow raycast={NOOP_RAYCAST} material={VERMILION_MAT}>
         <boxGeometry args={[0.84, 0.055, 0.068]} />
       </mesh>
@@ -118,13 +119,18 @@ export function GoalTorii({
         <boxGeometry args={[0.78, 0.056, 0.095]} />
       </mesh>
       <mesh position={[0, 0.922, 0]} castShadow raycast={NOOP_RAYCAST} material={DARK_CAP_MAT}>
-        <boxGeometry args={[0.8, 0.032, 0.115]} />
+        <boxGeometry args={[0.8, 0.034, 0.118]} />
+      </mesh>
+
+      {/* Black-ground gold-rimmed center plaque (compact height, zero rear occlusion) */}
+      <mesh position={[0, 0.805, 0]} raycast={NOOP_RAYCAST} material={brassMat}>
+        <boxGeometry args={[0.132, 0.148, 0.084]} />
       </mesh>
       <mesh position={[0, 0.805, 0]} raycast={NOOP_RAYCAST} material={DARK_CAP_MAT}>
-        <boxGeometry args={[0.11, 0.135, 0.084]} />
+        <boxGeometry args={[0.104, 0.12, 0.092]} />
       </mesh>
       <mesh position={[0, 0.805, 0]} raycast={NOOP_RAYCAST} material={brassMat}>
-        <boxGeometry args={[0.042, 0.075, 0.092]} />
+        <boxGeometry args={[0.024, 0.072, 0.098]} />
       </mesh>
 
       {/* Floating slowly rotating warm-gold Zen Seal beneath arch (frozen at t=0 in testMode) */}

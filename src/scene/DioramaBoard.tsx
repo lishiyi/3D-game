@@ -6,16 +6,15 @@ import { useGameStore } from '../store/useGameStore';
 import {
   dirToRotationY,
   getPlayerFootY,
-  getSandTexture,
-  getWaterTexture,
   NOOP_RAYCAST,
   pointerGesture,
 } from './sceneUtils';
 import {
-  getGypsumTextureSet,
+  createTriFaceGypsumMaterial,
   getMicroTintedColor,
   getTerracottaTextureSet,
   SHARED_STAIR_STRINGER_GEOM,
+  syncTriFaceGypsumUniforms,
 } from './proceduralMaterials';
 import { getSceneTheme, type SceneTheme } from './themes';
 
@@ -78,7 +77,6 @@ function SolidBlockTile({
   onSelectTop: (target: Coord3D) => void;
 }) {
   const [x, y, z] = tile.pos;
-  const gypsumTex = getGypsumTextureSet();
   const isAlternate = (x + y + z) % 2 === 1;
   const baseMain = isAlternate ? theme.solidMainB : theme.solidMainA;
   const mainColor = useMemo(
@@ -88,6 +86,22 @@ function SolidBlockTile({
   const trimColor = useMemo(
     () => getMicroTintedColor(theme.solidTrim, tile.pos, 0.018),
     [theme.solidTrim, tile.pos],
+  );
+
+  const bodyMat = useMemo(() => createTriFaceGypsumMaterial(false), []);
+  const capMat = useMemo(() => createTriFaceGypsumMaterial(true), []);
+
+  useEffect(() => {
+    bodyMat.color.set(trimColor);
+    capMat.color.set(mainColor);
+  }, [bodyMat, capMat, trimColor, mainColor]);
+
+  useEffect(
+    () => () => {
+      bodyMat.dispose();
+      capMat.dispose();
+    },
+    [bodyMat, capMat],
   );
 
   const handleTopClick = (e: ThreeEvent<MouseEvent>) => {
@@ -103,28 +117,27 @@ function SolidBlockTile({
 
   return (
     <group position={[x, y, z]}>
+      {/* Ground sand-ridge collar nestling y=0 architecture into the karesansui sand bed */}
+      {y === 0 && (
+        <mesh position={[0, 0.036, 0]} rotation={[0, Math.PI / 4, 0]} receiveShadow raycast={NOOP_RAYCAST}>
+          <cylinderGeometry args={[0.72, 0.785, 0.024, 4]} />
+          <meshStandardMaterial color={theme.sandTint} roughness={0.96} metalness={0.01} />
+        </mesh>
+      )}
       {/* Main architectural gypsum body slightly inset beneath the overhanging coping slab */}
       <mesh
         position={[0, 0.458, 0]}
         castShadow
         receiveShadow
         onClick={handleSideClick}
+        material={bodyMat}
       >
         <boxGeometry args={[0.94, 0.916, 0.94]} />
-        <meshStandardMaterial
-          color={trimColor}
-          map={gypsumTex?.map}
-          bumpMap={gypsumTex?.bumpMap}
-          bumpScale={0.012}
-          roughnessMap={gypsumTex?.roughnessMap}
-          roughness={0.96}
-          metalness={0.04}
-        />
       </mesh>
       {/* Subtle architectural shadow reveal tucked under the coping overhang */}
       <mesh position={[0, 0.908, 0]} raycast={NOOP_RAYCAST}>
         <boxGeometry args={[0.955, 0.022, 0.955]} />
-        <meshStandardMaterial color={theme.contactShadowColor} transparent opacity={0.18} roughness={1} />
+        <meshStandardMaterial color={theme.contactShadowColor} transparent opacity={0.14} roughness={1} />
       </mesh>
       {/* Overhanging thin coping slab (~0.025 per side): sole top-surface pick target (flush at y=1.0) */}
       <mesh
@@ -132,21 +145,19 @@ function SolidBlockTile({
         castShadow
         receiveShadow
         onClick={handleTopClick}
+        material={capMat}
       >
         <boxGeometry args={[0.99, 0.08, 0.99]} />
-        <meshStandardMaterial
-          color={mainColor}
-          map={gypsumTex?.map}
-          bumpMap={gypsumTex?.bumpMap}
-          bumpScale={0.011}
-          roughnessMap={gypsumTex?.roughnessMap}
-          roughness={0.94}
-          metalness={0.05}
-        />
       </mesh>
     </group>
   );
 }
+
+const STAIR_STEPS: Array<{ x: number; topY: number; riserY: number; riserH: number }> = [
+  { x: -1 / 3, topY: 1 / 3, riserY: 1 / 6, riserH: 1 / 3 },
+  { x: 0, topY: 2 / 3, riserY: 0.5, riserH: 1 / 3 },
+  { x: 1 / 3, topY: 1.0, riserY: 5 / 6, riserH: 1 / 3 },
+];
 
 function TerracottaStairTile({
   tile,
@@ -179,6 +190,13 @@ function TerracottaStairTile({
 
   return (
     <group position={[x, y, z]} rotation={[0, rotY, 0]}>
+      {/* Ground sand-ridge nestling y=0 stairs into karesansui sand */}
+      {y === 0 && (
+        <mesh position={[0, 0.036, 0]} rotation={[0, Math.PI / 4, 0]} receiveShadow raycast={NOOP_RAYCAST}>
+          <cylinderGeometry args={[0.71, 0.77, 0.022, 4]} />
+          <meshStandardMaterial color={theme.sandTint} roughness={0.96} metalness={0.01} />
+        </mesh>
+      )}
       {/* Step 1 (low) */}
       <mesh position={[-1 / 3, 1 / 6, 0]} castShadow receiveShadow onClick={handleClick}>
         <boxGeometry args={[1 / 3 + 0.01, 1 / 3, 0.88]} />
@@ -186,9 +204,9 @@ function TerracottaStairTile({
           color={stairAColor}
           map={clayTex?.map}
           bumpMap={clayTex?.bumpMap}
-          bumpScale={0.014}
+          bumpScale={0.012}
           roughnessMap={clayTex?.roughnessMap}
-          roughness={0.92}
+          roughness={0.9}
           metalness={0.04}
         />
       </mesh>
@@ -199,9 +217,9 @@ function TerracottaStairTile({
           color={stairBColor}
           map={clayTex?.map}
           bumpMap={clayTex?.bumpMap}
-          bumpScale={0.014}
+          bumpScale={0.012}
           roughnessMap={clayTex?.roughnessMap}
-          roughness={0.92}
+          roughness={0.9}
           metalness={0.04}
         />
       </mesh>
@@ -212,12 +230,26 @@ function TerracottaStairTile({
           color={stairAColor}
           map={clayTex?.map}
           bumpMap={clayTex?.bumpMap}
-          bumpScale={0.014}
+          bumpScale={0.012}
           roughnessMap={clayTex?.roughnessMap}
-          roughness={0.92}
+          roughness={0.9}
           metalness={0.04}
         />
       </mesh>
+
+      {/* Pale warm-beige tread leading-edge nosing highlights & shaded risers for crisp small-screen readability */}
+      {STAIR_STEPS.map((st, idx) => (
+        <group key={idx}>
+          <mesh position={[st.x - 1 / 6 + 0.024, st.topY + 0.004, 0]} raycast={NOOP_RAYCAST}>
+            <boxGeometry args={[0.042, 0.012, 0.884]} />
+            <meshStandardMaterial color={theme.stairHighlight} roughness={0.68} metalness={0.04} />
+          </mesh>
+          <mesh position={[st.x - 1 / 6 - 0.004, st.riserY, 0]} raycast={NOOP_RAYCAST}>
+            <boxGeometry args={[0.01, st.riserH - 0.016, 0.876]} />
+            <meshStandardMaterial color={theme.stairRiser} roughness={0.95} metalness={0.03} />
+          </mesh>
+        </group>
+      ))}
 
       {/* Sloped architectural side stringers framing the stair treads */}
       <mesh
@@ -231,9 +263,9 @@ function TerracottaStairTile({
           color={stairBColor}
           map={clayTex?.map}
           bumpMap={clayTex?.bumpMap}
-          bumpScale={0.012}
+          bumpScale={0.01}
           roughnessMap={clayTex?.roughnessMap}
-          roughness={0.9}
+          roughness={0.88}
           metalness={0.05}
         />
       </mesh>
@@ -248,9 +280,9 @@ function TerracottaStairTile({
           color={stairBColor}
           map={clayTex?.map}
           bumpMap={clayTex?.bumpMap}
-          bumpScale={0.012}
+          bumpScale={0.01}
           roughnessMap={clayTex?.roughnessMap}
-          roughness={0.9}
+          roughness={0.88}
           metalness={0.05}
         />
       </mesh>
@@ -295,11 +327,12 @@ export function DioramaBoard() {
   const clearFirstPushAnchor = useGameStore((s) => s.clearFirstPushAnchor);
   const theme = getSceneTheme(themeId);
 
+  // Sync shared tri-face gypsum shader uniforms synchronously so frame 0 matches active theme
+  syncTriFaceGypsumUniforms(theme.solidTopTint, theme.solidLitSideTint, theme.solidShadeSideTint);
+
   const displayWorld = visualPhase === 'walk' && activeAnimation ? activeAnimation.preWorld : world;
 
   const [gx, , gz] = level.gridSize;
-  const sandTexture = useMemo(() => getSandTexture(), []);
-  const waterTexture = useMemo(() => getWaterTexture(), []);
 
   useEffect(() => {
     if (!firstPushAnchor) return;
@@ -369,8 +402,6 @@ export function DioramaBoard() {
         <LazyFloatingBasaltPedestal
           gx={gx}
           gz={gz}
-          sandTexture={sandTexture}
-          waterTexture={waterTexture}
           deterministicMode={deterministicMode}
           theme={theme}
         />
@@ -402,7 +433,6 @@ export function DioramaBoard() {
         <Suspense fallback={null}>
           <LazyBonsaiDecorations
             decorations={level.decorations ?? []}
-            waterTexture={waterTexture}
             deterministicMode={deterministicMode}
             theme={theme}
           />

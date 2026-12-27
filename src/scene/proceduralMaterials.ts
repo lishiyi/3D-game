@@ -11,14 +11,67 @@ const cache: {
   gypsum?: PbrTextureSet;
   terracotta?: PbrTextureSet;
   brass?: PbrTextureSet;
-  wood?: PbrTextureSet;
-  pebbleBed?: THREE.CanvasTexture;
   brassDial?: THREE.CanvasTexture;
   contactShadow?: THREE.CanvasTexture;
   opticalFlare?: THREE.CanvasTexture;
   brassMat?: Record<string, THREE.MeshStandardMaterial>;
   fresnelCrystal?: Record<'prism' | 'splitter' | 'verticalPrism', THREE.ShaderMaterial>;
 } = {};
+
+const triFaceUniforms = {
+  uTopTint: { value: new THREE.Color('#FFFDF7') },
+  uLitTint: { value: new THREE.Color('#FCEAD3') },
+  uShadeTint: { value: new THREE.Color('#CBD9EA') },
+};
+
+export function syncTriFaceGypsumUniforms(
+  topHex: string,
+  litSideHex: string,
+  shadeSideHex: string,
+): void {
+  triFaceUniforms.uTopTint.value.set(topHex);
+  triFaceUniforms.uLitTint.value.set(litSideHex);
+  triFaceUniforms.uShadeTint.value.set(shadeSideHex);
+}
+
+/**
+ * Creates a porcelain/gypsum MeshStandardMaterial with a shared lightweight normal-driven
+ * tri-face warm/cool tinting shader (warm ivory top, warm apricot sunlit face, cool blue-gray shadow face).
+ */
+export function createTriFaceGypsumMaterial(isCap: boolean): THREE.MeshStandardMaterial {
+  const tex = getGypsumTextureSet();
+  const mat = new THREE.MeshStandardMaterial({
+    color: '#FFFFFF',
+    map: tex?.map ?? null,
+    bumpMap: tex?.bumpMap ?? null,
+    bumpScale: isCap ? 0.0065 : 0.0075,
+    roughnessMap: tex?.roughnessMap ?? null,
+    roughness: isCap ? 0.88 : 0.91,
+    metalness: 0.04,
+  });
+  mat.customProgramCacheKey = () => 'gypsum-triface-v1';
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTopTint = triFaceUniforms.uTopTint;
+    shader.uniforms.uLitTint = triFaceUniforms.uLitTint;
+    shader.uniforms.uShadeTint = triFaceUniforms.uShadeTint;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWorldN;')
+      .replace(
+        '#include <beginnormal_vertex>',
+        '#include <beginnormal_vertex>\nvWorldN = normalize(mat3(modelMatrix) * objectNormal);',
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nuniform vec3 uTopTint,uLitTint,uShadeTint;\nvarying vec3 vWorldN;',
+      )
+      .replace(
+        '#include <map_fragment>',
+        '#include <map_fragment>\nvec3 wn=normalize(vWorldN);float topW=smoothstep(0.45,0.78,wn.y);float litW=smoothstep(-0.28,0.48,dot(normalize(vec2(wn.x,wn.z)+vec2(1e-5)),normalize(vec2(0.92,-0.38))));diffuseColor.rgb*=mix(mix(uShadeTint,uLitTint,litW),uTopTint,topW);',
+      );
+  };
+  return mat;
+}
 
 export function hashInt(n: number): number {
   let x = (n | 0) ^ 0x9e3779b9;
@@ -125,54 +178,93 @@ export function buildPbrTriple(
   };
 }
 
-/** 256x256 gypsum micro-grain + 8.5% baked perimeter edge AO. */
+/** 256x256 porcelain/hanbaiyu gypsum: 1-2px hairline warm-gray seam + 1-2px soft warm-white bevel highlight. */
 export function getGypsumTextureSet(): PbrTextureSet | null {
   if (cache.gypsum) return cache.gypsum;
   const set = buildPbrTriple(256, THREE.ClampToEdgeWrapping, (u, v, px, py) => {
-    const edge = Math.min(u, 1 - u, v, 1 - v);
-    const corner = Math.hypot(Math.max(0, 0.09 - Math.min(u, 1 - u)), Math.max(0, 0.09 - Math.min(v, 1 - v)));
-    const ao = (0.85 + 0.15 * smoothstep(0, 0.085, edge)) * (1 - 0.07 * smoothstep(0, 0.09, corner));
+    const distPx = Math.min(px, 255 - px, py, 255 - py);
     const c = valueNoise2D(u, v, 16, 11) - 0.5;
     const f = valueNoise2D(u, v, 64, 23) - 0.5;
     const g = hash2D(px, py, 37) - 0.5;
-    const lum = (249 + c * 7 + f * 5 + g * 4 + Math.sin(u * 40 + c * 2.5) * 1.5 * (valueNoise2D(u, v, 8, 53) - 0.5)) * ao;
-    return [lum + g * 1.4, lum, lum - g * 1.1, 132 + c * 26 + f * 22 + g * 12 - (1 - ao) * 58, 216 + (1 - ao) * 26 + f * 18 + g * 10];
+    const fiber = Math.sin(u * 36 + c * 2.0) * 1.1 * (valueNoise2D(u, v, 8, 53) - 0.5);
+    let lum = 250 + c * 4.2 + f * 3.0 + g * 2.4 + fiber;
+    let bump = 132 + c * 15 + f * 12 + g * 6;
+    let rough = 210 + f * 12 + g * 6;
+
+    if (distPx === 0) {
+      lum *= 0.885;
+      bump -= 30;
+      rough += 22;
+    } else if (distPx === 1) {
+      lum *= 0.945;
+      bump -= 12;
+      rough += 10;
+    } else if (distPx === 2) {
+      lum = Math.min(255, lum + 9);
+      bump += 18;
+      rough -= 16;
+    } else if (distPx === 3) {
+      lum = Math.min(255, lum + 4);
+      bump += 8;
+      rough -= 7;
+    }
+
+    return [lum + g * 0.9, lum, lum - g * 0.7, bump, rough];
   });
   if (set) cache.gypsum = set;
   return set;
 }
 
-/** 256x256 terracotta clay grain for stairs. */
+/** 256x256 terracotta clay grain for stairs with crisp hairline joint & subtle warm bevel. */
 export function getTerracottaTextureSet(): PbrTextureSet | null {
   if (cache.terracotta) return cache.terracotta;
   const set = buildPbrTriple(256, THREE.ClampToEdgeWrapping, (u, v, px, py) => {
-    const ao = 0.88 + 0.12 * smoothstep(0, 0.075, Math.min(u, 1 - u, v, 1 - v));
+    const distPx = Math.min(px, 255 - px, py, 255 - py);
     const clay = valueNoise2D(u, v, 20, 71) - 0.5;
     const grit = valueNoise2D(u, v, 64, 83) - 0.5;
     const sp = hash2D(px, py, 97);
-    const mineral = sp > 0.96 ? 14 : sp < 0.04 ? -16 : (sp - 0.5) * 7;
-    const base = (247 + clay * 11 + grit * 7 + mineral) * ao;
-    return [base + 3, base - 1, base - 4, 128 + clay * 30 + grit * 28 + mineral * 1.4 - (1 - ao) * 42, 204 + clay * 18 + grit * 14 + (1 - ao) * 24];
+    const mineral = sp > 0.96 ? 12 : sp < 0.04 ? -14 : (sp - 0.5) * 6;
+    let base = 248 + clay * 9 + grit * 6 + mineral;
+    let bump = 128 + clay * 26 + grit * 22 + mineral * 1.2;
+    let rough = 202 + clay * 16 + grit * 12;
+
+    if (distPx <= 1) {
+      base *= distPx === 0 ? 0.9 : 0.955;
+      bump -= 22;
+      rough += 16;
+    } else if (distPx === 2) {
+      base = Math.min(255, base + 7);
+      bump += 12;
+      rough -= 10;
+    }
+
+    return [base + 3, base - 1, base - 4, bump, rough];
   });
   if (set) cache.terracotta = set;
   return set;
 }
 
-/** 256x256 directional brushed brass PBR maps. */
+/** 256x256 directional brushed brass PBR maps with crisp specular contrast. */
 export function getBrassTextureSet(): PbrTextureSet | null {
   if (cache.brass) return cache.brass;
   const set = buildPbrTriple(256, THREE.RepeatWrapping, (u, v, px, py) => {
     const streak = valueNoise2D(u * 0.25, v, 48, 151) - 0.5;
     const fine = hash2D(px >> 2, py, 163) - 0.5;
     const sheen = valueNoise2D(u, v, 12, 179) - 0.5;
-    const lum = 244 + streak * 16 + fine * 10 + sheen * 8;
-    return [lum + 4, lum + 1, lum - 6, 128 + streak * 24 + fine * 20, 104 + streak * 24 + fine * 16 + sheen * 14];
+    const lum = 248 + streak * 16 + fine * 10 + sheen * 9;
+    return [
+      lum + 5,
+      lum + 1,
+      lum - 8,
+      128 + streak * 24 + fine * 18,
+      96 + streak * 22 + fine * 14 + sheen * 16,
+    ];
   });
   if (set) cache.brass = set;
   return set;
 }
 
-/** Shared cached brushed-brass MeshStandardMaterial avoiding duplicate materials across entities. */
+/** Shared cached brushed-brass MeshStandardMaterial with refined metallic specular contrast. */
 export function getSharedBrassMaterial(hex = '#C5A059'): THREE.MeshStandardMaterial {
   cache.brassMat ??= {};
   if (cache.brassMat[hex]) return cache.brassMat[hex]!;
@@ -183,10 +275,10 @@ export function getSharedBrassMaterial(hex = '#C5A059'): THREE.MeshStandardMater
     bumpMap: tex?.bumpMap ?? null,
     bumpScale: 0.008,
     roughnessMap: tex?.roughnessMap ?? null,
-    roughness: 0.82,
-    metalness: 0.44,
-    emissive: '#3A280E',
-    emissiveIntensity: 0.08,
+    roughness: 0.44,
+    metalness: 0.66,
+    emissive: '#4A3410',
+    emissiveIntensity: 0.12,
   });
   cache.brassMat[hex] = mat;
   return mat;
@@ -257,61 +349,6 @@ export function getMicroTintedColor(baseHex: string, pos: Coord3D, strength = 0.
 
 export const SHARED_UNIT_PLANE_GEOM = new THREE.PlaneGeometry(1, 1);
 
-/** Shared unit hexagonal tapered basalt column geometry (1 draw call via InstancedMesh). */
-export const SHARED_HEX_BASALT_GEOM = new THREE.CylinderGeometry(1, 0.82, 1, 6);
-
-/** Shared unit faceted cloud-pad polyhedron for Japanese bonsai black pines & moss rocks. */
-export const SHARED_CLOUD_PAD_GEOM = new THREE.SphereGeometry(1, 6, 4);
-
-/** 128x128 directional walnut/ebony lacquer wood grain PBR maps. */
-export function getWoodTextureSet(): PbrTextureSet | null {
-  if (cache.wood) return cache.wood;
-  const set = buildPbrTriple(128, THREE.RepeatWrapping, (u, v, px, py) => {
-    const warp = valueNoise2D(u * 0.5, v, 8, 251) * 0.35;
-    const rings = Math.sin((v * 14 + warp * 4.5) * Math.PI * 2) * 0.5 + 0.5;
-    const fiber = valueNoise2D(u * 0.25, v, 32, 263) - 0.5;
-    const fine = hash2D(px >> 2, py, 277) - 0.5;
-    const lum = 228 + rings * 22 + fiber * 16 + fine * 8;
-    return [lum + 4, lum, lum - 5, 128 + rings * 24 + fiber * 18, 122 + (1 - rings) * 32 + fiber * 14];
-  });
-  if (set) cache.wood = set;
-  return set;
-}
-
-/** 128x128 deterministic dark-teal submerged river pebble bed texture for dual-layer ponds. */
-export function getPebbleBedTexture(): THREE.CanvasTexture | null {
-  if (cache.pebbleBed) return cache.pebbleBed;
-  const c = makeCanvas(128);
-  if (!c) return null;
-  const { ctx } = c;
-  ctx.fillStyle = '#244547';
-  ctx.fillRect(0, 0, 128, 128);
-  for (let i = 0; i < 64; i += 1) {
-    const px = hashInt(i * 5 + 311) * 128;
-    const py = hashInt(i * 5 + 313) * 128;
-    const rx = 4 + hashInt(i * 5 + 317) * 7;
-    const ry = 3 + hashInt(i * 5 + 331) * 5;
-    const rot = hashInt(i * 5 + 337) * Math.PI;
-    const shade = Math.round(52 + hashInt(i * 5 + 347) * 44);
-    ctx.save();
-    ctx.translate(px, py);
-    ctx.rotate(rot);
-    ctx.fillStyle = `rgb(${shade - 10}, ${shade + 12}, ${shade + 14})`;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(205, 238, 235, 0.16)';
-    ctx.beginPath();
-    ctx.ellipse(-rx * 0.25, -ry * 0.25, rx * 0.45, ry * 0.35, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-  const tex = toTex(c.canvas, true, THREE.RepeatWrapping);
-  tex.repeat.set(2, 2);
-  cache.pebbleBed = tex;
-  return tex;
-}
-
 /** 128x128 precision brass compass/graduation dial ring texture for prism & splitter bases. */
 export function getBrassDialTexture(): THREE.CanvasTexture | null {
   if (cache.brassDial) return cache.brassDial;
@@ -348,12 +385,12 @@ export function getBrassDialTexture(): THREE.CanvasTexture | null {
 }
 
 const FRESNEL_CRYSTAL_VERT =
-  'varying vec3 vN,vV;void main(){vN=normalize(normalMatrix*normal);vec4 mv=modelViewMatrix*vec4(position,1.);vV=normalize(-mv.xyz);gl_Position=projectionMatrix*mv;}';
+  'varying vec3 vN,vV,vP;void main(){vP=position;vN=normalize(normalMatrix*normal);vec4 mv=modelViewMatrix*vec4(position,1.);vV=normalize(-mv.xyz);gl_Position=projectionMatrix*mv;}';
 
 const FRESNEL_CRYSTAL_FRAG =
-  'uniform vec3 uBase,uRim,uSheen;uniform float uOpacity,uPower;varying vec3 vN,vV;void main(){vec3 n=normalize(vN);vec3 v=normalize(vV);float ndv=abs(dot(n,v));float f=pow(1.-clamp(ndv,0.,1.),uPower);float topSpec=pow(clamp(dot(n,normalize(vec3(.3,.85,.45))),0.,1.),4.)*.35;vec3 col=mix(uBase,uRim,clamp(f*.88+.08,0.,1.))+uSheen*topSpec;float a=clamp(uOpacity+f*.34,0.,0.96);gl_FragColor=vec4(col,a);\n#include <colorspace_fragment>\n}';
+  'uniform vec3 uBase,uRim,uSheen;uniform float uOpacity,uPower;varying vec3 vN,vV,vP;void main(){vec3 n=normalize(vN);vec3 v=normalize(vV);float ndv=abs(dot(n,v));float f=pow(1.-clamp(ndv,0.,1.),uPower);float topSpec=pow(clamp(dot(n,normalize(vec3(.3,.85,.45))),0.,1.),4.)*.35;float diag=vP.x*1.55+vP.y*1.25+dot(v,vec3(.55,.22,.35))*.75;float glassBand=smoothstep(.16,0.,abs(fract(diag*.72+.32)-.5))*.58+smoothstep(.06,0.,abs(fract(diag*.72+.14)-.5))*.34;vec3 col=mix(uBase,uRim,clamp(f*.86+.08,0.,1.))+uSheen*topSpec+vec3(1.,.99,.96)*glassBand*.62;float a=clamp(uOpacity+f*.32+glassBand*.2,0.,0.96);gl_FragColor=vec4(col,a);\n#include <colorspace_fragment>\n}';
 
-/** Lightweight cached Fresnel rim-glow ShaderMaterial for glazed L-prism, T-splitter & verticalPrism crystals. */
+/** Lightweight cached Fresnel rim-glow + diagonal glass sheen ShaderMaterial for glazed crystals. */
 export function getSharedFresnelCrystalMaterial(
   variant: 'prism' | 'splitter' | 'verticalPrism',
 ): THREE.ShaderMaterial {
@@ -412,4 +449,5 @@ function buildStairStringerGeometry(): THREE.BufferGeometry {
 }
 
 export const SHARED_STAIR_STRINGER_GEOM = buildStairStringerGeometry();
+
 

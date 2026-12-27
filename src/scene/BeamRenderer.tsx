@@ -19,11 +19,11 @@ interface OpticalFlareNode {
   phase: number;
 }
 
-const SHARED_BEAM_CYL_GEOM = new THREE.CylinderGeometry(0.155, 0.155, 1, 16, 1, true);
+const SHARED_BEAM_CYL_GEOM = new THREE.CylinderGeometry(0.175, 0.175, 1, 16, 1, true);
 
 const BEAM_VERTEX_SHADER = 'varying vec2 vUv;varying vec3 vN;void main(){vUv=uv;vN=normalize(normalMatrix*normal);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}';
 
-const BEAM_FRAGMENT_SHADER = 'uniform float uTime,uLength,uIsDark;uniform vec3 uCoreColor,uHaloColor,uCyanColor;varying vec2 vUv;varying vec3 vN;void main(){float f=clamp(abs(normalize(vN).z),0.,1.);float core=smoothstep(.68,.96,f);float body=pow(f,1.6);float halo=pow(f,2.35);float a=vUv.y*uLength-uTime*2.15;float silk=(.5+.5*sin(a*8.5+vUv.x*12.56637)*.62+.5*sin(a*15.-vUv.x*6.28318+1.25)*.38)*smoothstep(.16,.8,f);float cy=pow(max(0.,sin(a*5.8+vUv.x*6.28318+2.)),5.)*smoothstep(.26,.86,f);vec3 sh=mix(mix(uHaloColor*vec3(.92,.76,.46),uHaloColor,uIsDark),uCoreColor,body*.44+silk*.28);sh=mix(sh,uCyanColor,cy*(.28+uIsDark*.16));vec3 col=mix(sh,uCoreColor,core);float cap=smoothstep(0.,.05,vUv.y*uLength)*smoothstep(0.,.05,(1.-vUv.y)*uLength);float al=mix(halo*.76+body*.28+core*.95,halo*.78+body*.28+core*.96,uIsDark);gl_FragColor=vec4(col,clamp((al+silk*.12)*(.4+.6*cap),0.,.98));\n#include <colorspace_fragment>\n}';
+const BEAM_FRAGMENT_SHADER = 'uniform float uTime,uLength,uIsDark;uniform vec3 uCoreColor,uHaloColor,uCyanColor;varying vec2 vUv;varying vec3 vN;void main(){float f=clamp(abs(normalize(vN).z),0.,1.);float core=smoothstep(.6,.93,f);float body=pow(f,1.45);float halo=pow(f,2.05);float a=vUv.y*uLength-uTime*2.15;float silk=(.5+.5*sin(a*8.5+vUv.x*12.56637)*.62+.5*sin(a*15.-vUv.x*6.28318+1.25)*.38)*smoothstep(.15,.8,f);float cy=pow(max(0.,sin(a*5.8+vUv.x*6.28318+2.)),5.)*smoothstep(.24,.85,f);vec3 daySheath=mix(uHaloColor*vec3(.96,.66,.16),uHaloColor,body*.62);vec3 sh=mix(mix(daySheath,uHaloColor,uIsDark),uCoreColor,body*(.28+uIsDark*.18)+silk*.26);sh=mix(sh,uCyanColor,cy*(.3+uIsDark*.14));vec3 col=mix(sh,uCoreColor,core);float cap=smoothstep(0.,.05,vUv.y*uLength)*smoothstep(0.,.05,(1.-vUv.y)*uLength);float al=mix(halo*.92+body*.38+core*.98,halo*.8+body*.28+core*.96,uIsDark);gl_FragColor=vec4(col,clamp((al+silk*.14)*(.44+.56*cap),0.,.99));\n#include <colorspace_fragment>\n}';
 
 function collectFlareNodes(
   emitters: EmitterDef[],
@@ -127,13 +127,13 @@ function OpticalStarburstFlare({
   const flareTex = getOpticalFlareTexture();
   const spriteRef = useRef<THREE.Mesh>(null);
 
-  const baseSize = node.kind === 'refract' ? 0.68 : node.kind === 'emitter' ? 0.56 : 0.48;
-  const coreRadius = node.kind === 'refract' ? 0.095 : node.kind === 'emitter' ? 0.08 : 0.075;
+  const baseSize = node.kind === 'refract' ? 0.74 : node.kind === 'emitter' ? 0.6 : 0.5;
+  const coreRadius = node.kind === 'refract' ? 0.1 : node.kind === 'emitter' ? 0.084 : 0.076;
   const flareColor =
     node.kind === 'refract'
       ? theme.isDark
         ? '#D4FAFF'
-        : '#FFE38E'
+        : '#F7B538'
       : theme.beamEndHalo;
 
   useFrame(({ camera, clock }) => {
@@ -165,7 +165,7 @@ function OpticalStarburstFlare({
           color={flareColor}
           map={flareTex ?? undefined}
           transparent
-          opacity={theme.isDark ? 0.9 : 0.84}
+          opacity={theme.isDark ? 0.92 : 0.9}
           depthWrite={false}
           blending={theme.isDark ? THREE.AdditiveBlending : THREE.NormalBlending}
           toneMapped={false}

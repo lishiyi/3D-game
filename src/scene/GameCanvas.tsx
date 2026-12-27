@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef } from 'react';
+import { lazy, Suspense, useEffect, useRef } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import {
@@ -10,11 +10,14 @@ import { BeamRenderer } from './BeamRenderer';
 import { DioramaBoard } from './DioramaBoard';
 import { InteractiveLayer } from './InteractiveLayer';
 import { PlayerAvatar } from './PlayerAvatar';
-import { computeAdaptiveZoom, getBoardMetrics, NOOP_RAYCAST, pointerGesture } from './sceneUtils';
-import { getSceneTheme, type SceneTheme } from './themes';
+import { computeAdaptiveZoom, getBoardMetrics, pointerGesture } from './sceneUtils';
+import { getSceneTheme } from './themes';
 
 const LazyAtmosphereParticles = lazy(() =>
   import('./AtmosphereParticles').then((m) => ({ default: m.AtmosphereParticles })),
+);
+const LazyWashiSkyBackdrop = lazy(() =>
+  import('./WashiSkyBackdrop').then((m) => ({ default: m.WashiSkyBackdrop })),
 );
 
 function needsDebugBridge(): boolean {
@@ -32,50 +35,6 @@ const ISO_POLAR_ANGLE = Math.atan(Math.SQRT2); // ~54.7356° from +Y (35.264° e
 const CAMERA_DISTANCE = 22;
 const WIN_ORBIT_RAD_PER_SEC = 0.16;
 const COVER_ORBIT_RAD_PER_SEC = 0.14;
-const SKY_QUAD_GEOM = new THREE.PlaneGeometry(2, 2);
-
-const SKY_VERTEX_SHADER = 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,.9999,1.);}';
-
-const SKY_FRAGMENT_SHADER = 'uniform vec3 uTop,uBottom;uniform float uGrain;varying vec2 vUv;float h12(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}void main(){vec3 c=mix(uBottom,uTop,smoothstep(0.,1.,vUv.y));c+=(uTop-uBottom)*exp(-length((vUv-vec2(.5,.44))*vec2(1.1,1.45))*2.1)*.14;float f=(sin(vUv.y*420.+sin(vUv.x*18.)*1.4)*.5+sin(vUv.x*310.+sin(vUv.y*14.)*1.2)*.35)*.22+(h12(floor(gl_FragCoord.xy*.5))-.5)*.65;gl_FragColor=vec4(clamp(c+f*uGrain,0.,1.),1.);\n#include <colorspace_fragment>\n}';
-
-function WashiSkyBackdrop({ theme }: { theme: SceneTheme }) {
-  const material = useMemo(
-    () =>
-      new THREE.ShaderMaterial({
-        vertexShader: SKY_VERTEX_SHADER,
-        fragmentShader: SKY_FRAGMENT_SHADER,
-        uniforms: {
-          uTop: { value: new THREE.Color(theme.skyTop) },
-          uBottom: { value: new THREE.Color(theme.skyBottom) },
-          uGrain: { value: theme.skyGrain },
-        },
-        depthTest: false,
-        depthWrite: false,
-        toneMapped: false,
-      }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
-  );
-
-  useEffect(() => {
-    (material.uniforms.uTop!.value as THREE.Color).set(theme.skyTop);
-    (material.uniforms.uBottom!.value as THREE.Color).set(theme.skyBottom);
-    material.uniforms.uGrain!.value = theme.skyGrain;
-  }, [material, theme]);
-
-  useEffect(() => () => material.dispose(), [material]);
-
-  return (
-    <mesh
-      geometry={SKY_QUAD_GEOM}
-      material={material}
-      frustumCulled={false}
-      raycast={NOOP_RAYCAST}
-      renderOrder={-1000}
-      name="washi-sky-backdrop"
-    />
-  );
-}
 
 function presetToSpherical(preset: DebugCameraPreset): { azimuth: number; polar: number } {
   switch (preset) {
@@ -106,7 +65,7 @@ function setCameraFromSpherical(
   camera.lookAt(target);
 }
 
-function CameraRig() {
+function CameraRig({ cameraAzimuthRef }: { cameraAzimuthRef: { current: number } }) {
   const { camera, gl, size } = useThree();
   const level = useGameStore((s) => s.level);
   const isWon = useGameStore((s) => s.state.isWon);
@@ -278,9 +237,10 @@ function CameraRig() {
     }
 
     ortho.zoom = curZoomRef.current;
+    cameraAzimuthRef.current = curAzimuthRef.current;
     setCameraFromSpherical(ortho, centerRef.current, curAzimuthRef.current, curPolarRef.current);
     ortho.updateProjectionMatrix();
-  }, [camera, level.id, level.gridSize, level.initialCameraPreset, size.width, size.height]);
+  }, [camera, cameraAzimuthRef, level.id, level.gridSize, level.initialCameraPreset, size.width, size.height]);
 
   // Handle explicit camera presets and HUD +-90deg quick turns
   useEffect(() => {
@@ -299,6 +259,7 @@ function CameraRig() {
         curPolarRef.current = polar;
         targetAzimuthRef.current = azimuth;
         targetPolarRef.current = polar;
+        cameraAzimuthRef.current = azimuth;
         setCameraFromSpherical(ortho, centerRef.current, azimuth, polar);
         ortho.updateProjectionMatrix();
       } else {
@@ -320,11 +281,12 @@ function CameraRig() {
       if (deterministicMode) {
         curAzimuthRef.current = nextAzimuth;
         curPolarRef.current = ISO_POLAR_ANGLE;
+        cameraAzimuthRef.current = nextAzimuth;
         setCameraFromSpherical(ortho, centerRef.current, nextAzimuth, ISO_POLAR_ANGLE);
         ortho.updateProjectionMatrix();
       }
     }
-  }, [camera, cameraCommandSeq, cameraCommand, deterministicMode]);
+  }, [camera, cameraAzimuthRef, cameraCommandSeq, cameraCommand, deterministicMode]);
 
   useFrame((_, delta) => {
     const ortho = camera as THREE.OrthographicCamera;
@@ -346,6 +308,7 @@ function CameraRig() {
       curAzimuthRef.current += dAz * factor;
       curPolarRef.current += dPol * factor;
       curZoomRef.current += dZoom * factor;
+      cameraAzimuthRef.current = curAzimuthRef.current;
 
       ortho.zoom = curZoomRef.current;
       setCameraFromSpherical(ortho, centerRef.current, curAzimuthRef.current, curPolarRef.current);
@@ -392,6 +355,7 @@ function AnimationTick() {
 
 export function GameCanvas() {
   const containerRef = useRef<HTMLDivElement>(null);
+  const cameraAzimuthRef = useRef(Math.PI / 4);
   const deterministicMode = useGameStore((s) => s.deterministicMode);
   const themeId = useGameStore((s) => s.theme);
   const setSceneMounted = useGameStore((s) => s.setSceneMounted);
@@ -456,7 +420,13 @@ export function GameCanvas() {
       >
         <color attach="background" args={[theme.bodyBg]} />
         <fog attach="fog" args={[theme.fogColor, theme.fogNear, theme.fogFar]} />
-        <WashiSkyBackdrop theme={theme} />
+        <Suspense fallback={null}>
+          <LazyWashiSkyBackdrop
+            theme={theme}
+            cameraAzimuthRef={cameraAzimuthRef}
+            deterministicMode={deterministicMode}
+          />
+        </Suspense>
 
         {/* Low-contrast soft ambient + directional lighting so env shadows never mimic logical shadow */}
         <hemisphereLight args={[theme.hemiSky, theme.hemiGround, theme.hemiIntensity]} />
@@ -467,6 +437,7 @@ export function GameCanvas() {
           castShadow
           shadow-mapSize={[1024, 1024]}
           shadow-bias={-0.0005}
+          shadow-normalBias={0.02}
           shadow-camera-near={1}
           shadow-camera-far={48}
           shadow-camera-left={-11}
@@ -480,7 +451,7 @@ export function GameCanvas() {
           color={theme.fillColor}
         />
 
-        <CameraRig />
+        <CameraRig cameraAzimuthRef={cameraAzimuthRef} />
         <AnimationTick />
 
         <DioramaBoard />
