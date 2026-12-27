@@ -403,8 +403,8 @@ export function getSharedFresnelCrystalMaterial(
     variant === 'prism'
       ? { base: '#5BD4C9', rim: '#E2FFF9', sheen: '#B8FFF6', opacity: 0.56 }
       : variant === 'splitter'
-        ? { base: '#40CED9', rim: '#E6FEFF', sheen: '#C6FCFF', opacity: 0.62 }
-        : { base: '#4ED3B0', rim: '#F2FFF6', sheen: '#FFF0B8', opacity: 0.6 };
+        ? { base: '#8A5AE8', rim: '#F4EAFF', sheen: '#DFC4FF', opacity: 0.64 }
+        : { base: '#5ED6F5', rim: '#F2FDFF', sheen: '#D8FAFF', opacity: 0.62 };
   const mat = new THREE.ShaderMaterial({
     vertexShader: FRESNEL_CRYSTAL_VERT,
     fragmentShader: FRESNEL_CRYSTAL_FRAG,

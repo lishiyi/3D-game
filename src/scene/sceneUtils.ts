@@ -101,6 +101,159 @@ export function dirToRotationY(dir: Dir): number {
 const ISO_POLAR_COS = 1 / Math.sqrt(3);
 const ISO_POLAR_SIN = Math.sqrt(2 / 3);
 
+export interface InteractiveBounds3D {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  minZ: number;
+  maxZ: number;
+}
+
+export interface BoardFramingMetrics {
+  center: THREE.Vector3;
+  radius: number;
+  maxHorizHalf: number;
+  maxVertHalf: number;
+  bounds: InteractiveBounds3D;
+}
+
+export interface InteractiveBoundSample {
+  point: [number, number, number];
+  kind: 'tile' | 'mechanism' | 'goal' | 'start';
+}
+
+/**
+ * Collects exact 3D bounding points for all interactive gameplay entities in a level
+ * (tiles, emitters, prisms, splitters, vertical prisms, blocks, playerStart, goal),
+ * deliberately excluding outer lacquer tray, basalt columns, clouds, and perimeter decorations.
+ */
+export function collectInteractiveBoundSamples(level: LevelDefinition): InteractiveBoundSample[] {
+  const samples: InteractiveBoundSample[] = [];
+  const pushBox = (
+    cx: number,
+    cy: number,
+    cz: number,
+    rx: number,
+    minYOff: number,
+    maxYOff: number,
+    rz: number,
+    kind: InteractiveBoundSample['kind'],
+  ) => {
+    const xs = [cx - rx, cx + rx];
+    const ys = [cy + minYOff, cy + maxYOff];
+    const zs = [cz - rz, cz + rz];
+    for (const x of xs) {
+      for (const y of ys) {
+        for (const z of zs) {
+          samples.push({ point: [x, y, z], kind });
+        }
+      }
+    }
+  };
+
+  for (const tile of level.tiles) {
+    const [x, y, z] = tile.pos;
+    const topOff = tile.type === 'lightLift' ? 2.0 : 1.0;
+    pushBox(x, y, z, 0.5, 0, topOff, 0.5, 'tile');
+  }
+  for (const em of level.emitters) {
+    pushBox(em.pos[0], em.pos[1], em.pos[2], 0.42, 0, 1.05, 0.42, 'mechanism');
+  }
+  for (const p of level.prisms) {
+    pushBox(p.pos[0], p.pos[1], p.pos[2], 0.45, 0, 0.88, 0.45, 'mechanism');
+  }
+  for (const sp of level.splitters ?? []) {
+    pushBox(sp.pos[0], sp.pos[1], sp.pos[2], 0.46, 0, 0.92, 0.46, 'mechanism');
+  }
+  for (const vp of level.verticalPrisms ?? []) {
+    pushBox(vp.pos[0], vp.pos[1], vp.pos[2], 0.48, 0, 1.0, 0.48, 'mechanism');
+  }
+  for (const blk of level.blocks) {
+    pushBox(blk.pos[0], blk.pos[1], blk.pos[2], 0.48, 0, 0.96, 0.48, 'mechanism');
+  }
+  pushBox(
+    level.playerStart[0],
+    level.playerStart[1],
+    level.playerStart[2],
+    0.42,
+    0,
+    0.96,
+    0.42,
+    'start',
+  );
+  pushBox(level.goal[0], level.goal[1], level.goal[2], 0.52, 0, 1.06, 0.52, 'goal');
+  return samples;
+}
+
+export function getInteractiveBoardMetrics(level: LevelDefinition): BoardFramingMetrics {
+  const samples = collectInteractiveBoundSamples(level);
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+
+  for (const { point } of samples) {
+    if (point[0] < minX) minX = point[0];
+    if (point[0] > maxX) maxX = point[0];
+    if (point[1] < minY) minY = point[1];
+    if (point[1] > maxY) maxY = point[1];
+    if (point[2] < minZ) minZ = point[2];
+    if (point[2] > maxZ) maxZ = point[2];
+  }
+
+  if (!Number.isFinite(minX)) {
+    const [gx, gy, gz] = level.gridSize;
+    minX = -0.5;
+    maxX = gx - 0.5;
+    minY = 0;
+    maxY = gy;
+    minZ = -0.5;
+    maxZ = gz - 0.5;
+  }
+
+  const center = new THREE.Vector3((minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2);
+  // Small 0.08 padding around interactive geometry only (excludes lacquer tray & outer pines)
+  const hx = (maxX - minX) / 2 + 0.08;
+  const hy = (maxY - minY) / 2 + 0.08;
+  const hz = (maxZ - minZ) / 2 + 0.08;
+  // Worst-case projected half-extents across full 360deg orbit & all 4 isometric presets
+  const maxHorizHalf = Math.hypot(hx, hz);
+  const maxVertHalf = ISO_POLAR_COS * maxHorizHalf + ISO_POLAR_SIN * hy;
+  const radius = Math.sqrt(hx * hx + hy * hy + hz * hz);
+  return {
+    center,
+    radius,
+    maxHorizHalf,
+    maxVertHalf,
+    bounds: { minX, maxX, minY, maxY, minZ, maxZ },
+  };
+}
+
+export function computeInteractiveAdaptiveZoom(
+  level: LevelDefinition,
+  width: number,
+  height: number,
+): number {
+  const { maxHorizHalf, maxVertHalf } = getInteractiveBoardMetrics(level);
+  const safeW = Math.max(240, width);
+  const safeH = Math.max(240, height);
+  const isPortrait = safeW < safeH;
+
+  // Tight interactive framing enlarges playable tiles ~15% on 390x844 while guaranteeing
+  // horizontal edge clearance and vertical clearance between top HUD and bottom thumb bar.
+  const horizFill = isPortrait ? 0.91 : 0.86;
+  const usableVert = isPortrait
+    ? Math.min(safeH * 0.75, Math.max(180, safeH - 196))
+    : Math.min(safeH * 0.8, Math.max(180, safeH - 156));
+
+  const zoomByWidth = (safeW * horizFill) / (2 * maxHorizHalf);
+  const zoomByHeight = usableVert / (2 * maxVertHalf);
+  return Math.min(zoomByWidth, zoomByHeight);
+}
+
 export function getBoardMetrics(gridSize: [number, number, number]): {
   center: THREE.Vector3;
   radius: number;
@@ -109,13 +262,10 @@ export function getBoardMetrics(gridSize: [number, number, number]): {
 } {
   const [gx, gy, gz] = gridSize;
   const center = new THREE.Vector3((gx - 1) / 2, Math.max(0.5, gy * 0.42), (gz - 1) / 2);
-  // Horizontal half-extents match the outer basalt bezel (gx + 1.15, gz + 1.15) with small margin
   const hx = gx / 2 + 0.6;
   const hy = gy / 2 + 0.65;
   const hz = gz / 2 + 0.6;
-  // Worst-case projected half-width across any 360-degree azimuth rotation (camera right has Y=0)
   const maxHorizHalf = Math.hypot(hx, hz);
-  // Worst-case projected half-height at isometric elevation across any azimuth
   const maxVertHalf = ISO_POLAR_COS * maxHorizHalf + ISO_POLAR_SIN * hy;
   const radius = Math.sqrt(hx * hx + hy * hy + hz * hz);
   return { center, radius, maxHorizHalf, maxVertHalf };
@@ -131,8 +281,6 @@ export function computeAdaptiveZoom(
   const safeH = Math.max(240, height);
   const isPortrait = safeW < safeH;
 
-  // In narrow portrait viewports (e.g. 390x844), fill ~87-89% width across 360deg rotation
-  // while reserving top HUD + bottom thumb-bar safe vertical clearance
   const horizFill = isPortrait ? 0.89 : 0.84;
   const usableVert = isPortrait
     ? Math.min(safeH * 0.72, Math.max(180, safeH - 220))

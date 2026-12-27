@@ -1,16 +1,31 @@
-import { lazy, Suspense, useEffect, useRef } from 'react';
+import { lazy, Suspense, useEffect, useRef, type MutableRefObject } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
+import { isTestModeUrl } from '../store/persistence';
 import {
   animationClock,
   useGameStore,
   type DebugCameraPreset,
 } from '../store/useGameStore';
 import { DioramaBoard } from './DioramaBoard';
-import { InteractiveLayer } from './InteractiveLayer';
-import { computeAdaptiveZoom, getBoardMetrics, pointerGesture } from './sceneUtils';
+import {
+  IDLE_BOOST_DURATION_MS,
+  IDLE_FRAME_INTERVAL_MS,
+  recordRenderedFrame,
+  requestRenderWake,
+  subscribeRenderWake,
+  updateRenderDiagnostics,
+} from './renderScheduler';
+import {
+  computeInteractiveAdaptiveZoom,
+  getInteractiveBoardMetrics,
+  pointerGesture,
+} from './sceneUtils';
 import { getSceneTheme } from './themes';
 
+const LazyInteractiveLayer = lazy(() =>
+  import('./InteractiveLayer').then((m) => ({ default: m.InteractiveLayer })),
+);
 const LazyBeamRenderer = lazy(() =>
   import('./BeamRenderer').then((m) => ({ default: m.BeamRenderer })),
 );
@@ -69,7 +84,13 @@ function setCameraFromSpherical(
   camera.lookAt(target);
 }
 
-function CameraRig({ cameraAzimuthRef }: { cameraAzimuthRef: { current: number } }) {
+function CameraRig({
+  cameraAzimuthRef,
+  cameraActiveRef,
+}: {
+  cameraAzimuthRef: MutableRefObject<number>;
+  cameraActiveRef: MutableRefObject<boolean>;
+}) {
   const { camera, gl, size } = useThree();
   const level = useGameStore((s) => s.level);
   const isWon = useGameStore((s) => s.state.isWon);
@@ -86,7 +107,7 @@ function CameraRig({ cameraAzimuthRef }: { cameraAzimuthRef: { current: number }
   const targetAzimuthRef = useRef(Math.PI / 4);
   const targetPolarRef = useRef(ISO_POLAR_ANGLE);
   const targetZoomRef = useRef(54);
-  const zoomBoundsRef = useRef({ min: 30, max: 140 });
+  const zoomBoundsRef = useRef({ min: 24, max: 180 });
   const lastLevelIdRef = useRef('');
   const winOrbitActiveRef = useRef(false);
   const winOrbitCancelledRef = useRef(false);
@@ -101,6 +122,7 @@ function CameraRig({ cameraAzimuthRef }: { cameraAzimuthRef: { current: number }
     }
     if (isIdle && !deterministicMode && !winOrbitCancelledRef.current) {
       winOrbitActiveRef.current = true;
+      requestRenderWake({ shadow: false });
     } else {
       winOrbitActiveRef.current = false;
     }
@@ -109,6 +131,9 @@ function CameraRig({ cameraAzimuthRef }: { cameraAzimuthRef: { current: number }
   // Sync gentle ZenCover orbit state (disabled in deterministicMode)
   useEffect(() => {
     coverOrbitActiveRef.current = showCover && !deterministicMode;
+    if (coverOrbitActiveRef.current) {
+      requestRenderWake({ shadow: false });
+    }
   }, [showCover, deterministicMode]);
 
   // Wire projection context and lightweight pointer orbit + 2-finger pinch + wheel zoom
@@ -149,6 +174,7 @@ function CameraRig({ cameraAzimuthRef }: { cameraAzimuthRef: { current: number }
         const pts = [...pointers.values()];
         prevPinchDist = Math.hypot(pts[0]!.x - pts[1]!.x, pts[0]!.y - pts[1]!.y);
       }
+      requestRenderWake({ shadow: false });
     };
 
     const onPointerMove = (e: PointerEvent) => {
@@ -179,6 +205,8 @@ function CameraRig({ cameraAzimuthRef }: { cameraAzimuthRef: { current: number }
         }
         prevPinchDist = dist;
       }
+      cameraActiveRef.current = true;
+      requestRenderWake({ shadow: false });
     };
 
     const onPointerEnd = (e: PointerEvent) => {
@@ -186,6 +214,7 @@ function CameraRig({ cameraAzimuthRef }: { cameraAzimuthRef: { current: number }
       if (pointers.size < 2) {
         prevPinchDist = null;
       }
+      requestRenderWake({ shadow: false });
     };
 
     const onWheel = (e: WheelEvent) => {
@@ -198,6 +227,8 @@ function CameraRig({ cameraAzimuthRef }: { cameraAzimuthRef: { current: number }
         zoomBoundsRef.current.min,
         zoomBoundsRef.current.max,
       );
+      cameraActiveRef.current = true;
+      requestRenderWake({ shadow: false });
     };
 
     dom.addEventListener('pointerdown', onPointerDown);
@@ -215,16 +246,17 @@ function CameraRig({ cameraAzimuthRef }: { cameraAzimuthRef: { current: number }
       window.removeEventListener('pointercancel', onPointerEnd);
       dom.removeEventListener('wheel', onWheel);
     };
-  }, [camera, gl]);
+  }, [camera, gl, cameraActiveRef]);
 
-  // Fit orthographic zoom & target whenever level or viewport size changes
+  // Fit orthographic zoom & target tightly to interactive entities whenever level or viewport changes
   useEffect(() => {
     const ortho = camera as THREE.OrthographicCamera;
-    const { center } = getBoardMetrics(level.gridSize);
-    const fitZoom = computeAdaptiveZoom(level.gridSize, size.width, size.height);
+    const { center } = getInteractiveBoardMetrics(level);
+    const fitZoom = computeInteractiveAdaptiveZoom(level, size.width, size.height);
 
     centerRef.current.copy(center);
-    zoomBoundsRef.current = { min: fitZoom * 0.62, max: fitZoom * 2.2 };
+    // Wider maxZoom (2.85x) lets players inspect dense multi-story levels (e.g. L15) comfortably
+    zoomBoundsRef.current = { min: fitZoom * 0.6, max: fitZoom * 2.85 };
     curZoomRef.current = fitZoom;
     targetZoomRef.current = fitZoom;
 
@@ -244,7 +276,8 @@ function CameraRig({ cameraAzimuthRef }: { cameraAzimuthRef: { current: number }
     cameraAzimuthRef.current = curAzimuthRef.current;
     setCameraFromSpherical(ortho, centerRef.current, curAzimuthRef.current, curPolarRef.current);
     ortho.updateProjectionMatrix();
-  }, [camera, cameraAzimuthRef, level.id, level.gridSize, level.initialCameraPreset, size.width, size.height]);
+    requestRenderWake({ shadow: true, shadowFrames: 2 });
+  }, [camera, cameraAzimuthRef, level, size.width, size.height]);
 
   // Handle explicit camera presets and HUD +-90deg quick turns
   useEffect(() => {
@@ -266,6 +299,7 @@ function CameraRig({ cameraAzimuthRef }: { cameraAzimuthRef: { current: number }
         cameraAzimuthRef.current = azimuth;
         setCameraFromSpherical(ortho, centerRef.current, azimuth, polar);
         ortho.updateProjectionMatrix();
+        requestRenderWake({ shadow: false, boostMs: 0 });
       } else {
         const delta = Math.atan2(
           Math.sin(azimuth - curAzimuthRef.current),
@@ -273,6 +307,8 @@ function CameraRig({ cameraAzimuthRef }: { cameraAzimuthRef: { current: number }
         );
         targetAzimuthRef.current = curAzimuthRef.current + delta;
         targetPolarRef.current = polar;
+        cameraActiveRef.current = true;
+        requestRenderWake({ shadow: false });
       }
       return;
     }
@@ -288,14 +324,19 @@ function CameraRig({ cameraAzimuthRef }: { cameraAzimuthRef: { current: number }
         cameraAzimuthRef.current = nextAzimuth;
         setCameraFromSpherical(ortho, centerRef.current, nextAzimuth, ISO_POLAR_ANGLE);
         ortho.updateProjectionMatrix();
+        requestRenderWake({ shadow: false, boostMs: 0 });
+      } else {
+        cameraActiveRef.current = true;
+        requestRenderWake({ shadow: false });
       }
     }
-  }, [camera, cameraAzimuthRef, cameraCommandSeq, cameraCommand, deterministicMode]);
+  }, [camera, cameraAzimuthRef, cameraActiveRef, cameraCommandSeq, cameraCommand, deterministicMode]);
 
   useFrame((_, delta) => {
     const ortho = camera as THREE.OrthographicCamera;
     const clampedDelta = Math.min(delta, 0.05);
 
+    const orbiting = (coverOrbitActiveRef.current || winOrbitActiveRef.current) && !deterministicMode;
     if (coverOrbitActiveRef.current && !deterministicMode) {
       targetAzimuthRef.current += clampedDelta * COVER_ORBIT_RAD_PER_SEC;
     } else if (winOrbitActiveRef.current && !deterministicMode) {
@@ -308,7 +349,10 @@ function CameraRig({ cameraAzimuthRef }: { cameraAzimuthRef: { current: number }
     const dPol = targetPolarRef.current - curPolarRef.current;
     const dZoom = targetZoomRef.current - curZoomRef.current;
 
-    if (Math.abs(dAz) > 1e-4 || Math.abs(dPol) > 1e-4 || Math.abs(dZoom) > 1e-3) {
+    const moving = Math.abs(dAz) > 1e-4 || Math.abs(dPol) > 1e-4 || Math.abs(dZoom) > 1e-3;
+    cameraActiveRef.current = moving || orbiting;
+
+    if (moving) {
       curAzimuthRef.current += dAz * factor;
       curPolarRef.current += dPol * factor;
       curZoomRef.current += dZoom * factor;
@@ -357,14 +401,232 @@ function AnimationTick() {
   return null;
 }
 
+/**
+ * Drives frameloop="demand" with:
+ * - On-demand shadowMap updates (gl.shadowMap.autoUpdate = false)
+ * - 60fps during interaction/camera motion/animations/cover orbit
+ * - 22-24fps calm idle throttle after 1.8s stillness
+ * - Complete pause when document.hidden === true (visibilitychange)
+ * - Immediate deterministic invalidation in ?testMode=1
+ */
+function RenderLifecycleController({
+  cameraActiveRef,
+  preserveDrawingBuffer,
+}: {
+  cameraActiveRef: MutableRefObject<boolean>;
+  preserveDrawingBuffer: boolean;
+}) {
+  const { gl, invalidate } = useThree();
+  const shadowFramesLeftRef = useRef(3);
+  const highFpsUntilRef = useRef(0);
+
+  // Configure on-demand shadow map updates once WebGLRenderer is ready
+  useEffect(() => {
+    gl.shadowMap.autoUpdate = false;
+    gl.shadowMap.needsUpdate = true;
+    shadowFramesLeftRef.current = 3;
+    updateRenderDiagnostics({
+      frameloop: 'demand',
+      preserveDrawingBuffer,
+      shadowAutoUpdate: gl.shadowMap.autoUpdate,
+    });
+    invalidate();
+  }, [gl, invalidate, preserveDrawingBuffer]);
+
+  // Execute on-demand shadow map updates only while dirty or animating
+  useFrame(() => {
+    const store = useGameStore.getState();
+    const needsShadow =
+      !store.isIdle || store.activeAnimation !== null || shadowFramesLeftRef.current > 0;
+    if (needsShadow) {
+      gl.shadowMap.needsUpdate = true;
+      if (shadowFramesLeftRef.current > 0) {
+        shadowFramesLeftRef.current -= 1;
+      }
+    } else {
+      gl.shadowMap.needsUpdate = false;
+    }
+    updateRenderDiagnostics({ pendingShadowFrames: shadowFramesLeftRef.current });
+    recordRenderedFrame(needsShadow);
+  });
+
+  // Wire Zustand store changes, external wake signals, visibilitychange pause, and adaptive FPS driver
+  useEffect(() => {
+    let disposed = false;
+    let rafId: number | null = null;
+    let timerId: number | null = null;
+    highFpsUntilRef.current = performance.now() + IDLE_BOOST_DURATION_MS;
+
+    const cancelScheduled = () => {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      if (timerId !== null) {
+        window.clearTimeout(timerId);
+        timerId = null;
+      }
+    };
+
+    const scheduleNext = () => {
+      if (disposed) return;
+      cancelScheduled();
+
+      if (typeof document !== 'undefined' && document.hidden) {
+        updateRenderDiagnostics({ mode: 'paused', targetFps: 0 });
+        return;
+      }
+
+      const store = useGameStore.getState();
+      if (store.deterministicMode) {
+        updateRenderDiagnostics({ mode: 'deterministic', targetFps: 0 });
+        if (!store.isIdle || store.activeAnimation !== null || shadowFramesLeftRef.current > 0) {
+          rafId = window.requestAnimationFrame(() => {
+            rafId = null;
+            if (disposed || document.hidden) return;
+            invalidate();
+            scheduleNext();
+          });
+        }
+        return;
+      }
+
+      const now = performance.now();
+      const isActive =
+        now < highFpsUntilRef.current ||
+        !store.isIdle ||
+        store.activeAnimation !== null ||
+        store.showCover ||
+        store.beamPreview !== null ||
+        cameraActiveRef.current ||
+        pointerGesture.getActivePointerCount() > 0;
+
+      if (isActive) {
+        updateRenderDiagnostics({ mode: 'active', targetFps: 60 });
+        rafId = window.requestAnimationFrame(() => {
+          rafId = null;
+          if (disposed || document.hidden) return;
+          invalidate();
+          scheduleNext();
+        });
+      } else {
+        updateRenderDiagnostics({
+          mode: 'idle-throttled',
+          targetFps: Math.round(1000 / IDLE_FRAME_INTERVAL_MS),
+        });
+        timerId = window.setTimeout(() => {
+          timerId = null;
+          if (disposed || document.hidden) return;
+          invalidate();
+          scheduleNext();
+        }, IDLE_FRAME_INTERVAL_MS);
+      }
+    };
+
+    const wake = (opts: { shadow?: boolean; shadowFrames?: number; boostMs?: number } = {}) => {
+      if (disposed) return;
+      if (opts.shadow) {
+        shadowFramesLeftRef.current = Math.max(
+          shadowFramesLeftRef.current,
+          opts.shadowFrames ?? 2,
+        );
+        updateRenderDiagnostics({ pendingShadowFrames: shadowFramesLeftRef.current });
+      }
+      const boost = opts.boostMs ?? IDLE_BOOST_DURATION_MS;
+      if (boost > 0) {
+        highFpsUntilRef.current = Math.max(highFpsUntilRef.current, performance.now() + boost);
+      }
+      if (typeof document === 'undefined' || !document.hidden) {
+        invalidate();
+        scheduleNext();
+      }
+    };
+
+    const unsubWake = subscribeRenderWake(wake);
+
+    const unsubStore = useGameStore.subscribe((next, prev) => {
+      const shadowRelevant =
+        next.level !== prev.level ||
+        next.state !== prev.state ||
+        next.world !== prev.world ||
+        next.theme !== prev.theme ||
+        next.isIdle !== prev.isIdle ||
+        next.activeAnimation !== prev.activeAnimation ||
+        next.visualPhase !== prev.visualPhase ||
+        next.deterministicMode !== prev.deterministicMode;
+
+      const visualRelevant =
+        shadowRelevant ||
+        next.showCover !== prev.showCover ||
+        next.beamPreview !== prev.beamPreview ||
+        next.hintStep !== prev.hintStep ||
+        next.hintTier !== prev.hintTier ||
+        next.pendingPrismSelection !== prev.pendingPrismSelection ||
+        next.pendingSplitterSelection !== prev.pendingSplitterSelection ||
+        next.pendingVerticalPrismSelection !== prev.pendingVerticalPrismSelection ||
+        next.pendingBlockPush !== prev.pendingBlockPush ||
+        next.rejectShake !== prev.rejectShake ||
+        next.cameraCommandSeq !== prev.cameraCommandSeq ||
+        next.firstPushAnchor !== prev.firstPushAnchor ||
+        next.levelDrawerOpen !== prev.levelDrawerOpen ||
+        next.seenTips !== prev.seenTips ||
+        next.dismissedOnboarding !== prev.dismissedOnboarding;
+
+      if (visualRelevant) {
+        wake({ shadow: shadowRelevant, shadowFrames: shadowRelevant ? 2 : 0 });
+      }
+    });
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        cancelScheduled();
+        updateRenderDiagnostics({ mode: 'paused', targetFps: 0 });
+      } else {
+        wake({ shadow: true, shadowFrames: 1, boostMs: 600 });
+      }
+    };
+
+    const onResize = () => {
+      wake({ shadow: false, boostMs: 600 });
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('resize', onResize);
+
+    // Kick initial render scheduling immediately
+    wake({ shadow: true, shadowFrames: 2, boostMs: IDLE_BOOST_DURATION_MS });
+
+    return () => {
+      disposed = true;
+      cancelScheduled();
+      unsubWake();
+      unsubStore();
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('resize', onResize);
+    };
+  }, [invalidate, cameraActiveRef]);
+
+  return null;
+}
+
+function ShadowSync() {
+  useEffect(() => {
+    requestRenderWake({ shadow: true, shadowFrames: 2, boostMs: 400 });
+  }, []);
+  return null;
+}
+
 export function GameCanvas() {
   const containerRef = useRef<HTMLDivElement>(null);
   const cameraAzimuthRef = useRef(Math.PI / 4);
+  const cameraActiveRef = useRef(false);
   const deterministicMode = useGameStore((s) => s.deterministicMode);
   const themeId = useGameStore((s) => s.theme);
   const setSceneMounted = useGameStore((s) => s.setSceneMounted);
   const clearSelections = useGameStore((s) => s.clearSelections);
   const theme = getSceneTheme(themeId);
+  // Enable preserveDrawingBuffer strictly in ?testMode=1 to save mobile GPU bandwidth & heat
+  const preserveDrawingBuffer = isTestModeUrl();
 
   useEffect(() => {
     setSceneMounted(true);
@@ -388,16 +650,35 @@ export function GameCanvas() {
     if (!el) return;
 
     const opts: AddEventListenerOptions = { passive: true, capture: true };
-    el.addEventListener('pointerdown', pointerGesture.handlePointerDown, opts);
-    el.addEventListener('pointermove', pointerGesture.handlePointerMove, opts);
-    el.addEventListener('pointerup', pointerGesture.handlePointerUp, opts);
-    el.addEventListener('pointercancel', pointerGesture.handlePointerCancel, opts);
+    const onDown = (e: PointerEvent) => {
+      pointerGesture.handlePointerDown(e);
+      requestRenderWake({ shadow: false });
+    };
+    const onMove = (e: PointerEvent) => {
+      pointerGesture.handlePointerMove(e);
+      if (pointerGesture.getActivePointerCount() > 0) {
+        requestRenderWake({ shadow: false });
+      }
+    };
+    const onUp = (e: PointerEvent) => {
+      pointerGesture.handlePointerUp(e);
+      requestRenderWake({ shadow: false });
+    };
+    const onCancel = (e: PointerEvent) => {
+      pointerGesture.handlePointerCancel(e);
+      requestRenderWake({ shadow: false });
+    };
+
+    el.addEventListener('pointerdown', onDown, opts);
+    el.addEventListener('pointermove', onMove, opts);
+    el.addEventListener('pointerup', onUp, opts);
+    el.addEventListener('pointercancel', onCancel, opts);
 
     return () => {
-      el.removeEventListener('pointerdown', pointerGesture.handlePointerDown, opts);
-      el.removeEventListener('pointermove', pointerGesture.handlePointerMove, opts);
-      el.removeEventListener('pointerup', pointerGesture.handlePointerUp, opts);
-      el.removeEventListener('pointercancel', pointerGesture.handlePointerCancel, opts);
+      el.removeEventListener('pointerdown', onDown, opts);
+      el.removeEventListener('pointermove', onMove, opts);
+      el.removeEventListener('pointerup', onUp, opts);
+      el.removeEventListener('pointercancel', onCancel, opts);
     };
   }, []);
 
@@ -409,17 +690,19 @@ export function GameCanvas() {
       onContextMenu={(e) => e.preventDefault()}
     >
       <Canvas
+        frameloop="demand"
         orthographic
         shadows
         dpr={deterministicMode ? 1 : [1, 2]}
         camera={{ position: [12, 14, 12], zoom: 54, near: -40, far: 85 }}
         gl={{
           antialias: true,
-          preserveDrawingBuffer: true,
+          preserveDrawingBuffer,
           powerPreference: 'high-performance',
         }}
         onPointerMissed={() => {
           clearSelections();
+          requestRenderWake({ shadow: false });
         }}
       >
         <color attach="background" args={[theme.bodyBg]} />
@@ -430,6 +713,7 @@ export function GameCanvas() {
             cameraAzimuthRef={cameraAzimuthRef}
             deterministicMode={deterministicMode}
           />
+          <ShadowSync />
         </Suspense>
 
         {/* Low-contrast soft ambient + directional lighting so env shadows never mimic logical shadow */}
@@ -455,15 +739,20 @@ export function GameCanvas() {
           color={theme.fillColor}
         />
 
-        <CameraRig cameraAzimuthRef={cameraAzimuthRef} />
+        <RenderLifecycleController
+          cameraActiveRef={cameraActiveRef}
+          preserveDrawingBuffer={preserveDrawingBuffer}
+        />
+        <CameraRig cameraAzimuthRef={cameraAzimuthRef} cameraActiveRef={cameraActiveRef} />
         <AnimationTick />
 
         <DioramaBoard />
-        <InteractiveLayer />
         <Suspense fallback={null}>
+          <LazyInteractiveLayer />
           <LazyBeamRenderer />
           <LazyAtmosphereParticles />
           <LazyPlayerAvatar />
+          <ShadowSync />
         </Suspense>
       </Canvas>
     </div>

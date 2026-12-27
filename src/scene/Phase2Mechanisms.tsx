@@ -142,7 +142,7 @@ export function SplitterMesh({
       </mesh>
       <mesh position={[0, 0.13, 0]} raycast={NOOP_RAYCAST}>
         <cylinderGeometry args={[0.35, 0.38, 0.04, 6]} />
-        <meshStandardMaterial color="#275B62" roughness={0.48} metalness={0.42} />
+        <meshStandardMaterial color="#4D3373" roughness={0.44} metalness={0.42} />
       </mesh>
       {/* Precision compass graduation dial ring on turntable rim */}
       {dialTex && (
@@ -152,19 +152,29 @@ export function SplitterMesh({
         </mesh>
       )}
 
-      {/* Rotating dual-45° wedge crystal & backplate (local -Z = main N, ±X = wings E/W, +Z = back S) */}
+      {/* Rotating dual-45° amethyst wedge crystal & backplate (local -Z = main N, ±X = wings E/W, +Z = back S) */}
       <group ref={rotorRef} rotation={[0, -facing * (Math.PI / 2), 0]}>
-        {/* Dark non-reflective backplate (#4A4238) blocking rear (+Z) */}
+        {/* Dark plum-slate backplate blocking rear (+Z) */}
         <mesh position={[0, 0.48, 0.25]} castShadow receiveShadow>
           <boxGeometry args={[0.72, 0.66, 0.12]} />
-          <meshStandardMaterial color="#4A4238" roughness={0.75} metalness={0.28} />
+          <meshStandardMaterial color="#3B2E47" roughness={0.7} metalness={0.32} />
         </mesh>
-        {/* Brass T-shaped crown bar over the crystal so the 3-way T silhouette reads immediately from above */}
-        <mesh position={[0, 0.84, 0.06]} raycast={NOOP_RAYCAST} material={brassMat}>
-          <boxGeometry args={[0.74, 0.055, 0.14]} />
+        {/* High-contrast T-shaped crown cap + glowing inlaid T-channel reading instantly from above */}
+        <mesh position={[0, 0.845, 0.06]} raycast={NOOP_RAYCAST}>
+          <boxGeometry args={[0.78, 0.065, 0.17]} />
+          <meshStandardMaterial color="#3E2B52" roughness={0.5} metalness={0.4} />
         </mesh>
-        <mesh position={[0, 0.84, -0.14]} raycast={NOOP_RAYCAST} material={brassMat}>
-          <boxGeometry args={[0.14, 0.055, 0.36]} />
+        <mesh position={[0, 0.845, -0.14]} raycast={NOOP_RAYCAST}>
+          <boxGeometry args={[0.17, 0.065, 0.4]} />
+          <meshStandardMaterial color="#3E2B52" roughness={0.5} metalness={0.4} />
+        </mesh>
+        <mesh position={[0, 0.884, 0.06]} raycast={NOOP_RAYCAST}>
+          <boxGeometry args={[0.68, 0.022, 0.082]} />
+          <meshBasicMaterial color="#F2DCFF" toneMapped={false} />
+        </mesh>
+        <mesh position={[0, 0.884, -0.14]} raycast={NOOP_RAYCAST}>
+          <boxGeometry args={[0.082, 0.022, 0.34]} />
+          <meshBasicMaterial color="#F2DCFF" toneMapped={false} />
         </mesh>
         {/* Ultra-fine brass wing edge posts & lower molding */}
         <mesh position={[-0.33, 0.48, 0.15]} raycast={NOOP_RAYCAST} material={brassMat}>
@@ -177,13 +187,13 @@ export function SplitterMesh({
           <boxGeometry args={[0.66, 0.03, 0.12]} />
         </mesh>
 
-        {/* Left 45° reflective crystal wing: glowing refractive inner core + Fresnel glazed outer shell */}
+        {/* Left 45° reflective amethyst crystal wing: glowing inner core + Fresnel glazed outer shell */}
         <mesh position={[-0.16, 0.48, -0.02]} rotation={[0, Math.PI / 4, 0]} raycast={NOOP_RAYCAST}>
           <boxGeometry args={[0.38, 0.56, 0.055]} />
           <meshStandardMaterial
-            color="#9CF6FA"
-            emissive="#25C2D1"
-            emissiveIntensity={0.72}
+            color="#D1B0FF"
+            emissive="#8F57F2"
+            emissiveIntensity={0.82}
             roughness={0.12}
             metalness={0.2}
           />
@@ -197,13 +207,13 @@ export function SplitterMesh({
           <boxGeometry args={[0.48, 0.64, 0.105]} />
         </mesh>
 
-        {/* Right 45° reflective crystal wing: glowing refractive inner core + Fresnel glazed outer shell */}
+        {/* Right 45° reflective amethyst crystal wing: glowing inner core + Fresnel glazed outer shell */}
         <mesh position={[0.16, 0.48, -0.02]} rotation={[0, -Math.PI / 4, 0]} raycast={NOOP_RAYCAST}>
           <boxGeometry args={[0.38, 0.56, 0.055]} />
           <meshStandardMaterial
-            color="#9CF6FA"
-            emissive="#25C2D1"
-            emissiveIntensity={0.72}
+            color="#D1B0FF"
+            emissive="#8F57F2"
+            emissiveIntensity={0.82}
             roughness={0.12}
             metalness={0.2}
           />
@@ -217,13 +227,13 @@ export function SplitterMesh({
           <boxGeometry args={[0.48, 0.64, 0.105]} />
         </mesh>
 
-        {/* Sharp central crystal apex spire facing main opening (-Z) */}
+        {/* Sharp central amethyst crystal apex spire facing main opening (-Z) */}
         <mesh position={[0, 0.5, -0.2]} rotation={[0, Math.PI / 4, 0]}>
           <cylinderGeometry args={[0.072, 0.115, 0.68, 4]} />
           <meshStandardMaterial
-            color="#D4FEFF"
-            emissive="#58E3EB"
-            emissiveIntensity={0.85}
+            color="#E8D4FF"
+            emissive="#A870FF"
+            emissiveIntensity={0.92}
             roughness={0.08}
             metalness={0.22}
             flatShading
@@ -238,18 +248,18 @@ export function SplitterMesh({
           <cylinderGeometry args={[0.095, 0.145, 0.72, 4]} />
         </mesh>
 
-        {/* Three glowing ice-cyan aperture ticks: prominent main N (-Z) + E (+X) + W (-X) */}
+        {/* Three glowing amethyst aperture ticks: prominent main N (-Z) + E (+X) + W (-X) */}
         <mesh position={[0, 0.17, -0.37]} raycast={NOOP_RAYCAST}>
           <boxGeometry args={[0.22, 0.055, 0.11]} />
-          <meshStandardMaterial color="#C4FDFF" emissive="#4AD9E2" emissiveIntensity={0.9} />
+          <meshStandardMaterial color="#EBD6FF" emissive="#A66EFF" emissiveIntensity={0.95} />
         </mesh>
         <mesh position={[0.37, 0.17, 0]} raycast={NOOP_RAYCAST}>
           <boxGeometry args={[0.1, 0.05, 0.16]} />
-          <meshStandardMaterial color="#6CE5E8" emissive="#34C2CC" emissiveIntensity={0.75} />
+          <meshStandardMaterial color="#C8A2FF" emissive="#8B52F0" emissiveIntensity={0.82} />
         </mesh>
         <mesh position={[-0.37, 0.17, 0]} raycast={NOOP_RAYCAST}>
           <boxGeometry args={[0.1, 0.05, 0.16]} />
-          <meshStandardMaterial color="#6CE5E8" emissive="#34C2CC" emissiveIntensity={0.75} />
+          <meshStandardMaterial color="#C8A2FF" emissive="#8B52F0" emissiveIntensity={0.82} />
         </mesh>
       </group>
 

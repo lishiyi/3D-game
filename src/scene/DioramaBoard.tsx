@@ -5,6 +5,7 @@ import type { Coord3D, LevelTile } from '../core/types';
 import { isTestModeUrl } from '../store/persistence';
 import { useGameStore } from '../store/useGameStore';
 import { getOnboardingGuide } from '../ui/onboarding';
+import { requestShadowUpdate } from './renderScheduler';
 import {
   dirToRotationY,
   getPlayerFootY,
@@ -29,6 +30,13 @@ const LazyBonsaiDecorations = lazy(() =>
 const LazyHintGuideOverlay = lazy(() =>
   import('./HintGuideOverlay').then((m) => ({ default: m.HintGuideOverlay })),
 );
+
+function ShadowSync() {
+  useEffect(() => {
+    requestShadowUpdate(2);
+  }, []);
+  return null;
+}
 
 function LitFloorDecal({
   pos,
@@ -428,6 +436,7 @@ export function DioramaBoard() {
           deterministicMode={deterministicMode}
           theme={theme}
         />
+        <ShadowSync />
       </Suspense>
 
       {/* Architectural Gypsum Solid Tiles */}
@@ -459,6 +468,7 @@ export function DioramaBoard() {
             deterministicMode={deterministicMode}
             theme={theme}
           />
+          <ShadowSync />
         </Suspense>
       )}
 

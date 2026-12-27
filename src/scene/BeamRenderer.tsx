@@ -19,11 +19,11 @@ interface OpticalFlareNode {
   phase: number;
 }
 
-const SHARED_BEAM_CYL_GEOM = new THREE.CylinderGeometry(0.175, 0.175, 1, 16, 1, true);
+const SHARED_BEAM_CYL_GEOM = new THREE.CylinderGeometry(0.19, 0.19, 1, 16, 1, true);
 
 const BEAM_VERTEX_SHADER = 'varying vec2 vUv;varying vec3 vN;void main(){vUv=uv;vN=normalize(normalMatrix*normal);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}';
 
-const BEAM_FRAGMENT_SHADER = 'uniform float uTime,uLength,uIsDark;uniform vec3 uCoreColor,uHaloColor,uCyanColor;varying vec2 vUv;varying vec3 vN;void main(){float f=clamp(abs(normalize(vN).z),0.,1.);float core=smoothstep(.6,.93,f);float body=pow(f,1.45);float halo=pow(f,2.05);float a=vUv.y*uLength-uTime*2.15;float silk=(.5+.5*sin(a*8.5+vUv.x*12.56637)*.62+.5*sin(a*15.-vUv.x*6.28318+1.25)*.38)*smoothstep(.15,.8,f);float cy=pow(max(0.,sin(a*5.8+vUv.x*6.28318+2.)),5.)*smoothstep(.24,.85,f);vec3 daySheath=mix(uHaloColor*vec3(.96,.66,.16),uHaloColor,body*.62);vec3 sh=mix(mix(daySheath,uHaloColor,uIsDark),uCoreColor,body*(.28+uIsDark*.18)+silk*.26);sh=mix(sh,uCyanColor,cy*(.3+uIsDark*.14));vec3 col=mix(sh,uCoreColor,core);float cap=smoothstep(0.,.05,vUv.y*uLength)*smoothstep(0.,.05,(1.-vUv.y)*uLength);float al=mix(halo*.92+body*.38+core*.98,halo*.8+body*.28+core*.96,uIsDark);gl_FragColor=vec4(col,clamp((al+silk*.14)*(.44+.56*cap),0.,.99));\n#include <colorspace_fragment>\n}';
+const BEAM_FRAGMENT_SHADER = 'uniform float uTime,uLength,uIsDark;uniform vec3 uCoreColor,uHaloColor,uOutlineColor,uCyanColor;varying vec2 vUv;varying vec3 vN;void main(){float f=clamp(abs(normalize(vN).z),0.,1.);float core=smoothstep(.64,.94,f);float body=pow(f,1.4);float halo=pow(f,2.05);float a=vUv.y*uLength-uTime*2.15;float silk=(.5+.5*sin(a*8.5+vUv.x*12.56637)*.62+.5*sin(a*15.-vUv.x*6.28318+1.25)*.38)*smoothstep(.22,.82,f);float cy=pow(max(0.,sin(a*5.8+vUv.x*6.28318+2.)),5.)*smoothstep(.28,.86,f);float outerMask=smoothstep(.04,.17,f);float rimFactor=1.-smoothstep(.3,.56,f);vec3 dayFill=mix(uHaloColor,uCoreColor,body*.42+silk*.34);dayFill=mix(dayFill,uCyanColor,cy*.22);vec3 dayCol=mix(mix(dayFill,uOutlineColor,rimFactor*.94),uCoreColor,core);vec3 darkSh=mix(uHaloColor,uCoreColor,body*.46+silk*.26);darkSh=mix(darkSh,uCyanColor,cy*.44);vec3 darkCol=mix(darkSh,uCoreColor,core);vec3 col=mix(dayCol,darkCol,uIsDark);float cap=smoothstep(0.,.045,vUv.y*uLength)*smoothstep(0.,.045,(1.-vUv.y)*uLength);float dayAl=outerMask*clamp(rimFactor*.95+body*.56+halo*.45+core*.99+silk*.12,0.,.99);float darkAl=clamp(halo*.8+body*.28+core*.96+silk*.14,0.,.99);float al=mix(dayAl*(.56+.44*cap),darkAl*(.44+.56*cap),uIsDark);gl_FragColor=vec4(col,al);\n#include <colorspace_fragment>\n}';
 
 function collectFlareNodes(
   emitters: EmitterDef[],
@@ -77,6 +77,7 @@ function SilkBeamSegment({
           uIsDark: { value: theme.isDark ? 1 : 0 },
           uCoreColor: { value: new THREE.Color(theme.beamCore) },
           uHaloColor: { value: new THREE.Color(theme.beamHalo) },
+          uOutlineColor: { value: new THREE.Color(theme.beamEdgeOutline) },
           uCyanColor: { value: new THREE.Color(theme.beamCyanAccent) },
         },
         transparent: true,
@@ -93,6 +94,7 @@ function SilkBeamSegment({
     material.uniforms.uIsDark!.value = theme.isDark ? 1 : 0;
     (material.uniforms.uCoreColor!.value as THREE.Color).set(theme.beamCore);
     (material.uniforms.uHaloColor!.value as THREE.Color).set(theme.beamHalo);
+    (material.uniforms.uOutlineColor!.value as THREE.Color).set(theme.beamEdgeOutline);
     (material.uniforms.uCyanColor!.value as THREE.Color).set(theme.beamCyanAccent);
   }, [material, beam.length, theme]);
 

@@ -58,6 +58,7 @@ export interface SceneTheme {
   contactShadowOpacity: number;
   beamCore: string;
   beamHalo: string;
+  beamEdgeOutline: string;
   beamCyanAccent: string;
   beamHaloOpacity: number;
   beamEndCore: string;
@@ -161,12 +162,13 @@ export const SCENE_THEMES: Record<ThemeId, SceneTheme> = {
     litFloorBorder: '#B87A28',
     contactShadowColor: '#3E3830',
     contactShadowOpacity: 0.27,
-    beamCore: '#FFEBA8',
-    beamHalo: '#E88C14',
+    beamCore: '#FFF2B8',
+    beamHalo: '#F59B1A',
+    beamEdgeOutline: '#6E3A0D',
     beamCyanAccent: '#6CEAE0',
     beamHaloOpacity: 0.48,
-    beamEndCore: '#FFF1BD',
-    beamEndHalo: '#EE9518',
+    beamEndCore: '#FFF4C4',
+    beamEndHalo: '#D9780E',
     beamEndHaloOpacity: 0.52,
     dustColor: '#FFE8A3',
     dustOpacity: 0.78,
@@ -266,6 +268,7 @@ export const SCENE_THEMES: Record<ThemeId, SceneTheme> = {
     contactShadowOpacity: 0.31,
     beamCore: '#FFF8DF',
     beamHalo: '#FFBF52',
+    beamEdgeOutline: '#B85A18',
     beamCyanAccent: '#8CE7EE',
     beamHaloOpacity: 0.44,
     beamEndCore: '#FFF6D1',
@@ -369,6 +372,7 @@ export const SCENE_THEMES: Record<ThemeId, SceneTheme> = {
     contactShadowOpacity: 0.34,
     beamCore: '#FFFDF0',
     beamHalo: '#FFD76E',
+    beamEdgeOutline: '#8FAED4',
     beamCyanAccent: '#84EEFF',
     beamHaloOpacity: 0.5,
     beamEndCore: '#FFFBE2',

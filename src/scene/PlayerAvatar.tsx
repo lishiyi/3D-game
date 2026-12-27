@@ -7,16 +7,17 @@ import { easeLift, getPlayerFootY, NOOP_RAYCAST } from './sceneUtils';
 import { getContactShadowTexture, SHARED_UNIT_PLANE_GEOM } from './proceduralMaterials';
 import { getSceneTheme } from './themes';
 
+const AVATAR_BASE_SCALE = 1.12;
 const IVORY_MAT = new THREE.MeshStandardMaterial({ color: '#FFF9EC', roughness: 0.72, metalness: 0.04, flatShading: true });
 const CREAM_MAT = new THREE.MeshStandardMaterial({ color: '#F2E7D3', roughness: 0.78, metalness: 0.04, flatShading: true });
-const RIM_MAT = new THREE.MeshStandardMaterial({ color: '#E7DBC4', roughness: 0.8, metalness: 0.04, flatShading: true });
-const HAT_SHADOW_MAT = new THREE.MeshStandardMaterial({ color: '#6E5C4D', roughness: 0.92, metalness: 0.02, flatShading: true });
-const OBI_MAT = new THREE.MeshStandardMaterial({ color: '#C84E38', roughness: 0.56, metalness: 0.06, flatShading: true });
-const GILT_TRIM_MAT = new THREE.MeshStandardMaterial({ color: '#E0B44E', roughness: 0.42, metalness: 0.58 });
+const RIM_MAT = new THREE.MeshStandardMaterial({ color: '#E4D6BC', roughness: 0.78, metalness: 0.04, flatShading: true });
+const HAT_SHADOW_MAT = new THREE.MeshStandardMaterial({ color: '#46372D', roughness: 0.92, metalness: 0.02, flatShading: true });
+const OBI_MAT = new THREE.MeshStandardMaterial({ color: '#C23B24', roughness: 0.5, metalness: 0.08, flatShading: true });
+const GILT_TRIM_MAT = new THREE.MeshStandardMaterial({ color: '#EBC050', roughness: 0.36, metalness: 0.62 });
 const WICK_MAT = new THREE.MeshStandardMaterial({
   color: '#FFD575',
   emissive: '#FFAE33',
-  emissiveIntensity: 1.25,
+  emissiveIntensity: 1.35,
   roughness: 0.22,
   metalness: 0.12,
 });
@@ -28,9 +29,9 @@ const SKIRT_PANELS: Array<{ pos: [number, number, number]; rot: [number, number,
 ];
 
 /**
- * Origami Lantern Spirit avatar with folded conical kasa hat (vermilion-gold piping & shaded underside),
+ * Origami Lantern Spirit avatar with folded conical kasa hat (deepened vermilion-gold piping & shaded underside),
  * layered Japanese haori skirt panels with vermilion hem trim, warm-gold rotating diamond wick core,
- * warm amber underfoot floor-lamp halo, subtle forward walking lean & elastic step landing bounce.
+ * crisp circular dual underfoot locator rings (above lit floor decals), and elastic step bounce.
  */
 export function PlayerAvatar() {
   const level = useGameStore((s) => s.level);
@@ -49,6 +50,7 @@ export function PlayerAvatar() {
   const shadowMatRef = useRef<THREE.MeshBasicMaterial>(null);
   const floorGlowRef = useRef<THREE.Mesh>(null);
   const floorGlowMatRef = useRef<THREE.MeshBasicMaterial>(null);
+  const locatorGroupRef = useRef<THREE.Group>(null);
   const facingAngleRef = useRef(0);
   const shakeStartRef = useRef<{ id: number; time: number }>({ id: 0, time: 0 });
   const lastStepRef = useRef<{ animId: number; segIdx: number }>({ animId: 0, segIdx: -1 });
@@ -144,40 +146,48 @@ export function PlayerAvatar() {
     const liftHeight = hopOffset + bob;
 
     root.position.set(worldX + shakeX, worldY, worldZ);
-    body.position.set(0, 0.04 + liftHeight, 0);
+    body.position.set(0, 0.042 + liftHeight, 0);
     body.rotation.set(deterministicMode ? 0 : forwardLean, facingAngleRef.current, 0);
     body.scale.set(
-      deterministicMode ? 1 : scaleXZ,
-      deterministicMode ? 1 : scaleY,
-      deterministicMode ? 1 : scaleXZ,
+      (deterministicMode ? 1 : scaleXZ) * AVATAR_BASE_SCALE,
+      (deterministicMode ? 1 : scaleY) * AVATAR_BASE_SCALE,
+      (deterministicMode ? 1 : scaleXZ) * AVATAR_BASE_SCALE,
     );
 
     if (shadowRef.current && shadowMatRef.current) {
-      const s = THREE.MathUtils.clamp(0.76 * (1 - liftHeight * 0.85), 0.56, 0.84);
+      const s = THREE.MathUtils.clamp(0.84 * (1 - liftHeight * 0.85), 0.62, 0.92);
       shadowRef.current.scale.set(s, s, 1);
       shadowMatRef.current.opacity = THREE.MathUtils.clamp(
-        theme.contactShadowOpacity * 1.05 * (1 - liftHeight * 1.45),
-        0.12,
-        0.42,
+        theme.contactShadowOpacity * 1.15 * (1 - liftHeight * 1.45),
+        0.14,
+        0.46,
       );
     }
 
     if (floorGlowRef.current && floorGlowMatRef.current) {
       const pulse = deterministicMode ? 0 : Math.sin(now * 2.4) * 0.04;
-      const gs = 0.86 + pulse - liftHeight * 0.35;
+      const gs = 0.92 + pulse - liftHeight * 0.35;
       floorGlowRef.current.scale.set(gs, gs, 1);
-      const baseOp = theme.isDark ? 0.5 : 0.4;
+      const baseOp = theme.isDark ? 0.52 : 0.42;
       floorGlowMatRef.current.opacity = THREE.MathUtils.clamp(
         baseOp * (1 - liftHeight * 0.9),
         0.18,
-        0.6,
+        0.62,
       );
+    }
+
+    if (locatorGroupRef.current) {
+      const ringPulse = deterministicMode ? 1 : 1 + Math.sin(now * 2.4) * 0.035;
+      locatorGroupRef.current.scale.set(ringPulse, 1, ringPulse);
     }
 
     if (coreRef.current) {
       coreRef.current.rotation.y = deterministicMode ? Math.PI / 4 : now * 1.35;
     }
   });
+
+  const outerRingColor = theme.isDark ? '#FF7552' : '#C23B24';
+  const innerRingColor = theme.isDark ? '#FFE28A' : '#F0B63A';
 
   return (
     <group
@@ -191,7 +201,7 @@ export function PlayerAvatar() {
         geometry={SHARED_UNIT_PLANE_GEOM}
         position={[0, 0.004, 0]}
         rotation={[-Math.PI / 2, 0, 0]}
-        scale={[0.76, 0.76, 1]}
+        scale={[0.84, 0.84, 1]}
         raycast={NOOP_RAYCAST}
         renderOrder={1}
       >
@@ -200,7 +210,7 @@ export function PlayerAvatar() {
           color={theme.contactShadowColor}
           map={shadowTex ?? undefined}
           transparent
-          opacity={theme.contactShadowOpacity * 1.05}
+          opacity={theme.contactShadowOpacity * 1.15}
           depthWrite={false}
         />
       </mesh>
@@ -211,7 +221,7 @@ export function PlayerAvatar() {
         geometry={SHARED_UNIT_PLANE_GEOM}
         position={[0, 0.008, 0]}
         rotation={[-Math.PI / 2, 0, 0]}
-        scale={[0.86, 0.86, 1]}
+        scale={[0.92, 0.92, 1]}
         raycast={NOOP_RAYCAST}
         renderOrder={2}
       >
@@ -220,13 +230,47 @@ export function PlayerAvatar() {
           color={theme.isDark ? '#FFC85E' : '#F6AD3C'}
           map={shadowTex ?? undefined}
           transparent
-          opacity={theme.isDark ? 0.5 : 0.4}
+          opacity={theme.isDark ? 0.52 : 0.42}
           blending={theme.isDark ? THREE.AdditiveBlending : THREE.NormalBlending}
           depthWrite={false}
         />
       </mesh>
 
-      <group ref={bodyRef}>
+      {/* Crisp dual circular underfoot locator rings sitting above LitFloorDecal (y=0.026/0.028) */}
+      <group ref={locatorGroupRef}>
+        <mesh
+          position={[0, 0.026, 0]}
+          rotation={[-Math.PI / 2, 0, 0]}
+          raycast={NOOP_RAYCAST}
+          renderOrder={4}
+        >
+          <ringGeometry args={[0.365, 0.425, 32]} />
+          <meshBasicMaterial
+            color={outerRingColor}
+            transparent
+            opacity={theme.isDark ? 0.92 : 0.95}
+            depthWrite={false}
+            toneMapped={false}
+          />
+        </mesh>
+        <mesh
+          position={[0, 0.028, 0]}
+          rotation={[-Math.PI / 2, 0, 0]}
+          raycast={NOOP_RAYCAST}
+          renderOrder={4}
+        >
+          <ringGeometry args={[0.295, 0.332, 32]} />
+          <meshBasicMaterial
+            color={innerRingColor}
+            transparent
+            opacity={theme.isDark ? 0.94 : 0.96}
+            depthWrite={false}
+            toneMapped={false}
+          />
+        </mesh>
+      </group>
+
+      <group ref={bodyRef} scale={[AVATAR_BASE_SCALE, AVATAR_BASE_SCALE, AVATAR_BASE_SCALE]}>
         <mesh position={[0, 0.28, 0]} castShadow raycast={NOOP_RAYCAST} material={CREAM_MAT}>
           <cylinderGeometry args={[0.13, 0.22, 0.42, 6]} />
         </mesh>
@@ -242,46 +286,46 @@ export function PlayerAvatar() {
               </mesh>
               {/* Vermilion & gilt haori hem piping for instant figure-ground pop */}
               <mesh position={[0, -0.125, 0]} raycast={NOOP_RAYCAST} material={OBI_MAT}>
-                <boxGeometry args={isNS ? [0.226, 0.022, 0.038] : [0.038, 0.022, 0.226]} />
+                <boxGeometry args={isNS ? [0.226, 0.024, 0.038] : [0.038, 0.024, 0.226]} />
               </mesh>
-              <mesh position={[0, -0.108, 0]} raycast={NOOP_RAYCAST} material={GILT_TRIM_MAT}>
-                <boxGeometry args={isNS ? [0.224, 0.008, 0.036] : [0.036, 0.008, 0.224]} />
+              <mesh position={[0, -0.107, 0]} raycast={NOOP_RAYCAST} material={GILT_TRIM_MAT}>
+                <boxGeometry args={isNS ? [0.224, 0.009, 0.036] : [0.036, 0.009, 0.224]} />
               </mesh>
             </group>
           );
         })}
         <mesh position={[0, 0.335, 0]} raycast={NOOP_RAYCAST} material={OBI_MAT}>
-          <cylinderGeometry args={[0.175, 0.185, 0.055, 6]} />
+          <cylinderGeometry args={[0.175, 0.185, 0.058, 6]} />
         </mesh>
-        {/* Shadowed kasa underside disc deepening hat-to-body silhouette */}
+        {/* Deepened shadowed kasa underside disc sharpening hat-to-body silhouette */}
         <mesh position={[0, 0.556, 0]} raycast={NOOP_RAYCAST} material={HAT_SHADOW_MAT}>
-          <cylinderGeometry args={[0.315, 0.295, 0.016, 8]} />
+          <cylinderGeometry args={[0.318, 0.296, 0.02, 8]} />
         </mesh>
-        {/* Kasa hat brim with fine vermilion outer piping & gilt accent ring */}
-        <mesh position={[0, 0.575, 0]} castShadow raycast={NOOP_RAYCAST} material={RIM_MAT}>
-          <cylinderGeometry args={[0.29, 0.33, 0.032, 8]} />
+        {/* Kasa hat brim with bold vermilion outer piping & gilt accent ring */}
+        <mesh position={[0, 0.576, 0]} castShadow raycast={NOOP_RAYCAST} material={RIM_MAT}>
+          <cylinderGeometry args={[0.29, 0.332, 0.034, 8]} />
         </mesh>
         <mesh position={[0, 0.567, 0]} raycast={NOOP_RAYCAST} material={OBI_MAT}>
-          <cylinderGeometry args={[0.324, 0.338, 0.016, 8, 1, true]} />
+          <cylinderGeometry args={[0.325, 0.34, 0.022, 8, 1, true]} />
         </mesh>
-        <mesh position={[0, 0.585, 0]} raycast={NOOP_RAYCAST} material={GILT_TRIM_MAT}>
-          <cylinderGeometry args={[0.303, 0.316, 0.009, 8, 1, true]} />
+        <mesh position={[0, 0.588, 0]} raycast={NOOP_RAYCAST} material={GILT_TRIM_MAT}>
+          <cylinderGeometry args={[0.302, 0.317, 0.012, 8, 1, true]} />
         </mesh>
-        <mesh position={[0, 0.655, 0]} castShadow raycast={NOOP_RAYCAST} material={IVORY_MAT}>
-          <coneGeometry args={[0.31, 0.155, 8]} />
+        <mesh position={[0, 0.656, 0]} castShadow raycast={NOOP_RAYCAST} material={IVORY_MAT}>
+          <coneGeometry args={[0.31, 0.158, 8]} />
         </mesh>
-        <mesh position={[0, 0.745, 0]} raycast={NOOP_RAYCAST} material={OBI_MAT}>
-          <octahedronGeometry args={[0.052, 0]} />
+        <mesh position={[0, 0.748, 0]} raycast={NOOP_RAYCAST} material={OBI_MAT}>
+          <octahedronGeometry args={[0.056, 0]} />
         </mesh>
         <mesh ref={coreRef} position={[0, 0.36, 0.17]} raycast={NOOP_RAYCAST} material={WICK_MAT}>
-          <octahedronGeometry args={[0.095, 0]} />
+          <octahedronGeometry args={[0.098, 0]} />
         </mesh>
-        <mesh geometry={SHARED_UNIT_PLANE_GEOM} position={[0, 0.36, 0.17]} scale={[0.42, 0.42, 1]} raycast={NOOP_RAYCAST}>
+        <mesh geometry={SHARED_UNIT_PLANE_GEOM} position={[0, 0.36, 0.17]} scale={[0.44, 0.44, 1]} raycast={NOOP_RAYCAST}>
           <meshBasicMaterial
             color="#FFD97D"
             map={shadowTex ?? undefined}
             transparent
-            opacity={0.28}
+            opacity={0.3}
             blending={THREE.AdditiveBlending}
             depthWrite={false}
             side={THREE.DoubleSide}

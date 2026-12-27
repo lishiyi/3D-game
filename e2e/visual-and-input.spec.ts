@@ -13,39 +13,58 @@ interface CanvasPixelAudit {
   distinctBuckets: number;
 }
 
+interface InteractiveBoundsBox {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  minZ: number;
+  maxZ: number;
+}
+
+/** Exact L01 interactive bounds (excludes decorative pine/lantern and outer lacquer tray). */
+const L01_INTERACTIVE_BOUNDS: InteractiveBoundsBox = {
+  minX: -0.5,
+  maxX: 5.52,
+  minY: 0,
+  maxY: 3.06,
+  minZ: -0.5,
+  maxZ: 3.5,
+};
+
 /**
  * Pure isometric-SE orthographic screen projection matching GameCanvas + sceneUtils
- * so production-route E2E tests (without window.__GAME_DEBUG__) can target exact 3D objects.
+ * interactive framing so production-route E2E tests (without window.__GAME_DEBUG__)
+ * can target exact 3D objects.
  */
 function projectIsoSEPoint(
   pos: [number, number, number],
-  gridSize: [number, number, number],
+  bounds: InteractiveBoundsBox,
   width: number,
   height: number,
 ): { x: number; y: number } {
-  const [gx, gy, gz] = gridSize;
-  const cx = (gx - 1) / 2;
-  const cy = Math.max(0.5, gy * 0.42);
-  const cz = (gz - 1) / 2;
+  const cx = (bounds.minX + bounds.maxX) / 2;
+  const cy = (bounds.minY + bounds.maxY) / 2;
+  const cz = (bounds.minZ + bounds.maxZ) / 2;
 
-  const hx = gx / 2 + 0.6;
-  const hy = gy / 2 + 0.65;
-  const hz = gz / 2 + 0.6;
+  const hx = (bounds.maxX - bounds.minX) / 2 + 0.08;
+  const hy = (bounds.maxY - bounds.minY) / 2 + 0.08;
+  const hz = (bounds.maxZ - bounds.minZ) / 2 + 0.08;
   const maxHorizHalf = Math.hypot(hx, hz);
   const maxVertHalf = (1 / Math.sqrt(3)) * maxHorizHalf + Math.sqrt(2 / 3) * hy;
 
   const isPortrait = width < height;
-  const horizFill = isPortrait ? 0.89 : 0.84;
+  const horizFill = isPortrait ? 0.91 : 0.86;
   const usableVert = isPortrait
-    ? Math.min(height * 0.72, Math.max(180, height - 220))
-    : Math.min(height * 0.78, Math.max(180, height - 160));
+    ? Math.min(height * 0.75, Math.max(180, height - 196))
+    : Math.min(height * 0.8, Math.max(180, height - 156));
   const zoom = Math.min((width * horizFill) / (2 * maxHorizHalf), usableVert / (2 * maxVertHalf));
 
   const dx = pos[0] - cx;
   const dy = pos[1] - cy;
   const dz = pos[2] - cz;
 
-  // Camera at iso-se (+1,+1,+1) looking at origin: right = (1,0,-1)/sqrt(2), up = (-1,2,-1)/sqrt(6)
+  // Camera at iso-se (+1,+1,+1) looking at center: right = (1,0,-1)/sqrt(2), up = (-1,2,-1)/sqrt(6)
   const rightDot = (dx - dz) / Math.SQRT2;
   const upDot = (-dx + 2 * dy - dz) / Math.sqrt(6);
 
@@ -320,7 +339,7 @@ test('Case 2: iOS 390x844 split ZenCover -> non-blocking L01 onboarding -> drag 
   await page.waitForTimeout(450);
 
   // 3. Long-press L01 prism p1 at (1, 1.45, 2) for >= 350ms: preview capsule appears, release cancels without rotating
-  const prismScreen = projectIsoSEPoint([1, 1.45, 2], [6, 3, 5], 390, 844);
+  const prismScreen = projectIsoSEPoint([1, 1.45, 2], L01_INTERACTIVE_BOUNDS, 390, 844);
   await page.mouse.move(prismScreen.x, prismScreen.y);
   await page.mouse.down();
   await page.waitForTimeout(380);
@@ -347,7 +366,7 @@ test('Case 2: iOS 390x844 split ZenCover -> non-blocking L01 onboarding -> drag 
   await expect(guideBubble).toContainText('光藤桥已凝实');
 
   // 5. Click goal shrine at (5, 2.35, 2) via real screen coordinates to win L01
-  const goalScreen = projectIsoSEPoint([5, 2.35, 2], [6, 3, 5], 390, 844);
+  const goalScreen = projectIsoSEPoint([5, 2.35, 2], L01_INTERACTIVE_BOUNDS, 390, 844);
   await page.mouse.click(goalScreen.x, goalScreen.y);
 
   // Onboarding bubble disappears on win; delayed bottom drawer slides in after 1200ms

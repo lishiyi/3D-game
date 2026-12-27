@@ -2,6 +2,12 @@ import * as THREE from 'three';
 import { solveFromState } from '../core/solver';
 import type { Coord3D, SolverResult } from '../core/types';
 import { useGameStore, type DebugCameraPreset } from '../store/useGameStore';
+import {
+  getRenderDiagnostics,
+  requestRenderWake,
+  type RenderDiagnostics,
+} from './renderScheduler';
+import { collectInteractiveBoundSamples } from './sceneUtils';
 
 export interface GameDebugStateSnapshot {
   levelId: string;
@@ -11,6 +17,19 @@ export interface GameDebugStateSnapshot {
   isWon: boolean;
   isIdle: boolean;
   solverStatus: 'solvable' | 'unsolvable' | 'unknown';
+}
+
+export interface InteractiveScreenBounds {
+  levelId: string;
+  viewport: { width: number; height: number };
+  zoom: number;
+  unitTilePx: number;
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  sampleCount: number;
+  goalTopY: number | null;
 }
 
 export interface GameDebugBridge {
@@ -23,6 +42,8 @@ export interface GameDebugBridge {
   solveCurrentLevel: () => SolverResult;
   applyDebugSolutionStep: () => boolean;
   projectWorldPoint: (pos: Coord3D) => { x: number; y: number } | null;
+  getInteractiveScreenBounds: () => InteractiveScreenBounds | null;
+  getRenderDiagnostics: () => RenderDiagnostics;
 }
 
 declare global {
@@ -68,16 +89,64 @@ function projectWorldPoint(pos: Coord3D): { x: number; y: number } | null {
   };
 }
 
+function getInteractiveScreenBounds(): InteractiveScreenBounds | null {
+  if (!projectionCtx) return null;
+  const { camera, domElement } = projectionCtx;
+  camera.updateMatrixWorld();
+  const rect = domElement.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return null;
+
+  const level = useGameStore.getState().level;
+  const samples = collectInteractiveBoundSamples(level);
+  const v = new THREE.Vector3();
+
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  let goalTopY: number | null = null;
+
+  for (const sample of samples) {
+    v.set(sample.point[0], sample.point[1], sample.point[2]).project(camera);
+    const sx = rect.left + ((v.x + 1) / 2) * rect.width;
+    const sy = rect.top + ((-v.y + 1) / 2) * rect.height;
+    if (sx < minX) minX = sx;
+    if (sx > maxX) maxX = sx;
+    if (sy < minY) minY = sy;
+    if (sy > maxY) maxY = sy;
+    if (sample.kind === 'goal') {
+      goalTopY = goalTopY === null ? sy : Math.min(goalTopY, sy);
+    }
+  }
+
+  const zoom = (camera as THREE.OrthographicCamera).zoom ?? 1;
+  return {
+    levelId: level.id,
+    viewport: { width: rect.width, height: rect.height },
+    zoom,
+    unitTilePx: zoom,
+    minX,
+    maxX,
+    minY,
+    maxY,
+    sampleCount: samples.length,
+    goalTopY,
+  };
+}
+
 function createDebugBridge(): GameDebugBridge {
   return {
     loadLevel: (levelId: string) => {
       useGameStore.getState().loadLevel(levelId);
+      requestRenderWake({ shadow: true, shadowFrames: 2 });
     },
     setCameraPreset: (preset: DebugCameraPreset) => {
       useGameStore.getState().setCameraPreset(preset);
+      requestRenderWake({ shadow: false });
     },
     setDeterministicMode: (enabled: boolean) => {
       useGameStore.getState().setDeterministicMode(enabled);
+      requestRenderWake({ shadow: true, shadowFrames: 2 });
     },
     getState: () => {
       const store = useGameStore.getState();
@@ -98,6 +167,7 @@ function createDebugBridge(): GameDebugBridge {
     isIdle: () => useGameStore.getState().isIdle,
     waitForIdle: (timeoutMs = 5000) => {
       if (useGameStore.getState().isIdle) {
+        requestRenderWake({ shadow: false, boostMs: 0 });
         return new Promise<void>((resolve) => {
           requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
         });
@@ -116,6 +186,7 @@ function createDebugBridge(): GameDebugBridge {
             settled = true;
             window.clearTimeout(timer);
             unsub();
+            requestRenderWake({ shadow: true, shadowFrames: 1, boostMs: 0 });
             // Wait two animation frames so R3F renders the settled visual state
             requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
           }
@@ -127,14 +198,21 @@ function createDebugBridge(): GameDebugBridge {
       return solveFromState(store.level, store.state);
     },
     applyDebugSolutionStep: () => {
-      return useGameStore.getState().applyDebugSolutionStep();
+      const ok = useGameStore.getState().applyDebugSolutionStep();
+      if (ok) {
+        requestRenderWake({ shadow: true, shadowFrames: 2 });
+      }
+      return ok;
     },
     projectWorldPoint,
+    getInteractiveScreenBounds,
+    getRenderDiagnostics,
   };
 }
 
 export function installDebugBridge(): () => void {
   if (typeof window === 'undefined' || !isDebugBridgeEnabled()) return () => {};
+  void import('./InteractiveLayer');
   void import('./BeamRenderer');
   void import('./GoalTorii');
   void import('./PlayerAvatar');
