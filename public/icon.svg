@@ -1,11 +1,231 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180">
-  <rect width="180" height="180" rx="36" fill="#EDE8DF" />
-  <circle cx="90" cy="90" r="68" fill="none" stroke="#D8CFC2" stroke-width="3" />
-  <circle cx="90" cy="90" r="52" fill="none" stroke="#E3DDD1" stroke-width="2" />
-  <path d="M90 36 L136 116 L44 116 Z" fill="#7FE7DC" stroke="#4A4238" stroke-width="5" stroke-linejoin="round" />
-  <path d="M90 36 L90 116 L136 116 Z" fill="#5AC7BD" opacity="0.5" />
-  <line x1="22" y1="88" x2="72" y2="88" stroke="#F6C667" stroke-width="7" stroke-linecap="round" />
-  <line x1="108" y1="88" x2="158" y2="62" stroke="#F6C667" stroke-width="7" stroke-linecap="round" />
-  <circle cx="90" cy="88" r="9" fill="#FFBE55" stroke="#8C5A2B" stroke-width="3" />
-  <rect x="62" y="124" width="56" height="12" rx="6" fill="#C86D51" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <!-- Layer 1: Deep dusk-indigo karesansui ground & restrained central warm aura -->
+    <radialGradient id="bg-indigo" cx="50%" cy="48%" r="68%" fx="50%" fy="46%">
+      <stop offset="0%" stop-color="#2A3458" />
+      <stop offset="56%" stop-color="#1D2540" />
+      <stop offset="100%" stop-color="#14192E" />
+    </radialGradient>
+
+    <radialGradient id="bg-warm-halo" cx="512" cy="526" r="340" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F6B94D" stop-opacity="0.18" />
+      <stop offset="48%" stop-color="#E5A243" stop-opacity="0.06" />
+      <stop offset="100%" stop-color="#14192E" stop-opacity="0" />
+    </radialGradient>
+
+    <radialGradient id="ripple-fade" cx="512" cy="526" r="560" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="1" />
+      <stop offset="68%" stop-color="#FFFFFF" stop-opacity="0.9" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.52" />
+    </radialGradient>
+
+    <mask id="ripple-mask">
+      <rect width="1024" height="1024" fill="url(#ripple-fade)" />
+    </mask>
+
+    <!-- Layer 2: Jade-glass crystal facets & brushed brass frame -->
+    <linearGradient id="facet-lit" x1="250" y1="260" x2="520" y2="710" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#B8F6EA" />
+      <stop offset="28%" stop-color="#A9EFE2" />
+      <stop offset="72%" stop-color="#6ACBB8" />
+      <stop offset="100%" stop-color="#59BFA9" />
+    </linearGradient>
+
+    <linearGradient id="facet-mid" x1="512" y1="240" x2="795" y2="730" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5EC0AE" />
+      <stop offset="52%" stop-color="#3B8E85" />
+      <stop offset="100%" stop-color="#286B66" />
+    </linearGradient>
+
+    <linearGradient id="facet-shadow" x1="230" y1="560" x2="790" y2="744" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2F7972" />
+      <stop offset="48%" stop-color="#286B66" />
+      <stop offset="100%" stop-color="#1A494B" />
+    </linearGradient>
+
+    <linearGradient id="facet-sheen" x1="330" y1="300" x2="530" y2="620" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#EEFFFC" stop-opacity="0.46" />
+      <stop offset="45%" stop-color="#B9F5E9" stop-opacity="0.14" />
+      <stop offset="100%" stop-color="#59BFA9" stop-opacity="0" />
+    </linearGradient>
+
+    <linearGradient id="brass-frame" x1="220" y1="220" x2="810" y2="760" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F7E3A8" />
+      <stop offset="28%" stop-color="#E5C67E" />
+      <stop offset="54%" stop-color="#D6B067" />
+      <stop offset="82%" stop-color="#9A7334" />
+      <stop offset="100%" stop-color="#8F6A2E" />
+    </linearGradient>
+
+    <linearGradient id="brass-highlight" x1="230" y1="730" x2="540" y2="220" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F7E3A8" stop-opacity="0.15" />
+      <stop offset="55%" stop-color="#FFF2C6" stop-opacity="0.82" />
+      <stop offset="100%" stop-color="#FFF7DC" stop-opacity="0.95" />
+    </linearGradient>
+
+    <!-- Layer 3: Warm golden light beams & starburst -->
+    <linearGradient id="beam-in" x1="0" y1="532" x2="512" y2="532" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F6B94D" />
+      <stop offset="62%" stop-color="#FFD97C" />
+      <stop offset="100%" stop-color="#FFF7DC" />
+    </linearGradient>
+
+    <linearGradient id="beam-out" x1="512" y1="532" x2="1024" y2="187" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFF7DC" />
+      <stop offset="38%" stop-color="#FFD776" />
+      <stop offset="100%" stop-color="#F6B94D" />
+    </linearGradient>
+
+    <radialGradient id="core-burst-glow" cx="512" cy="532" r="118" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFDF5" stop-opacity="0.95" />
+      <stop offset="32%" stop-color="#FFE6A3" stop-opacity="0.62" />
+      <stop offset="68%" stop-color="#F6B94D" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#F6B94D" stop-opacity="0" />
+    </radialGradient>
+
+    <radialGradient id="seal-glow" cx="640" cy="446" r="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F6B94D" stop-opacity="0.45" />
+      <stop offset="100%" stop-color="#E2583E" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Filters with explicit userSpaceOnUse bounds so horizontal lines never clip -->
+    <filter id="prism-shadow-blur" filterUnits="userSpaceOnUse" x="140" y="690" width="744" height="180">
+      <feGaussianBlur stdDeviation="20" />
+    </filter>
+
+    <filter id="beam-glow" filterUnits="userSpaceOnUse" x="-300" y="-120" width="1680" height="1264">
+      <feGaussianBlur stdDeviation="16" />
+    </filter>
+
+    <filter id="star-glow" filterUnits="userSpaceOnUse" x="340" y="360" width="344" height="344">
+      <feGaussianBlur stdDeviation="10" />
+    </filter>
+  </defs>
+
+  <!-- 1. Deep Dusk-Indigo Karesansui Background (Full-bleed opaque square) -->
+  <g id="layer-bg">
+    <rect width="1024" height="1024" fill="url(#bg-indigo)" />
+    <rect width="1024" height="1024" fill="url(#bg-warm-halo)" />
+
+    <!-- 6 subtle concentric raked-sand ripples -->
+    <g fill="none" stroke="#8CA2C8" mask="url(#ripple-mask)">
+      <circle cx="512" cy="526" r="176" stroke-width="4.2" stroke-opacity="0.22" />
+      <circle cx="512" cy="526" r="246" stroke-width="4.0" stroke-opacity="0.20" />
+      <circle cx="512" cy="526" r="320" stroke-width="3.7" stroke-opacity="0.18" />
+      <circle cx="512" cy="526" r="398" stroke-width="3.4" stroke-opacity="0.165" />
+      <circle cx="512" cy="526" r="480" stroke-width="3.2" stroke-opacity="0.15" />
+      <circle cx="512" cy="526" r="566" stroke-width="3.0" stroke-opacity="0.14" />
+    </g>
+  </g>
+
+  <!-- Foreground subject group (scaled cleanly for maskable safe-zone export) -->
+  <g id="layer-subject">
+    <!-- 2. Brushed Brass & Jade-Glass Triangular Prism -->
+    <g id="layer-prism">
+      <!-- Soft grounded contact shadow -->
+      <ellipse cx="512" cy="774" rx="268" ry="30" fill="#070A16" opacity="0.62" filter="url(#prism-shadow-blur)" />
+
+      <!-- Three faceted crystal planes meeting at internal refraction apex (512, 532) -->
+      <polygon points="512,224 512,532 212,744" fill="url(#facet-lit)" />
+      <polygon points="512,224 812,744 512,532" fill="url(#facet-mid)" />
+      <polygon points="212,744 512,532 812,744" fill="url(#facet-shadow)" />
+
+      <!-- Specular facet highlight band across lit crystal face -->
+      <polygon points="512,246 410,418 512,532 342,652 246,720 492,258" fill="url(#facet-sheen)" />
+
+      <!-- Internal crystal ridge lines -->
+      <line x1="512" y1="236" x2="512" y2="532" stroke="#E8FFFA" stroke-width="4" stroke-opacity="0.52" />
+      <line x1="224" y1="736" x2="512" y2="532" stroke="#9BEAD9" stroke-width="3" stroke-opacity="0.28" />
+      <line x1="800" y1="736" x2="512" y2="532" stroke="#68C8B7" stroke-width="3" stroke-opacity="0.24" />
+
+      <!-- Inner bevel shadow between jade crystal and brass rim -->
+      <polygon
+        points="512,224 812,744 212,744"
+        fill="none"
+        stroke="#163F42"
+        stroke-width="34"
+        stroke-linejoin="round"
+        stroke-opacity="0.28"
+      />
+
+      <!-- Brushed brass gold outer frame -->
+      <polygon
+        points="512,224 812,744 212,744"
+        fill="none"
+        stroke="url(#brass-frame)"
+        stroke-width="26"
+        stroke-linejoin="round"
+      />
+
+      <!-- Subtle specular highlight on the upper-left brass bevel -->
+      <polyline
+        points="226,722 512,226 650,465"
+        fill="none"
+        stroke="url(#brass-highlight)"
+        stroke-width="5"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      />
+    </g>
+
+    <!-- 3. Warm Golden Refracted Light Beams & Crisp Starburst -->
+    <g id="layer-beam">
+      <!-- Outer soft golden bloom (extended beyond 1024 for seamless maskable scaling) -->
+      <g filter="url(#beam-glow)" stroke="#F6B94D" stroke-linecap="round" fill="none">
+        <line x1="-260" y1="532" x2="512" y2="532" stroke-width="46" stroke-opacity="0.46" />
+        <line x1="512" y1="532" x2="1308" y2="-5" stroke-width="48" stroke-opacity="0.52" />
+      </g>
+
+      <!-- Mid warm-gold silk beam -->
+      <line x1="-260" y1="532" x2="512" y2="532" stroke="url(#beam-in)" stroke-width="20" stroke-linecap="round" />
+      <line x1="512" y1="532" x2="1308" y2="-5" stroke="url(#beam-out)" stroke-width="22" stroke-linecap="round" />
+
+      <!-- Luminous warm-white inner core -->
+      <line x1="-260" y1="532" x2="512" y2="532" stroke="#FFF9E6" stroke-width="8.5" stroke-linecap="round" />
+      <line x1="512" y1="532" x2="1308" y2="-5" stroke="#FFF9E6" stroke-width="9.5" stroke-linecap="round" />
+
+      <!-- Central starburst halo & crisp four-point star -->
+      <circle cx="512" cy="532" r="118" fill="url(#core-burst-glow)" />
+      <path
+        d="M512 436 Q521 523 608 532 Q521 541 512 628 Q503 541 416 532 Q503 523 512 436 Z"
+        fill="#FFE7A8"
+        opacity="0.72"
+        filter="url(#star-glow)"
+      />
+      <path
+        d="M512 486 Q518 526 558 532 Q518 538 512 578 Q506 538 466 532 Q506 526 512 486 Z"
+        fill="#FFF6D6"
+        opacity="0.82"
+        transform="rotate(45 512 532)"
+      />
+      <path
+        d="M512 438 Q520 524 606 532 Q520 540 512 626 Q504 540 418 532 Q504 524 512 438 Z"
+        fill="#FFFDF6"
+      />
+      <circle cx="512" cy="532" r="15" fill="#FFFFFF" />
+    </g>
+
+    <!-- 4. Vermilion Double-Diamond Zen Seal at Right Exit Edge (640, 446) -->
+    <g id="layer-seal" transform="translate(640 446)">
+      <circle cx="0" cy="0" r="64" fill="url(#seal-glow)" />
+      <!-- Outer vermilion diamond with subtle brass rim -->
+      <polygon
+        points="0,-45 45,0 0,45 -45,0"
+        fill="#E2583E"
+        stroke="#F7E3A8"
+        stroke-width="5"
+        stroke-linejoin="round"
+      />
+      <!-- Inner double-diamond zen frame -->
+      <polygon
+        points="0,-27 27,0 0,27 -27,0"
+        fill="#C93F28"
+        stroke="#FFF4E2"
+        stroke-width="3.6"
+        stroke-linejoin="round"
+      />
+      <!-- Crisp warm-ivory center lozenge -->
+      <polygon points="0,-10 10,0 0,10 -10,0" fill="#FFF7E8" />
+    </g>
+  </g>
 </svg>
