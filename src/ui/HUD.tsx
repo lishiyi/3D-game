@@ -537,7 +537,7 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
         </div>
       )}
 
-      {/* Lazy-loaded 15-Level Chapter Picker Modal Sheet */}
+      {/* Lazy-loaded 20-Level Chapter Picker Modal Sheet */}
       {levelDrawerOpen && (
         <Suspense fallback={null}>
           <LazyLevelDrawerModal

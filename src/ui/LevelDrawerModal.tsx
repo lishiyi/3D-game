@@ -15,7 +15,8 @@ const LEVEL_CHAPTERS: ReadonlyArray<{
   { id: 'chapter-1', label: '第一章', title: '初窥光影', startIdx: 0, endIdx: 2 },
   { id: 'chapter-2', label: '第二章', title: '分流浮升', startIdx: 3, endIdx: 6 },
   { id: 'chapter-3', label: '第三章', title: '枯山纵深', startIdx: 7, endIdx: 9 },
-  { id: 'chapter-4', label: '第四章', title: '垂光秘境', startIdx: 10, endIdx: Number.POSITIVE_INFINITY },
+  { id: 'chapter-4', label: '第四章', title: '垂光秘境', startIdx: 10, endIdx: 14 },
+  { id: 'chapter-5', label: '第五章', title: '玄机巧构', startIdx: 15, endIdx: Number.POSITIVE_INFINITY },
 ];
 
 export interface LevelDrawerModalProps {

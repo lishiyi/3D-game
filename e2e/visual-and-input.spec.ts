@@ -161,10 +161,10 @@ test.beforeAll(() => {
   fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 });
 
-test('Case 1: deterministic full-level screenshots (L01-L15 initial, active & won) with pixel validation', async ({
+test('Case 1: deterministic full-level screenshots (L01-L20 initial, active & won) with pixel validation', async ({
   page,
 }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(240_000);
 
   const errors: string[] = [];
   page.on('console', (msg) => {
@@ -197,6 +197,11 @@ test('Case 1: deterministic full-level screenshots (L01-L15 initial, active & wo
     { id: 'level13', preset: 'iso-se', expectedMoves: 5 },
     { id: 'level14', preset: 'iso-se', expectedMoves: 6 },
     { id: 'level15', preset: 'iso-se', expectedMoves: 7 },
+    { id: 'level16', preset: 'iso-se', expectedMoves: 6 },
+    { id: 'level17', preset: 'iso-se', expectedMoves: 5 },
+    { id: 'level18', preset: 'iso-se', expectedMoves: 5 },
+    { id: 'level19', preset: 'iso-se', expectedMoves: 6 },
+    { id: 'level20', preset: 'iso-se', expectedMoves: 8 },
   ];
 
   for (const lvl of levels) {
@@ -262,8 +267,8 @@ test('Case 1: deterministic full-level screenshots (L01-L15 initial, active & wo
     const winDialog = page.getByRole('dialog', { name: '通关结算' });
     await expect(winDialog).toBeVisible({ timeout: 500 });
 
-    if (lvl.id === 'level15') {
-      await expect(winDialog).toContainText('全 15 关已通关');
+    if (lvl.id === 'level20') {
+      await expect(winDialog).toContainText('全 20 关已通关');
       await expect(winDialog.getByRole('button', { name: '返回选关' })).toBeVisible();
       await expect(winDialog.getByRole('button', { name: '下一关' })).toHaveCount(0);
     }
@@ -536,7 +541,7 @@ test('Case 4: level persistence + new version.json shows update capsule without 
   expect(errors).toEqual([]);
 });
 
-test('Case 5: 15-level 4-chapter drawer shows dynamic total stars, cleared count, 2-digit numbering, and switches to Chapter 4 finale', async ({
+test('Case 5: 20-level 5-chapter drawer shows dynamic total stars, cleared count, 2-digit numbering, and switches to Chapter 5 finale', async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -555,17 +560,19 @@ test('Case 5: 15-level 4-chapter drawer shows dynamic total stars, cleared count
   const levelDialog = page.getByRole('dialog', { name: '选择关卡' });
   await expect(levelDialog).toBeVisible();
 
-  // Verify dynamic total star counter (15 * 3 = 45), cleared counter (/ 15), and all 4 chapter headings
+  // Verify dynamic total star counter (20 * 3 = 60), cleared counter (/ 20), and all 5 chapter headings
   const totalStars = levelDialog.getByTestId('drawer-total-stars');
-  await expect(totalStars).toHaveText(/^★ \d+ \/ 45$/);
-  await expect(levelDialog.getByTestId('drawer-cleared-count')).toHaveText(/^已通 \d+ \/ 15$/);
+  await expect(totalStars).toHaveText(/^★ \d+ \/ 60$/);
+  await expect(levelDialog.getByTestId('drawer-cleared-count')).toHaveText(/^已通 \d+ \/ 20$/);
   await expect(levelDialog).toContainText('第一章');
   await expect(levelDialog).toContainText('第二章');
   await expect(levelDialog).toContainText('第三章');
   await expect(levelDialog).toContainText('第四章');
   await expect(levelDialog).toContainText('垂光秘境');
+  await expect(levelDialog).toContainText('第五章');
+  await expect(levelDialog).toContainText('玄机巧构');
 
-  // Verify two-digit numbering: "10 · 枯山幻境" and Chapter 4 finale "15 · 枯山通天塔"
+  // Verify two-digit numbering: "10 · 枯山幻境", "15 · 枯山通天塔", and Chapter 5 finale "20 · 双璧贯霄"
   const l10Option = levelDialog.getByTestId('level-option-level10');
   await l10Option.scrollIntoViewIfNeeded();
   await expect(l10Option).toContainText('10 · 枯山幻境');
@@ -575,10 +582,14 @@ test('Case 5: 15-level 4-chapter drawer shows dynamic total stars, cleared count
   await l15Option.scrollIntoViewIfNeeded();
   await expect(l15Option).toContainText('15 · 枯山通天塔');
 
-  // Click L15 and confirm level title renders properly
-  await l15Option.click();
+  const l20Option = levelDialog.getByTestId('level-option-level20');
+  await l20Option.scrollIntoViewIfNeeded();
+  await expect(l20Option).toContainText('20 · 双璧贯霄');
+
+  // Click L20 and confirm level title renders properly
+  await l20Option.click();
   await expect(levelDialog).toBeHidden();
-  await expect(page.getByRole('heading', { name: '枯山通天塔' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '双璧贯霄' })).toBeVisible();
   await expect(page.getByTestId('hud-moves')).toHaveText('0');
 
   expect(errors).toEqual([]);

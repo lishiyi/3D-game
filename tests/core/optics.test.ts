@@ -8,6 +8,7 @@ import {
   reflectVerticalPrism,
   resolveFixedPoint,
 } from '../../src/core/optics';
+import { canonicalStateKey } from '../../src/core/solver';
 import {
   MAX_FIXED_POINT_ROUNDS,
   type BeamDir,
@@ -924,5 +925,203 @@ describe('optics: reflection table, transparency, cycle guard, and resolution', 
     expect(preview.changedBridges).toEqual([
       { key: coordKey([2, 0, 1]), pos: [2, 0, 1], kind: 'light', nextActive: true },
     ]);
+  });
+
+  it('drops a destabilized y=3 block vertically through an extinguished y=2 lightBridge onto y=1 solid floor', () => {
+    // Block b1 rests at (2,3,1) on active y=2 lightBridge(2,2,1), sustained by y=3 beam from eTop -> pTop(1,3,1).
+    // Rotating pTop cuts the y=3 beam, turning (2,2,1) virtual: b1 must pass through (2,2,1) and land at (2,1,1),
+    // intercepting y=1 beam eBot (firing S along x=2) -> condensing shadowBridge(2,0,2).
+    const trapdoorLevel: LevelDefinition = {
+      id: 'test-trapdoor-drop',
+      name: 'Trapdoor Drop',
+      gridSize: [5, 4, 4],
+      expectedMinMoves: 1,
+      parMoves: 1,
+      tiles: [
+        { pos: [2, 0, 0], type: 'solid' },
+        { pos: [2, 0, 1], type: 'solid' },
+        { pos: [2, 0, 2], type: 'shadowBridge' },
+        { pos: [2, 0, 3], type: 'solid' },
+        { pos: [1, 0, 0], type: 'solid' },
+        { pos: [1, 1, 0], type: 'solid' },
+        { pos: [1, 2, 0], type: 'solid' },
+        { pos: [1, 0, 1], type: 'solid' },
+        { pos: [1, 1, 1], type: 'solid' },
+        { pos: [1, 2, 1], type: 'solid' },
+        { pos: [1, 0, 2], type: 'solid' },
+        { pos: [1, 1, 2], type: 'solid' },
+        { pos: [1, 2, 2], type: 'solid' },
+        { pos: [2, 2, 1], type: 'lightBridge' },
+      ],
+      emitters: [
+        { id: 'eTop', pos: [1, 3, 0], dir: 'S' },
+        { id: 'eBot', pos: [2, 1, 0], dir: 'S' },
+      ],
+      prisms: [{ id: 'pTop', pos: [1, 3, 1], facing: 0 }], // NE: S -> E lights (2,3,1)
+      blocks: [{ id: 'b1', pos: [2, 3, 1] }],
+      playerStart: [1, 3, 2],
+      goal: [2, 1, 3],
+    };
+
+    const s0 = initState(trapdoorLevel);
+    const w0 = deriveWorld(trapdoorLevel, s0);
+    expect(s0.blocks[0]?.pos).toEqual([2, 3, 1]);
+    expect(w0.activeBridges.has(coordKey([2, 2, 1]))).toBe(true);
+    expect(w0.activeBridges.has(coordKey([2, 0, 2]))).toBe(false);
+
+    // Rotate pTop: NE(0) -> ES(1) blocks S beam -> y=2 lightBridge extinguishes -> b1 falls through y=2 to (2,1,1)
+    const res = applyAction(trapdoorLevel, s0, {
+      type: 'rotatePrism',
+      prismId: 'pTop',
+      standPos: [1, 3, 2],
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.state.blocks[0]?.pos).toEqual([2, 1, 1]);
+    expect(res.world.activeBridges.has(coordKey([2, 2, 1]))).toBe(false);
+    expect(res.world.litCoords.has(coordKey([2, 1, 2]))).toBe(false);
+    expect(res.world.activeBridges.has(coordKey([2, 0, 2]))).toBe(true);
+  });
+
+  it('rolls back with COLLISION_OR_OCCUPIED when extinguishing a y=2 lightBridge would rest a block inside the virtual bridge cell', () => {
+    const blockedTrapdoorLevel: LevelDefinition = {
+      id: 'test-trapdoor-blocked',
+      name: 'Trapdoor Blocked',
+      gridSize: [5, 4, 3],
+      expectedMinMoves: 1,
+      parMoves: 1,
+      tiles: [
+        { pos: [1, 0, 0], type: 'solid' },
+        { pos: [1, 1, 0], type: 'solid' },
+        { pos: [1, 2, 0], type: 'solid' },
+        { pos: [1, 0, 1], type: 'solid' },
+        { pos: [1, 1, 1], type: 'solid' },
+        { pos: [1, 2, 1], type: 'solid' },
+        { pos: [1, 0, 2], type: 'solid' },
+        { pos: [1, 1, 2], type: 'solid' },
+        { pos: [1, 2, 2], type: 'solid' },
+        { pos: [2, 1, 1], type: 'solid' }, // solid directly beneath y=2 lightBridge -> would force rest inside (2,2,1)
+        { pos: [2, 2, 1], type: 'lightBridge' },
+        { pos: [4, 0, 1], type: 'solid' },
+      ],
+      emitters: [{ id: 'eTop', pos: [1, 3, 0], dir: 'S' }],
+      prisms: [{ id: 'pTop', pos: [1, 3, 1], facing: 0 }],
+      blocks: [{ id: 'b1', pos: [2, 3, 1] }],
+      playerStart: [1, 3, 2],
+      goal: [4, 1, 1],
+    };
+
+    const s0 = initState(blockedTrapdoorLevel);
+    const res = applyAction(blockedTrapdoorLevel, s0, {
+      type: 'rotatePrism',
+      prismId: 'pTop',
+      standPos: [1, 3, 2],
+    });
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.reason).toBe('COLLISION_OR_OCCUPIED');
+      expect(res.state.blocks[0]?.pos).toEqual([2, 3, 1]);
+      expect(res.state.prismFacings['pTop']).toBe(0);
+      expect(res.state.moves).toBe(0);
+    }
+  });
+
+  it('handles dual inkstone independent pushing/falling, anti-stacking rollback, and canonicalStateKey deduplication', () => {
+    const dualLevel: LevelDefinition = {
+      id: 'test-dual-inkstones',
+      name: 'Dual Inkstones',
+      gridSize: [6, 3, 3],
+      expectedMinMoves: 1,
+      parMoves: 1,
+      tiles: [
+        // y=0 floor everywhere
+        ...makeFlatFloor(6, 3, 0),
+        // Raised y=1 ledge at x=1..2, z=1 so upper block can drop onto x=3, y=1, z=1
+        { pos: [1, 1, 1], type: 'solid' },
+        { pos: [2, 1, 1], type: 'solid' },
+      ],
+      emitters: [],
+      prisms: [],
+      blocks: [
+        { id: 'b1', pos: [2, 2, 1] }, // upper block on ledge
+        { id: 'b2', pos: [3, 1, 1] }, // lower block directly beneath drop cell (3,2,1)
+      ],
+      playerStart: [1, 2, 1],
+      goal: [5, 1, 2],
+    };
+
+    const s0 = initState(dualLevel);
+
+    // 1. Pushing upper b1 East off ledge onto occupied (3,1,1) where b2 sits -> COLLISION_OR_OCCUPIED rollback
+    const dropOnBlock = applyAction(dualLevel, s0, {
+      type: 'pushBlock',
+      blockId: 'b1',
+      dir: 'E',
+    });
+    expect(dropOnBlock.ok).toBe(false);
+    if (!dropOnBlock.ok) {
+      expect(dropOnBlock.reason).toBe('COLLISION_OR_OCCUPIED');
+      expect(dropOnBlock.state.blocks.find((b) => b.id === 'b1')?.pos).toEqual([2, 2, 1]);
+      expect(dropOnBlock.state.blocks.find((b) => b.id === 'b2')?.pos).toEqual([3, 1, 1]);
+    }
+
+    // 2. Move b2 aside South first, verify independent drop and horizontal anti-overlap collision
+    const twinFlatLevel: LevelDefinition = {
+      ...dualLevel,
+      id: 'test-dual-flat',
+      gridSize: [6, 3, 4],
+      tiles: [
+        ...makeFlatFloor(6, 4, 0),
+        { pos: [1, 1, 1], type: 'solid' },
+        { pos: [2, 1, 1], type: 'solid' },
+        { pos: [1, 1, 2], type: 'stair', climbDir: 'N' },
+      ],
+      playerStart: [3, 1, 0],
+    };
+    const tf0 = initState(twinFlatLevel);
+    // Push b2 South from (3,1,1) to (3,1,2)
+    const pushB2 = applyAction(twinFlatLevel, tf0, {
+      type: 'pushBlock',
+      blockId: 'b2',
+      dir: 'S',
+    });
+    expect(pushB2.ok).toBe(true);
+    if (!pushB2.ok) return;
+    expect(pushB2.state.blocks.find((b) => b.id === 'b2')?.pos).toEqual([3, 1, 2]);
+
+    // Climb stair and push b1 East off ledge -> drops cleanly to (3,1,1) beside b2 at (3,1,2)
+    const dropB1 = applyAction(twinFlatLevel, pushB2.state, {
+      type: 'pushBlock',
+      blockId: 'b1',
+      dir: 'E',
+    });
+    expect(dropB1.ok).toBe(true);
+    if (!dropB1.ok) return;
+    expect(dropB1.state.blocks.find((b) => b.id === 'b1')?.pos).toEqual([3, 1, 1]);
+    expect(dropB1.state.blocks.find((b) => b.id === 'b2')?.pos).toEqual([3, 1, 2]);
+
+    // Attempting to push b1 South into b2 at (3,1,2) must reject with COLLISION_OR_OCCUPIED
+    const collideHoriz = applyAction(twinFlatLevel, dropB1.state, {
+      type: 'pushBlock',
+      blockId: 'b1',
+      dir: 'S',
+    });
+    expect(collideHoriz.ok).toBe(false);
+    if (!collideHoriz.ok) {
+      expect(collideHoriz.reason).toBe('COLLISION_OR_OCCUPIED');
+    }
+
+    // 3. canonicalStateKey must sort block coordinates identically when b1 & b2 positions are swapped
+    const reachable = new Set<string>([coordKey([0, 1, 0])]);
+    const swappedState = {
+      ...dropB1.state,
+      blocks: [
+        { id: 'b1', pos: [3, 1, 2] as [number, number, number] },
+        { id: 'b2', pos: [3, 1, 1] as [number, number, number] },
+      ],
+    };
+    expect(canonicalStateKey(twinFlatLevel, dropB1.state, reachable)).toBe(
+      canonicalStateKey(twinFlatLevel, swappedState, reachable),
+    );
   });
 });

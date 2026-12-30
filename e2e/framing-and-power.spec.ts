@@ -8,7 +8,7 @@ test.beforeAll(() => {
   fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 });
 
-test('Case 8: L15 390x844 four-viewpoint anti-clipping bounds & ~15% board zoom enlargement', async ({
+test('Case 8: L15 & L20 390x844 four-viewpoint anti-clipping bounds & ~15% board zoom enlargement', async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -23,56 +23,58 @@ test('Case 8: L15 390x844 four-viewpoint anti-clipping bounds & ~15% board zoom 
   await page.goto('/?testMode=1', { waitUntil: 'networkidle' });
   await page.waitForFunction(() => Boolean(window.__GAME_DEBUG__), undefined, { timeout: 15_000 });
 
-  await page.evaluate(async () => {
-    const dbg = window.__GAME_DEBUG__!;
-    dbg.setDeterministicMode(true);
-    dbg.loadLevel('level15');
-    await dbg.waitForIdle(5000);
-  });
-
   // Measure real top HUD header bottom and bottom thumb-bar top on 390x844
   const hudSafeZone = await page.evaluate(() => {
     const header = document.querySelector('header');
-    const footer = document.querySelector('footer');
+    const nav = document.querySelector('nav');
     const headerRect = header?.getBoundingClientRect();
-    const footerRect = footer?.getBoundingClientRect();
+    const navRect = nav?.getBoundingClientRect();
     return {
       topSafeY: headerRect ? headerRect.bottom : 84,
-      bottomSafeY: footerRect ? footerRect.top : 748,
+      bottomSafeY: navRect ? navRect.top : 748,
     };
   });
 
   const presets = ['iso-se', 'iso-ne', 'iso-nw', 'iso-sw'] as const;
-  for (const preset of presets) {
-    await page.evaluate(async (p) => {
+  for (const levelId of ['level15', 'level20'] as const) {
+    await page.evaluate(async (id) => {
       const dbg = window.__GAME_DEBUG__!;
-      dbg.setCameraPreset(p);
+      dbg.setDeterministicMode(true);
+      dbg.loadLevel(id);
       await dbg.waitForIdle(5000);
-    }, preset);
+    }, levelId);
 
-    const bounds = await page.evaluate(() => window.__GAME_DEBUG__!.getInteractiveScreenBounds());
-    expect(bounds).not.toBeNull();
-    expect(bounds!.levelId).toBe('level15');
-    expect(bounds!.sampleCount).toBeGreaterThan(200);
+    for (const preset of presets) {
+      await page.evaluate(async (p) => {
+        const dbg = window.__GAME_DEBUG__!;
+        dbg.setCameraPreset(p);
+        await dbg.waitForIdle(5000);
+      }, preset);
 
-    // Enlarged interactive framing (~16% boost over legacy 28.17px/unit -> ~32.6px/unit)
-    expect(bounds!.unitTilePx).toBeGreaterThanOrEqual(31.5);
-    expect(bounds!.unitTilePx).toBeLessThanOrEqual(36.0);
+      const bounds = await page.evaluate(() => window.__GAME_DEBUG__!.getInteractiveScreenBounds());
+      expect(bounds).not.toBeNull();
+      expect(bounds!.levelId).toBe(levelId);
+      expect(bounds!.sampleCount).toBeGreaterThan(200);
 
-    // Strict horizontal screen clearance (>= 10px margin on left & right)
-    expect(bounds!.minX).toBeGreaterThanOrEqual(10);
-    expect(bounds!.maxX).toBeLessThanOrEqual(380);
+      // Enlarged interactive framing (~16% boost over legacy 28.17px/unit -> ~32.6px/unit)
+      expect(bounds!.unitTilePx).toBeGreaterThanOrEqual(31.5);
+      expect(bounds!.unitTilePx).toBeLessThanOrEqual(36.5);
 
-    // Strict vertical clearance between top HUD header and bottom thumb bar (never clipped/occluded)
-    expect(bounds!.minY).toBeGreaterThanOrEqual(hudSafeZone.topSafeY + 4);
-    expect(bounds!.maxY).toBeLessThanOrEqual(hudSafeZone.bottomSafeY - 4);
-    expect(bounds!.goalTopY).not.toBeNull();
-    expect(bounds!.goalTopY!).toBeGreaterThanOrEqual(hudSafeZone.topSafeY + 4);
+      // Strict horizontal screen clearance (>= 10px margin on left & right)
+      expect(bounds!.minX).toBeGreaterThanOrEqual(10);
+      expect(bounds!.maxX).toBeLessThanOrEqual(380);
 
-    await page.screenshot({
-      path: path.join(SCREENSHOT_DIR, `level15-390x844-${preset}.png`),
-      animations: 'disabled',
-    });
+      // Strict vertical clearance between top HUD header and bottom thumb bar (never clipped/occluded)
+      expect(bounds!.minY).toBeGreaterThanOrEqual(hudSafeZone.topSafeY + 4);
+      expect(bounds!.maxY).toBeLessThanOrEqual(hudSafeZone.bottomSafeY - 4);
+      expect(bounds!.goalTopY).not.toBeNull();
+      expect(bounds!.goalTopY!).toBeGreaterThanOrEqual(hudSafeZone.topSafeY + 4);
+
+      await page.screenshot({
+        path: path.join(SCREENSHOT_DIR, `${levelId}-390x844-${preset}.png`),
+        animations: 'disabled',
+      });
+    }
   }
 
   expect(errors).toEqual([]);

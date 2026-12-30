@@ -74,7 +74,7 @@ describe('Interactive-only camera framing & L15 enlargement', () => {
     expect(ratio).toBeLessThanOrEqual(1.19);
   });
 
-  it('keeps all 15 levels inside 390x844 and 1024x768 safe bounds across all 4 isometric views', () => {
+  it('keeps all 20 levels inside 390x844 and 1024x768 safe bounds across all 4 isometric views', () => {
     for (let i = 0; i < LEVELS.length; i += 1) {
       for (const az of PRESET_AZIMUTHS) {
         const portrait = projectAllInteractiveBounds(i, az, 390, 844);

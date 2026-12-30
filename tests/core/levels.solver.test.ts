@@ -636,4 +636,231 @@ describe('levels & solver gate', () => {
       expect(calcStars(replay.finalState.moves, l15.parMoves)).toBe(3);
     });
   });
+
+  describe('L16 Descending Stone (raised lightLift lowers block to y=1 + decoy dead-end pit)', () => {
+    const l16 = LEVELS.find((l) => l.id === 'level16')!;
+
+    it('pushes b1 onto raised lightLift(3,0,2), lowers it to y=1 via p1, and solves in 6 optimal moves', () => {
+      const s0 = initState(l16);
+      expect(s0.liftStates[coordKey([3, 0, 2])]).toBe(true);
+
+      // 1-2. Push b1 East twice from (1,2,2) onto raised lift top (3,2,2)
+      let state = s0;
+      for (let i = 0; i < 2; i++) {
+        const res = applyAction(l16, state, { type: 'pushBlock', blockId: 'b1', dir: 'E' });
+        expect(res.ok).toBe(true);
+        if (!res.ok) return;
+        state = res.state;
+      }
+      expect(state.blocks[0]?.pos).toEqual([3, 2, 2]);
+
+      // 3. Cut p1 from North side -> lift lowers b1 cleanly from (3,2,2) to (3,1,2)
+      const cutRes = applyAction(l16, state, {
+        type: 'rotatePrism',
+        prismId: 'p1',
+        standPos: [4, 1, 0],
+      });
+      expect(cutRes.ok).toBe(true);
+      if (!cutRes.ok) return;
+      state = cutRes.state;
+      expect(state.liftStates[coordKey([3, 0, 2])]).toBe(false);
+      expect(state.blocks[0]?.pos).toEqual([3, 1, 2]);
+
+      // 4-6. Push b1 South 3 times into y=1 beam (3,1,5) -> condenses shadowBridge(5,0,5)
+      for (let i = 0; i < 3; i++) {
+        const res = applyAction(l16, state, { type: 'pushBlock', blockId: 'b1', dir: 'S' });
+        expect(res.ok).toBe(true);
+        if (!res.ok) return;
+        state = res.state;
+      }
+      expect(state.blocks[0]?.pos).toEqual([3, 1, 5]);
+      expect(deriveWorld(l16, state).activeBridges.has(coordKey([5, 0, 5]))).toBe(true);
+
+      const win = applyAction(l16, state, { type: 'move', target: l16.goal });
+      expect(win.ok).toBe(true);
+      if (win.ok) {
+        expect(win.state.isWon).toBe(true);
+        expect(win.state.moves).toBe(6);
+        expect(calcStars(win.state.moves, l16.parMoves)).toBe(3);
+      }
+    });
+
+    it('detects pushing b1 North into decoy dead-end pit (1,1,0) as status "unsolvable"', () => {
+      const n1 = applyAction(l16, initState(l16), { type: 'pushBlock', blockId: 'b1', dir: 'N' });
+      expect(n1.ok).toBe(true);
+      if (!n1.ok) return;
+      const n2 = applyAction(l16, n1.state, { type: 'pushBlock', blockId: 'b1', dir: 'N' });
+      expect(n2.ok).toBe(true);
+      if (!n2.ok) return;
+      expect(n2.state.blocks[0]?.pos).toEqual([1, 1, 0]);
+      expect(solveFromState(l16, n2.state).status).toBe('unsolvable');
+    });
+  });
+
+  describe('L17 Trapdoor Drop (y=3 block falls through extinguished y=2 lightBridge into sealed y=1 corridor)', () => {
+    const l17 = LEVELS.find((l) => l.id === 'level17')!;
+
+    it('lights y=2 bridge, moves b1 onto (3,3,2), then extinguishes bridge to drop b1 into (3,1,2) in 5 moves', () => {
+      let state = initState(l17);
+      // 1-2. Align p1 & vpUp to materialize y=2 lightBridges (3,2,1) & (3,2,2)
+      let res = applyAction(l17, state, { type: 'rotatePrism', prismId: 'p1' });
+      expect(res.ok).toBe(true);
+      if (!res.ok) return;
+      state = res.state;
+      res = applyAction(l17, state, { type: 'rotateVerticalPrism', verticalPrismId: 'vpUp' });
+      expect(res.ok).toBe(true);
+      if (!res.ok) return;
+      state = res.state;
+      expect(res.world.activeBridges.has(coordKey([3, 2, 2]))).toBe(true);
+
+      // 3-4. Climb to y=3 and push b1 onto active y=2 trapdoor at (3,3,2)
+      for (const dir of ['E', 'S'] as const) {
+        res = applyAction(l17, state, { type: 'pushBlock', blockId: 'b1', dir });
+        expect(res.ok).toBe(true);
+        if (!res.ok) return;
+        state = res.state;
+      }
+      expect(state.blocks[0]?.pos).toEqual([3, 3, 2]);
+
+      // 5. Return downstairs and rotate p1 -> extinguishes (3,2,2) -> b1 drops through y=2 to sealed corridor (3,1,2)
+      res = applyAction(l17, state, { type: 'rotatePrism', prismId: 'p1' });
+      expect(res.ok).toBe(true);
+      if (!res.ok) return;
+      state = res.state;
+      expect(state.blocks[0]?.pos).toEqual([3, 1, 2]);
+      expect(res.world.activeBridges.has(coordKey([3, 2, 2]))).toBe(false);
+      expect(res.world.activeBridges.has(coordKey([5, 0, 2]))).toBe(true);
+
+      const win = applyAction(l17, state, { type: 'move', target: l17.goal });
+      expect(win.ok).toBe(true);
+      if (win.ok) {
+        expect(win.state.isWon).toBe(true);
+        expect(win.state.moves).toBe(5);
+        expect(calcStars(win.state.moves, l17.parMoves)).toBe(3);
+      }
+    });
+  });
+
+  describe('L18 Converging Rays (T-splitter 1-to-2 split transitioning to side-wing single output)', () => {
+    const l18 = LEVELS.find((l) => l.id === 'level18')!;
+
+    it('transitions s1 from facing 0 (1-to-2 split from eA) to facing 2 (side-wing single output from eB) in 5 moves', () => {
+      const s0 = initState(l18);
+      const w0 = deriveWorld(l18, s0);
+      // Initially s1 faces 0 (N): 1-to-2 split lights both West & East lightBridges while dissolving shadowBridge(5,0,2)
+      expect(s0.splitterFacings['s1']).toBe(0);
+      expect(w0.activeBridges.has(coordKey([2, 0, 2]))).toBe(true);
+      expect(w0.activeBridges.has(coordKey([6, 0, 2]))).toBe(true);
+      expect(w0.activeBridges.has(coordKey([5, 0, 2]))).toBe(false);
+
+      const solved = solveLevel(l18);
+      expect(solved.status).toBe('solvable');
+      expect(solved.minInteractions).toBe(5);
+      const steps = solved.steps!;
+      expect(steps.filter((s) => s.type === 'rotateSplitter' && s.splitterId === 's1').length).toBe(
+        2,
+      );
+
+      const replay = replaySolution(l18, s0, steps);
+      expect(replay.ok).toBe(true);
+      if (!replay.ok) return;
+      // Final s1 facing 2 (S): blocks eA, catches eB via West wing -> single S output into vertical shaft
+      expect(replay.finalState.splitterFacings['s1']).toBe(2);
+      const finalWorld = deriveWorld(l18, replay.finalState);
+      expect(finalWorld.activeBridges.has(coordKey([5, 0, 2]))).toBe(true);
+      expect(finalWorld.activeBridges.has(coordKey([6, 1, 0]))).toBe(true);
+      expect(finalWorld.beams.some((b) => b.dir === 'U')).toBe(true);
+      expect(calcStars(replay.finalState.moves, l18.parMoves)).toBe(3);
+    });
+  });
+
+  describe('L19 Twin Dais Relay (mutually exclusive West horizontal lift & East -Y vertical lift)', () => {
+    const l19 = LEVELS.find((l) => l.id === 'level19')!;
+
+    it('rides transparent player up East -Y vertical lift(5,0,4) to y=2 in 6 optimal moves', () => {
+      const solved = solveLevel(l19);
+      expect(solved.status).toBe('solvable');
+      expect(solved.minInteractions).toBe(6);
+
+      const replay = replaySolution(l19, initState(l19), solved.steps!);
+      expect(replay.ok).toBe(true);
+      if (!replay.ok) return;
+      expect(replay.finalState.isWon).toBe(true);
+      expect(replay.finalState.moves).toBe(6);
+      expect(replay.finalState.liftStates[coordKey([2, 0, 3])]).toBe(false);
+      expect(replay.finalState.liftStates[coordKey([5, 0, 4])]).toBe(true);
+      expect(replay.finalState.blocks[0]?.pos).toEqual([2, 2, 2]);
+      const finalWorld = deriveWorld(l19, replay.finalState);
+      expect(finalWorld.beams.some((b) => b.dir === 'D')).toBe(true);
+      expect(finalWorld.activeBridges.has(coordKey([6, 1, 5]))).toBe(true);
+      expect(calcStars(replay.finalState.moves, l19.parMoves)).toBe(3);
+    });
+
+    it('rolls back with OSCILLATION_LIMIT when attempting to raise b1 on East -Y vertical lift(5,0,4)', () => {
+      let state = initState(l19);
+      // Push b1 from (3,1,5) -> E(4,1,5) -> N(4,1,4) -> E(5,1,4) onto low East -Y lift
+      for (const dir of ['E', 'N', 'E'] as const) {
+        const res = applyAction(l19, state, { type: 'pushBlock', blockId: 'b1', dir });
+        expect(res.ok).toBe(true);
+        if (!res.ok) return;
+        state = res.state;
+      }
+      expect(state.blocks[0]?.pos).toEqual([5, 1, 4]);
+
+      // Rotate p1: 2 -> 3 (West lift) succeeds; 3 -> 0 (East -Y lift with b1 aboard) -> OSCILLATION_LIMIT rollback
+      const rot1 = applyAction(l19, state, {
+        type: 'rotatePrism',
+        prismId: 'p1',
+        standPos: [4, 1, 3],
+      });
+      expect(rot1.ok).toBe(true);
+      if (!rot1.ok) return;
+
+      const osc = applyAction(l19, rot1.state, {
+        type: 'rotatePrism',
+        prismId: 'p1',
+        standPos: [4, 1, 3],
+      });
+      expect(osc.ok).toBe(false);
+      if (!osc.ok) {
+        expect(osc.reason).toBe('OSCILLATION_LIMIT');
+        expect(osc.state.blocks[0]?.pos).toEqual([5, 1, 4]);
+      }
+    });
+  });
+
+  describe('L20 Twin Inkstones Pagoda (dual-block 3-story finale under 200ms BFS)', () => {
+    const l20 = LEVELS.find((l) => l.id === 'level20')!;
+
+    it('uses both inkstones across y=1/y=2/y=3 to reach y=3 Torii summit in 8 moves under 200ms', () => {
+      expect(l20.blocks.length).toBe(2);
+      expect(l20.goal[1]).toBe(3);
+
+      const t0 = performance.now();
+      const solved = solveLevel(l20);
+      const elapsedMs = performance.now() - t0;
+      expect(elapsedMs).toBeLessThan(200);
+      expect(solved.status).toBe('solvable');
+      expect(solved.minInteractions).toBe(8);
+
+      const steps = solved.steps!;
+      expect(steps.some((s) => s.type === 'pushBlock' && s.blockId === 'b1')).toBe(true);
+      expect(steps.some((s) => s.type === 'pushBlock' && s.blockId === 'b2')).toBe(true);
+      expect(steps.some((s) => s.type === 'rotateSplitter' && s.splitterId === 's1')).toBe(true);
+      expect(steps.some((s) => s.type === 'rotatePrism' && s.prismId === 'p1')).toBe(true);
+
+      const replay = replaySolution(l20, initState(l20), steps);
+      expect(replay.ok).toBe(true);
+      if (!replay.ok) return;
+      expect(replay.finalState.isWon).toBe(true);
+      expect(replay.finalState.moves).toBe(8);
+      expect(replay.finalState.playerPos).toEqual([7, 3, 0]);
+      const finalWorld = deriveWorld(l20, replay.finalState);
+      expect(finalWorld.activeBridges.has(coordKey([5, 0, 2]))).toBe(true);
+      expect(finalWorld.activeBridges.has(coordKey([3, 0, 1]))).toBe(true);
+      expect(finalWorld.activeBridges.has(coordKey([2, 2, 0]))).toBe(true);
+      expect(finalWorld.activeBridges.has(coordKey([7, 2, 1]))).toBe(true);
+      expect(calcStars(replay.finalState.moves, l20.parMoves)).toBe(3);
+    });
+  });
 });
