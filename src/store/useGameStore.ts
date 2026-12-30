@@ -1,6 +1,14 @@
 import { create } from 'zustand';
 import { applyAction, calcStars, deriveWorld, initState } from '../core/engine';
-import { cloneCoord, cloneGameState, coordEquals, coordKey, DIR_VECTORS, stepCoord } from '../core/grid';
+import {
+  cloneCoord,
+  cloneGameState,
+  coordEquals,
+  coordKey,
+  DIR_VECTORS,
+  isMirrorBlockKind,
+  stepCoord,
+} from '../core/grid';
 import { previewNextRotation } from '../core/optics';
 import {
   computeReachable,
@@ -137,6 +145,7 @@ export interface BlockAnim {
   mid?: Coord3D;
   to: Coord3D;
   isLiftCarry?: boolean;
+  isMirror?: boolean;
 }
 
 export interface ActiveAnimation {
@@ -358,7 +367,8 @@ function triggerActionSfx(
     const hasDrop = blockAnims.some(
       (b) => b.mid !== undefined || (!b.isLiftCarry && b.to[1] < b.from[1]),
     );
-    playPushBlock(hasDrop);
+    const hasMirror = blockAnims.some((b) => Boolean(b.isMirror));
+    playPushBlock(hasDrop, hasMirror);
   }
 
   let lightOn = false;
@@ -464,6 +474,7 @@ function buildBlockAnims(
       mid,
       to: cloneCoord(nextB.pos),
       isLiftCarry,
+      isMirror: isMirrorBlockKind(nextB.kind),
     });
   }
   return anims;

@@ -6,8 +6,9 @@ import {
   initState,
   validateLevel,
 } from '../../src/core/engine';
+import { coordKey } from '../../src/core/grid';
 import { computeReachable } from '../../src/core/pathfinding';
-import { replaySolution, solveLevel } from '../../src/core/solver';
+import { canonicalStateKey, replaySolution, solveLevel } from '../../src/core/solver';
 import { TWO_STAR_MARGIN, type LevelDefinition } from '../../src/core/types';
 import { LEVELS } from '../../src/levels';
 import { useGameStore } from '../../src/store/useGameStore';
@@ -486,5 +487,167 @@ describe('engine: stairs, virtual bridges, stay push, cut-bridge solver, validat
     expect(useGameStore.getState().state.verticalPrismFacings['vp1']).toBe(2);
     expect(useGameStore.getState().state.moves).toBe(0);
     expect(useGameStore.getState().undoStack.length).toBe(0);
+  });
+
+  it('distinguishes heterogeneous blocks in canonicalStateKey while deduplicating identical kinds', () => {
+    const level: LevelDefinition = {
+      id: 'heterogeneous-canonical-key',
+      name: 'Heterogeneous Key',
+      gridSize: [5, 3, 4],
+      expectedMinMoves: 0,
+      parMoves: 0,
+      tiles: Array.from({ length: 5 }, (_, x) =>
+        Array.from({ length: 4 }, (_, z) => ({
+          pos: [x, 0, z] as [number, number, number],
+          type: 'solid' as const,
+        })),
+      ).flat(),
+      emitters: [],
+      prisms: [],
+      blocks: [
+        { id: 'b1', pos: [1, 1, 1] },
+        { id: 'm1', pos: [2, 1, 1], kind: 'mirrorSlash' },
+        { id: 'm2', pos: [3, 1, 1], kind: 'mirrorBackslash' },
+      ],
+      playerStart: [0, 1, 0],
+      goal: [4, 1, 3],
+    };
+
+    const sBase = initState(level);
+    const reachable = new Set<string>([coordKey([0, 1, 0])]);
+
+    // Swapping inkstone b1 with mirrorSlash m1 MUST produce a distinct canonical key
+    const swappedInkAndSlash = {
+      ...sBase,
+      blocks: [
+        { id: 'b1', pos: [2, 1, 1] as [number, number, number] },
+        { id: 'm1', pos: [1, 1, 1] as [number, number, number], kind: 'mirrorSlash' as const },
+        { id: 'm2', pos: [3, 1, 1] as [number, number, number], kind: 'mirrorBackslash' as const },
+      ],
+    };
+    expect(canonicalStateKey(level, sBase, reachable)).not.toBe(
+      canonicalStateKey(level, swappedInkAndSlash, reachable),
+    );
+
+    // Swapping mirrorSlash m1 with mirrorBackslash m2 MUST also produce a distinct canonical key
+    const swappedSlashAndBackslash = {
+      ...sBase,
+      blocks: [
+        { id: 'b1', pos: [1, 1, 1] as [number, number, number] },
+        { id: 'm1', pos: [3, 1, 1] as [number, number, number], kind: 'mirrorSlash' as const },
+        { id: 'm2', pos: [2, 1, 1] as [number, number, number], kind: 'mirrorBackslash' as const },
+      ],
+    };
+    expect(canonicalStateKey(level, sBase, reachable)).not.toBe(
+      canonicalStateKey(level, swappedSlashAndBackslash, reachable),
+    );
+
+    // Two identical mirrorSlash blocks swapped MUST still deduplicate to the same canonical key
+    const twinSlashStateA = {
+      ...sBase,
+      blocks: [
+        { id: 'm1', pos: [1, 1, 1] as [number, number, number], kind: 'mirrorSlash' as const },
+        { id: 'm2', pos: [2, 1, 1] as [number, number, number], kind: 'mirrorSlash' as const },
+      ],
+    };
+    const twinSlashStateB = {
+      ...sBase,
+      blocks: [
+        { id: 'm1', pos: [2, 1, 1] as [number, number, number], kind: 'mirrorSlash' as const },
+        { id: 'm2', pos: [1, 1, 1] as [number, number, number], kind: 'mirrorSlash' as const },
+      ],
+    };
+    expect(canonicalStateKey(level, twinSlashStateA, reachable)).toBe(
+      canonicalStateKey(level, twinSlashStateB, reachable),
+    );
+  });
+
+  it('supports Mirror Block gravity drop, lightLift carry, rollback, and pre-pathfinding Undo', () => {
+    const physicsLevel: LevelDefinition = {
+      id: 'mirror-physics',
+      name: 'Mirror Physics',
+      gridSize: [5, 4, 4],
+      expectedMinMoves: 1,
+      parMoves: 1,
+      tiles: [
+        // y=0 floor + lightLift at (2,0,2)
+        { pos: [0, 0, 1], type: 'solid' },
+        { pos: [1, 0, 1], type: 'solid' },
+        { pos: [2, 0, 1], type: 'solid' },
+        { pos: [2, 0, 2], type: 'lightLift' },
+        { pos: [3, 0, 1], type: 'solid' },
+        { pos: [4, 0, 1], type: 'solid' },
+        // y=1 raised ledge for player & mirror block drop
+        { pos: [0, 1, 1], type: 'solid' },
+        { pos: [1, 1, 1], type: 'solid' },
+        // y=0 emitter & prism row feeding lightLift(2,0,2) from East
+        { pos: [4, 0, 2], type: 'solid' },
+        { pos: [4, 0, 3], type: 'solid' },
+        { pos: [3, 0, 2], type: 'solid' },
+        { pos: [2, 0, 0], type: 'solid' },
+      ],
+      emitters: [{ id: 'e1', pos: [4, 1, 3], dir: 'N' }],
+      // p1 at (4,1,2): facing 1 (ES) blocks N -> rotate -> 2 (SW: N->W) lights lift(2,0,2)
+      prisms: [{ id: 'p1', pos: [4, 1, 2], facing: 1 }],
+      blocks: [{ id: 'm1', pos: [1, 2, 1], kind: 'mirrorSlash' }],
+      playerStart: [0, 2, 1],
+      goal: [4, 1, 1],
+    };
+
+    expect(validateLevel(physicsLevel).valid).toBe(true);
+    let st = initState(physicsLevel);
+    // 1. Push m1 East off y=2 ledge -> drops to (2,1,1) preserving kind === 'mirrorSlash'
+    const drop = applyAction(physicsLevel, st, { type: 'pushBlock', blockId: 'm1', dir: 'E' });
+    expect(drop.ok).toBe(true);
+    if (!drop.ok) return;
+    st = drop.state;
+    expect(st.blocks[0]?.pos).toEqual([2, 1, 1]);
+    expect(st.blocks[0]?.kind).toBe('mirrorSlash');
+
+    // 2. Pushing m1 West into solid wall (1,1,1) -> rolls back with COLLISION_OR_OCCUPIED preserving state
+    const badPush = applyAction(physicsLevel, { ...st, playerPos: [3, 1, 1] }, {
+      type: 'pushBlock',
+      blockId: 'm1',
+      dir: 'W',
+    });
+    expect(badPush.ok).toBe(false);
+    if (!badPush.ok) {
+      expect(badPush.reason).toBe('COLLISION_OR_OCCUPIED');
+      expect(badPush.state.blocks[0]?.pos).toEqual([2, 1, 1]);
+    }
+
+    // 3. Push m1 South onto low lift (2,1,2) and rotate p1 -> lift raises m1 to (2,2,2) preserving kind
+    const ontoLift = applyAction(physicsLevel, { ...st, playerPos: [2, 1, 0] }, {
+      type: 'pushBlock',
+      blockId: 'm1',
+      dir: 'S',
+    });
+    expect(ontoLift.ok).toBe(true);
+    if (!ontoLift.ok) return;
+    expect(ontoLift.state.blocks[0]?.pos).toEqual([2, 1, 2]);
+
+    const raised = applyAction(physicsLevel, { ...ontoLift.state, playerPos: [3, 1, 2] }, {
+      type: 'rotatePrism',
+      prismId: 'p1',
+      standPos: [3, 1, 2],
+    });
+    expect(raised.ok).toBe(true);
+    if (!raised.ok) return;
+    expect(raised.state.liftStates[coordKey([2, 0, 2])]).toBe(true);
+    expect(raised.state.blocks[0]?.pos).toEqual([2, 2, 2]);
+    expect(raised.state.blocks[0]?.kind).toBe('mirrorSlash');
+
+    // 4. Store Undo semantics on L21: move before push -> push m1 -> undo restores pre-pathfinding playerPos & m1 pos/kind
+    const store = useGameStore.getState();
+    store.loadLevel('level21');
+    expect(useGameStore.getState().moveTo([5, 1, 2])).toBe(true);
+    expect(useGameStore.getState().state.playerPos).toEqual([5, 1, 2]);
+    expect(useGameStore.getState().interactBlock('m1', 'W')).toBe(true);
+    expect(useGameStore.getState().state.blocks[0]?.pos).toEqual([2, 1, 4]);
+    expect(useGameStore.getState().state.blocks[0]?.kind).toBe('mirrorSlash');
+    expect(useGameStore.getState().undo()).toBe(true);
+    expect(useGameStore.getState().state.playerPos).toEqual([5, 1, 2]);
+    expect(useGameStore.getState().state.blocks[0]?.pos).toEqual([3, 1, 4]);
+    expect(useGameStore.getState().state.blocks[0]?.kind).toBe('mirrorSlash');
   });
 });

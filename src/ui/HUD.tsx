@@ -173,10 +173,18 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
     !deterministicMode &&
     (level.id === 'level01' || level.id === 'level02');
 
+  const hintedBlock =
+    hintStep?.type === 'pushBlock'
+      ? state.blocks.find((b) => b.id === hintStep.blockId)
+      : undefined;
+  const hintedBlockLabel = hintedBlock?.kind === 'mirrorSlash' || hintedBlock?.kind === 'mirrorBackslash'
+    ? '游镜石'
+    : '墨玉石';
+
   const hintMessage =
     hintStep && hintTier === 1
       ? hintStep.type === 'pushBlock'
-        ? '提示 1/2（免费）：试着推动高亮的墨玉石 · 再点看具体步法（封顶 2 星）'
+        ? `提示 1/2（免费）：试着推动高亮的${hintedBlockLabel} · 再点看具体步法（封顶 2 星）`
         : hintStep.type === 'moveToGoal'
           ? '提示 1/2（免费）：通路已通，试着前往高亮目标 · 再点看具体步法（封顶 2 星）'
           : '提示 1/2（免费）：试着操作高亮的机关 · 再点看具体步法（封顶 2 星）'
@@ -188,7 +196,7 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
             : hintStep.type === 'rotateVerticalPrism'
               ? '提示 2/2：站至绿环并旋转高亮竖直折光镜 · 本局最高 2 星'
               : hintStep.type === 'pushBlock'
-                ? `提示 2/2：向${DIR_LABELS[hintStep.dir] ?? hintStep.dir}推动高亮墨玉石 · 本局最高 2 星`
+                ? `提示 2/2：将高亮${hintedBlockLabel}向${DIR_LABELS[hintStep.dir] ?? hintStep.dir}方向推动 1 格 · 本局最高 2 星`
                 : '提示 2/2：前往发光的朱红鸟居终点即可通关 · 本局最高 2 星'
         : null;
 

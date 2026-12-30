@@ -62,7 +62,7 @@ export interface PentatonicSynth {
   playStep: (stepIndex: number) => void;
   playRotatePrism: () => void;
   playRotateSplitter: () => void;
-  playPushBlock: (hasDrop: boolean) => void;
+  playPushBlock: (hasDrop: boolean, isMirror?: boolean) => void;
   playBridgeChange: (kind: 'light' | 'shadow', active: boolean) => void;
   playLiftMove: (raised: boolean) => void;
   playPreview: () => void;
@@ -399,30 +399,54 @@ export function createPentatonicSynth(env: SynthEnvironment = {}): PentatonicSyn
     });
   };
 
-  const playPushBlock = (hasDrop: boolean) => {
+  const playPushBlock = (hasDrop: boolean, isMirror = false) => {
     withAudio((ctx, out, now) => {
-      // Heavy inkstone sliding scrape (low bandpass noise + subtle stone body)
+      // Heavy stone sliding scrape (low bandpass noise + subtle stone body)
       scheduleFilteredNoise(ctx, out, {
         startTime: now,
         attack: 0.016,
         decay: 0.18,
-        peakGain: 0.32,
+        peakGain: isMirror ? 0.26 : 0.32,
         filterType: 'bandpass',
-        freqStart: 260,
-        freqEnd: 145,
+        freqStart: isMirror ? 340 : 260,
+        freqEnd: isMirror ? 185 : 145,
         q: 1.6,
       });
       scheduleTone(ctx, out, {
         type: 'triangle',
-        freqStart: 132,
-        freqEnd: 88,
+        freqStart: isMirror ? 156 : 132,
+        freqEnd: isMirror ? 104 : 88,
         startTime: now,
         attack: 0.012,
         decay: 0.15,
-        peakGain: 0.18,
+        peakGain: isMirror ? 0.14 : 0.18,
         filterType: 'lowpass',
-        filterFreq: 320,
+        filterFreq: 360,
       });
+
+      if (isMirror) {
+        // Subtle crisp jade/glazed-crystal shimmer overtone distinguishing Mirror Block from inkstone
+        scheduleTone(ctx, out, {
+          type: 'sine',
+          freqStart: PENTATONIC_HZ[4], // A5 jade resonance
+          startTime: now + 0.01,
+          attack: 0.008,
+          decay: 0.19,
+          peakGain: 0.068,
+          filterType: 'highpass',
+          filterFreq: 720,
+        });
+        scheduleTone(ctx, out, {
+          type: 'sine',
+          freqStart: PENTATONIC_HZ[5] * 1.5, // G6 delicate glass sparkle
+          startTime: now + 0.018,
+          attack: 0.006,
+          decay: 0.14,
+          peakGain: 0.042,
+          filterType: 'highpass',
+          filterFreq: 1100,
+        });
+      }
 
       if (hasDrop) {
         // Delayed deep heavy stone impact thud on landing
@@ -445,6 +469,18 @@ export function createPentatonicSynth(env: SynthEnvironment = {}): PentatonicSyn
           freqStart: 240,
           freqEnd: 95,
         });
+        if (isMirror) {
+          scheduleTone(ctx, out, {
+            type: 'sine',
+            freqStart: PENTATONIC_HZ[5], // C6 brief jade landing chime
+            startTime: landAt + 0.006,
+            attack: 0.004,
+            decay: 0.16,
+            peakGain: 0.055,
+            filterType: 'highpass',
+            filterFreq: 800,
+          });
+        }
       }
     });
   };
@@ -718,7 +754,8 @@ export const installAudioUnlockListeners = () => audioSynth.installUnlockListene
 export const playStep = (stepIndex: number) => audioSynth.playStep(stepIndex);
 export const playRotatePrism = () => audioSynth.playRotatePrism();
 export const playRotateSplitter = () => audioSynth.playRotateSplitter();
-export const playPushBlock = (hasDrop: boolean) => audioSynth.playPushBlock(hasDrop);
+export const playPushBlock = (hasDrop: boolean, isMirror = false) =>
+  audioSynth.playPushBlock(hasDrop, isMirror);
 export const playBridgeChange = (kind: 'light' | 'shadow', active: boolean) =>
   audioSynth.playBridgeChange(kind, active);
 export const playLiftMove = (raised: boolean) => audioSynth.playLiftMove(raised);

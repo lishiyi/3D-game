@@ -1,5 +1,6 @@
 import type {
   BeamDir,
+  BlockKind,
   Coord3D,
   DerivedWorld,
   Dir,
@@ -309,6 +310,14 @@ export function getPlayerNeighbors(
   return neighbors;
 }
 
+export function getBlockKind(block: { kind?: BlockKind }): BlockKind {
+  return block.kind ?? 'inkstone';
+}
+
+export function isMirrorBlockKind(kind?: BlockKind): kind is 'mirrorSlash' | 'mirrorBackslash' {
+  return kind === 'mirrorSlash' || kind === 'mirrorBackslash';
+}
+
 export function cloneGameState(state: GameState): GameState {
   return {
     levelId: state.levelId,
@@ -317,7 +326,11 @@ export function cloneGameState(state: GameState): GameState {
     splitterFacings: { ...state.splitterFacings },
     verticalPrismFacings: { ...state.verticalPrismFacings },
     liftStates: { ...state.liftStates },
-    blocks: state.blocks.map((b) => ({ id: b.id, pos: cloneCoord(b.pos) })),
+    blocks: state.blocks.map((b) =>
+      b.kind !== undefined
+        ? { id: b.id, pos: cloneCoord(b.pos), kind: b.kind }
+        : { id: b.id, pos: cloneCoord(b.pos) },
+    ),
     moves: state.moves,
     isWon: state.isWon,
   };

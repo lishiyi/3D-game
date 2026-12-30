@@ -419,11 +419,13 @@ export function computeBeamVisuals(beams: BeamSegment[]): ComputedBeamVisual[] {
         seg.terminatedBy === 'prism' ||
         seg.terminatedBy === 'splitter' ||
         seg.terminatedBy === 'verticalPrism' ||
+        seg.terminatedBy === 'mirrorBlock' ||
         seg.terminatedBy === 'block',
       isPrismHit:
         seg.terminatedBy === 'prism' ||
         seg.terminatedBy === 'splitter' ||
-        seg.terminatedBy === 'verticalPrism',
+        seg.terminatedBy === 'verticalPrism' ||
+        seg.terminatedBy === 'mirrorBlock',
     });
   });
   return result;

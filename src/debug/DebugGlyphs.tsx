@@ -109,3 +109,42 @@ export function VerticalPrismGlyph({
     </svg>
   );
 }
+
+/**
+ * Pushable double-sided 45-degree Mirror Block glyph (mirrorSlash '/' SW-NE, mirrorBackslash '\' NW-SE).
+ */
+export function MirrorBlockGlyph({ kind }: { kind: 'mirrorSlash' | 'mirrorBackslash' }) {
+  const [x1, y1, x2, y2] = kind === 'mirrorSlash' ? [8, 32, 32, 8] : [8, 8, 32, 32];
+  return (
+    <svg viewBox="0 0 40 40" className="h-8 w-8" aria-hidden="true">
+      <rect
+        x="4"
+        y="4"
+        width="32"
+        height="32"
+        rx="5"
+        fill="#E5ECE3"
+        stroke="#8C6F3E"
+        strokeWidth="3"
+      />
+      <line
+        x1={x1}
+        y1={y1}
+        x2={x2}
+        y2={y2}
+        stroke="#1FA8B8"
+        strokeWidth="6.5"
+        strokeLinecap="round"
+      />
+      <line
+        x1={x1}
+        y1={y1}
+        x2={x2}
+        y2={y2}
+        stroke="#E6FFFF"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}

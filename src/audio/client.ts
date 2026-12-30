@@ -138,7 +138,8 @@ function invoke(fn: (s: PentatonicSynth) => void): void {
 export const playStep = (stepIndex: number): void => invoke((s) => s.playStep(stepIndex));
 export const playRotatePrism = (): void => invoke((s) => s.playRotatePrism());
 export const playRotateSplitter = (): void => invoke((s) => s.playRotateSplitter());
-export const playPushBlock = (hasDrop: boolean): void => invoke((s) => s.playPushBlock(hasDrop));
+export const playPushBlock = (hasDrop: boolean, isMirror = false): void =>
+  invoke((s) => s.playPushBlock(hasDrop, isMirror));
 export const playBridgeChange = (kind: 'light' | 'shadow', active: boolean): void =>
   invoke((s) => s.playBridgeChange(kind, active));
 export const playLiftMove = (raised: boolean): void => invoke((s) => s.playLiftMove(raised));

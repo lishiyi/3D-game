@@ -47,9 +47,13 @@ export interface VerticalPrismDef {
   tilt: VerticalPrismTilt;
 }
 
+export type BlockKind = 'inkstone' | 'mirrorSlash' | 'mirrorBackslash';
+
 export interface BlockDef {
   id: string;
   pos: Coord3D;
+  /** Optional block archetype; defaults to 'inkstone' for backward compatibility. */
+  kind?: BlockKind;
 }
 
 export interface DecorationDef {
@@ -79,6 +83,8 @@ export interface LevelDefinition {
 export interface BlockState {
   id: string;
   pos: Coord3D;
+  /** Optional block archetype; defaults to 'inkstone' for backward compatibility. */
+  kind?: BlockKind;
 }
 
 export interface GameState {
@@ -99,7 +105,7 @@ export interface BeamSegment {
   to: Coord3D;
   dir: BeamDir;
   cells: Coord3D[];
-  terminatedBy: 'block' | 'prism' | 'splitter' | 'verticalPrism' | 'bounds' | 'cycle';
+  terminatedBy: 'block' | 'mirrorBlock' | 'prism' | 'splitter' | 'verticalPrism' | 'bounds' | 'cycle';
 }
 
 export interface PrismRuntime {

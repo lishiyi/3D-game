@@ -119,6 +119,8 @@ function invokeAllSynthMethods(synth: ReturnType<typeof createPentatonicSynth>) 
   synth.playRotateSplitter();
   synth.playPushBlock(false);
   synth.playPushBlock(true);
+  synth.playPushBlock(false, true);
+  synth.playPushBlock(true, true);
   synth.playBridgeChange('light', true);
   synth.playBridgeChange('light', false);
   synth.playBridgeChange('shadow', true);

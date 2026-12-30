@@ -3,6 +3,7 @@ import { deriveWorld, initState, validateLevel } from '../core/engine';
 import { coordEquals, coordKey } from '../core/grid';
 import { solveLevel } from '../core/solver';
 import type {
+  BlockKind,
   Coord3D,
   Dir,
   LevelDefinition,
@@ -18,7 +19,7 @@ type BrushTool =
   | { kind: 'prism' }
   | { kind: 'splitter' }
   | { kind: 'verticalPrism'; tilt: VerticalPrismTilt }
-  | { kind: 'block' }
+  | { kind: 'block'; blockKind: BlockKind }
   | { kind: 'playerStart' }
   | { kind: 'goal' };
 
@@ -170,7 +171,11 @@ export function LevelEditorPanel({ initialLevel, onPlaytest }: LevelEditorPanelP
 
       if (brush.kind === 'block') {
         removeAtPos();
-        next.blocks.push({ id: `b${next.blocks.length + 1}_${x}_${y}_${z}`, pos });
+        const idPrefix = brush.blockKind === 'inkstone' ? 'b' : 'm';
+        const base = { id: `${idPrefix}${next.blocks.length + 1}_${x}_${y}_${z}`, pos };
+        next.blocks.push(
+          brush.blockKind === 'inkstone' ? base : { ...base, kind: brush.blockKind },
+        );
         return next;
       }
 
@@ -413,7 +418,9 @@ export function LevelEditorPanel({ initialLevel, onPlaytest }: LevelEditorPanelP
               { label: '分光 T', tool: { kind: 'splitter' } },
               { label: '仰天 V↑', tool: { kind: 'verticalPrism', tilt: 'up' } },
               { label: '俯地 V↓', tool: { kind: 'verticalPrism', tilt: 'down' } },
-              { label: '遮光石 B', tool: { kind: 'block' } },
+              { label: '墨玉石 B', tool: { kind: 'block', blockKind: 'inkstone' } },
+              { label: '游镜石（/）', tool: { kind: 'block', blockKind: 'mirrorSlash' } },
+              { label: '游镜石（\\）', tool: { kind: 'block', blockKind: 'mirrorBackslash' } },
               { label: '起点 @', tool: { kind: 'playerStart' } },
               { label: '终点 G', tool: { kind: 'goal' } },
               { label: '擦除', tool: { kind: 'erase' } },
@@ -578,7 +585,19 @@ export function LevelEditorPanel({ initialLevel, onPlaytest }: LevelEditorPanelP
                     </span>
                   )}
                   {block && (
-                    <span className="rounded-xs bg-[#2B303A] px-1 text-[10px] text-white">B</span>
+                    <span
+                      className={`rounded-xs px-1 text-[10px] ${
+                        block.kind === 'mirrorSlash' || block.kind === 'mirrorBackslash'
+                          ? 'border border-[#8C6F3E] bg-[#E5ECE3] text-[#0E7490]'
+                          : 'bg-[#2B303A] text-white'
+                      }`}
+                    >
+                      {block.kind === 'mirrorSlash'
+                        ? 'M/'
+                        : block.kind === 'mirrorBackslash'
+                          ? 'M\\'
+                          : 'B'}
+                    </span>
                   )}
                   {isStart && <span className="text-[#D97706]">@</span>}
                   {isGoal && <span className="text-[#D95B43]">G</span>}

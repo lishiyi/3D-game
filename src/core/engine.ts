@@ -64,7 +64,11 @@ function buildRawInitialState(level: LevelDefinition): GameState {
     splitterFacings,
     verticalPrismFacings,
     liftStates,
-    blocks: level.blocks.map((b) => ({ id: b.id, pos: cloneCoord(b.pos) })),
+    blocks: level.blocks.map((b) =>
+      b.kind !== undefined
+        ? { id: b.id, pos: cloneCoord(b.pos), kind: b.kind }
+        : { id: b.id, pos: cloneCoord(b.pos) },
+    ),
     moves: 0,
     isWon: coordEquals(level.playerStart, level.goal),
   };
@@ -105,11 +109,12 @@ export function applyAction(
   level: LevelDefinition,
   state: GameState,
   action: Action,
+  precomputed?: { world: DerivedWorld; bfs?: ReturnType<typeof computeReachable> },
 ): ApplyActionResult {
-  const currentWorld = deriveWorld(level, state);
+  const currentWorld = precomputed?.world ?? deriveWorld(level, state);
 
   if (action.type === 'move') {
-    const bfs = computeReachable(level, currentWorld, state.playerPos);
+    const bfs = precomputed?.bfs ?? computeReachable(level, currentWorld, state.playerPos);
     const path = reconstructPath(bfs, action.target);
     if (!path) {
       return { ok: false, state, world: currentWorld, reason: 'UNREACHABLE' };
@@ -135,7 +140,7 @@ export function applyAction(
       return { ok: false, state, world: currentWorld, reason: 'INVALID_ACTION' };
     }
 
-    const bfs = computeReachable(level, currentWorld, state.playerPos);
+    const bfs = precomputed?.bfs ?? computeReachable(level, currentWorld, state.playerPos);
     let standPos: Coord3D | undefined = action.standPos;
 
     if (standPos) {
@@ -181,7 +186,7 @@ export function applyAction(
 
     const block = state.blocks[blockIdx]!;
     const standPos = stepCoord(block.pos, OPPOSITE_DIR[action.dir]);
-    const bfs = computeReachable(level, currentWorld, state.playerPos);
+    const bfs = precomputed?.bfs ?? computeReachable(level, currentWorld, state.playerPos);
     const path = reconstructPath(bfs, standPos);
     if (!path) {
       return { ok: false, state, world: currentWorld, reason: 'UNREACHABLE' };
@@ -205,7 +210,10 @@ export function applyAction(
     // Stay rule: player remains at `standPos`, block moves to `targetPos`
     const draft = cloneGameState(state);
     draft.playerPos = cloneCoord(standPos);
-    draft.blocks[blockIdx] = { id: block.id, pos: cloneCoord(targetPos) };
+    draft.blocks[blockIdx] =
+      block.kind !== undefined
+        ? { id: block.id, pos: cloneCoord(targetPos), kind: block.kind }
+        : { id: block.id, pos: cloneCoord(targetPos) };
     draft.moves += 1;
 
     const resolved = resolveFixedPoint(level, draft, currentWorld.activeBridges);
@@ -374,6 +382,14 @@ export function validateLevel(level: LevelDefinition): ValidationResult {
   for (const block of level.blocks) {
     if (blockIds.has(block.id)) errors.push(`Duplicate block id "${block.id}"`);
     blockIds.add(block.id);
+    if (
+      block.kind !== undefined &&
+      block.kind !== 'inkstone' &&
+      block.kind !== 'mirrorSlash' &&
+      block.kind !== 'mirrorBackslash'
+    ) {
+      errors.push(`Block "${block.id}" has invalid kind "${String(block.kind)}"`);
+    }
     registerEntity(`block:${block.id}`, block.pos, false, false);
   }
 

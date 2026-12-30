@@ -863,4 +863,118 @@ describe('levels & solver gate', () => {
       expect(calcStars(replay.finalState.moves, l20.parMoves)).toBe(3);
     });
   });
+
+  describe('L21 Sliding Mirror (sequential mirrorSlash beam-sweep + decoy dead-ends)', () => {
+    const l21 = LEVELS.find((l) => l.id === 'level21')!;
+
+    it('slides mirrorSlash m1 West to light bridge 1, crosses, then sweeps East to light Goal bridge in 4 moves', () => {
+      const s0 = initState(l21);
+      const w0 = deriveWorld(l21, s0);
+      expect(s0.blocks[0]?.kind).toBe('mirrorSlash');
+      expect(w0.activeBridges.has(coordKey([2, 0, 2]))).toBe(false);
+      expect(w0.activeBridges.has(coordKey([5, 0, 1]))).toBe(false);
+
+      // 1. Push m1 West: (3,1,4) -> (2,1,4) lights prerequisite lightBridge(2,0,2)
+      let res = applyAction(l21, s0, { type: 'pushBlock', blockId: 'm1', dir: 'W' });
+      expect(res.ok).toBe(true);
+      if (!res.ok) return;
+      let state = res.state;
+      expect(state.blocks[0]?.pos).toEqual([2, 1, 4]);
+      expect(res.world.activeBridges.has(coordKey([2, 0, 2]))).toBe(true);
+      expect(res.world.activeBridges.has(coordKey([5, 0, 1]))).toBe(false);
+
+      // 2-4. Cross lightBridge(2,0,2) to West bank and push m1 East 3 times -> (5,1,4) lights Goal bridge(5,0,1)
+      for (let i = 0; i < 3; i += 1) {
+        res = applyAction(l21, state, { type: 'pushBlock', blockId: 'm1', dir: 'E' });
+        expect(res.ok).toBe(true);
+        if (!res.ok) return;
+        state = res.state;
+      }
+      expect(state.blocks[0]?.pos).toEqual([5, 1, 4]);
+      expect(state.blocks[0]?.kind).toBe('mirrorSlash');
+      expect(deriveWorld(l21, state).activeBridges.has(coordKey([5, 0, 1]))).toBe(true);
+
+      const win = applyAction(l21, state, { type: 'move', target: l21.goal });
+      expect(win.ok).toBe(true);
+      if (win.ok) {
+        expect(win.state.isWon).toBe(true);
+        expect(win.state.moves).toBe(4);
+        expect(calcStars(win.state.moves, l21.parMoves)).toBe(3);
+      }
+    });
+
+    it('detects overshooting m1 West to (1,1,4) or East to (6,1,4) as unsolvable decoys', () => {
+      const s0 = initState(l21);
+      // West overshoot: push W twice to (1,1,4) against emitter e1(0,1,4)
+      const w1 = applyAction(l21, s0, { type: 'pushBlock', blockId: 'm1', dir: 'W' });
+      expect(w1.ok).toBe(true);
+      if (!w1.ok) return;
+      const w2 = applyAction(l21, w1.state, { type: 'pushBlock', blockId: 'm1', dir: 'W' });
+      expect(w2.ok).toBe(true);
+      if (!w2.ok) return;
+      expect(w2.state.blocks[0]?.pos).toEqual([1, 1, 4]);
+      expect(solveFromState(l21, w2.state).status).toBe('unsolvable');
+
+      // East overshoot: solve up to (5,1,4), then push one tile too far East to (6,1,4)
+      let st = w1.state;
+      for (let i = 0; i < 4; i += 1) {
+        const next = applyAction(l21, st, { type: 'pushBlock', blockId: 'm1', dir: 'E' });
+        expect(next.ok).toBe(true);
+        if (!next.ok) return;
+        st = next.state;
+      }
+      expect(st.blocks[0]?.pos).toEqual([6, 1, 4]);
+      expect(solveFromState(l21, st).status).toBe('unsolvable');
+    });
+  });
+
+  describe('L22 Double-Faced Jade (simultaneous dual-face reflection lighting bridge + lift)', () => {
+    const l22 = LEVELS.find((l) => l.id === 'level22')!;
+
+    it('pushes mirrorBackslash m1 into (3,1,2) to reflect both faces simultaneously and win in 5 moves', () => {
+      const solved = solveLevel(l22);
+      expect(solved.status).toBe('solvable');
+      expect(solved.minInteractions).toBe(5);
+      const steps = solved.steps!;
+
+      expect(steps.some((s) => s.type === 'rotatePrism' && s.prismId === 'p1')).toBe(true);
+      expect(steps.filter((s) => s.type === 'pushBlock' && s.blockId === 'm1').length).toBe(4);
+
+      const replay = replaySolution(l22, initState(l22), steps);
+      expect(replay.ok).toBe(true);
+      if (!replay.ok) return;
+      expect(replay.finalState.isWon).toBe(true);
+      expect(replay.finalState.moves).toBe(5);
+      expect(replay.finalState.blocks[0]?.pos).toEqual([3, 1, 2]);
+      expect(replay.finalState.blocks[0]?.kind).toBe('mirrorBackslash');
+
+      const finalWorld = deriveWorld(l22, replay.finalState);
+      // Both faces reflect simultaneously: SW face (N->W) lights lightBridge(1,0,2), NE face (S->E) raises lightLift(5,0,2)
+      expect(finalWorld.activeBridges.has(coordKey([1, 0, 2]))).toBe(true);
+      expect(finalWorld.activeLifts.has(coordKey([5, 0, 2]))).toBe(true);
+      expect(
+        finalWorld.beams.some(
+          (b) => b.from[0] === 3 && b.from[1] === 1 && b.from[2] === 2 && b.dir === 'W',
+        ),
+      ).toBe(true);
+      expect(
+        finalWorld.beams.some(
+          (b) => b.from[0] === 3 && b.from[1] === 1 && b.from[2] === 2 && b.dir === 'E',
+        ),
+      ).toBe(true);
+      expect(calcStars(replay.finalState.moves, l22.parMoves)).toBe(3);
+    });
+
+    it('detects pushing m1 East onto decoy trap (3,1,4) in front of p1 as unsolvable', () => {
+      let state = initState(l22);
+      for (let i = 0; i < 2; i += 1) {
+        const res = applyAction(l22, state, { type: 'pushBlock', blockId: 'm1', dir: 'E' });
+        expect(res.ok).toBe(true);
+        if (!res.ok) return;
+        state = res.state;
+      }
+      expect(state.blocks[0]?.pos).toEqual([3, 1, 4]);
+      expect(solveFromState(l22, state).status).toBe('unsolvable');
+    });
+  });
 });

@@ -3,6 +3,7 @@ import { applyAction, deriveWorld, initState } from '../../src/core/engine';
 import { ALL_BEAM_DIRS, coordKey, FACING_TO_DIR, OPPOSITE_DIR } from '../../src/core/grid';
 import {
   previewNextRotation,
+  reflectMirrorBlock,
   reflectPrism,
   reflectSplitter,
   reflectVerticalPrism,
@@ -1123,5 +1124,222 @@ describe('optics: reflection table, transparency, cycle guard, and resolution', 
     expect(canonicalStateKey(twinFlatLevel, dropB1.state, reachable)).toBe(
       canonicalStateKey(twinFlatLevel, swappedState, reachable),
     );
+  });
+
+  describe('Mirror Block (mirrorSlash & mirrorBackslash) double-sided 45-deg optics', () => {
+    it('matches all 8 horizontal reflections and blocks vertical / inkstone rays in reflectMirrorBlock', () => {
+      // mirrorSlash ('/', SW-NE): E->N, S->W, W->S, N->E
+      expect(reflectMirrorBlock('mirrorSlash', 'E')).toBe('N');
+      expect(reflectMirrorBlock('mirrorSlash', 'S')).toBe('W');
+      expect(reflectMirrorBlock('mirrorSlash', 'W')).toBe('S');
+      expect(reflectMirrorBlock('mirrorSlash', 'N')).toBe('E');
+      expect(reflectMirrorBlock('mirrorSlash', 'U')).toBeNull();
+      expect(reflectMirrorBlock('mirrorSlash', 'D')).toBeNull();
+
+      // mirrorBackslash ('\\', NW-SE): E->S, N->W, W->N, S->E
+      expect(reflectMirrorBlock('mirrorBackslash', 'E')).toBe('S');
+      expect(reflectMirrorBlock('mirrorBackslash', 'N')).toBe('W');
+      expect(reflectMirrorBlock('mirrorBackslash', 'W')).toBe('N');
+      expect(reflectMirrorBlock('mirrorBackslash', 'S')).toBe('E');
+      expect(reflectMirrorBlock('mirrorBackslash', 'U')).toBeNull();
+      expect(reflectMirrorBlock('mirrorBackslash', 'D')).toBeNull();
+
+      // inkstone never reflects
+      for (const dir of ALL_BEAM_DIRS) {
+        expect(reflectMirrorBlock('inkstone', dir)).toBeNull();
+      }
+    });
+
+    it('casts shadow behind mirror block, stands stably on lightBridge, and reflects two opposite beams simultaneously', () => {
+      const level: LevelDefinition = {
+        id: 'mirror-dual-and-shadow',
+        name: 'Mirror Dual',
+        gridSize: [7, 3, 5],
+        expectedMinMoves: 0,
+        parMoves: 0,
+        tiles: [
+          ...makeFlatFloor(7, 5, 0).filter(
+            (t) =>
+              !(t.pos[0] === 3 && t.pos[2] === 2) &&
+              !(t.pos[0] === 3 && t.pos[2] === 0) &&
+              !(t.pos[0] === 3 && t.pos[2] === 4) &&
+              !(t.pos[0] === 5 && t.pos[2] === 2),
+          ),
+          // Mirror block stands directly on a lightBridge at (3,0,2)
+          { pos: [3, 0, 2], type: 'lightBridge' },
+          // North & South lightBridges lit simultaneously by dual faces
+          { pos: [3, 0, 0], type: 'lightBridge' },
+          { pos: [3, 0, 4], type: 'lightBridge' },
+          // Shadow bridge behind mirror block when single emitter fires
+          { pos: [5, 0, 2], type: 'shadowBridge' },
+        ],
+        emitters: [
+          { id: 'eW', pos: [0, 1, 2], dir: 'E' },
+          { id: 'eE', pos: [6, 1, 2], dir: 'W' },
+        ],
+        prisms: [],
+        blocks: [{ id: 'm1', pos: [3, 1, 2], kind: 'mirrorBackslash' }],
+        playerStart: [0, 1, 0],
+        goal: [6, 1, 0],
+      };
+
+      const state = initState(level);
+      const world = deriveWorld(level, state);
+      // Mirror block cell (3,1,2) is lit first -> lightBridge(3,0,2) stays solid beneath it
+      expect(world.litCoords.has(coordKey([3, 1, 2]))).toBe(true);
+      expect(world.activeBridges.has(coordKey([3, 0, 2]))).toBe(true);
+      // Dual faces reflect simultaneously: E -> S (3,1,4) and W -> N (3,1,0)
+      expect(world.activeBridges.has(coordKey([3, 0, 4]))).toBe(true);
+      expect(world.activeBridges.has(coordKey([3, 0, 0]))).toBe(true);
+
+      // With only eW active, cells behind (3,1,2) at (5,1,2) stay in shadow -> shadowBridge(5,0,2) solid
+      const singleEmitterLevel: LevelDefinition = {
+        ...level,
+        emitters: [{ id: 'eW', pos: [0, 1, 2], dir: 'E' }],
+      };
+      const singleWorld = deriveWorld(singleEmitterLevel, initState(singleEmitterLevel));
+      expect(singleWorld.litCoords.has(coordKey([3, 1, 2]))).toBe(true);
+      expect(singleWorld.litCoords.has(coordKey([5, 1, 2]))).toBe(false);
+      expect(singleWorld.activeBridges.has(coordKey([3, 0, 2]))).toBe(true);
+      expect(singleWorld.activeBridges.has(coordKey([3, 0, 4]))).toBe(true);
+      expect(singleWorld.activeBridges.has(coordKey([5, 0, 2]))).toBe(true);
+    });
+
+    it('blocks vertical beams after lighting cell and triggers OSCILLATION_LIMIT for -Y beam onto lift carrying mirror block', () => {
+      const level: LevelDefinition = {
+        id: 'mirror-vertical-osc',
+        name: 'Mirror Vertical Osc',
+        gridSize: [5, 4, 3],
+        expectedMinMoves: 1,
+        parMoves: 1,
+        tiles: [
+          ...makeFlatFloor(5, 3, 0).filter((t) => !(t.pos[0] === 2 && t.pos[2] === 1)),
+          { pos: [2, 0, 1], type: 'lightLift' },
+          { pos: [0, 1, 1], type: 'solid' },
+          { pos: [1, 1, 1], type: 'solid' },
+        ],
+        emitters: [{ id: 'eTop', pos: [0, 2, 1], dir: 'E' }],
+        prisms: [],
+        verticalPrisms: [{ id: 'vpDown', pos: [2, 3, 1], facing: 2, tilt: 'down' }],
+        blocks: [{ id: 'm1', pos: [2, 1, 1], kind: 'mirrorSlash' }],
+        playerStart: [0, 1, 0],
+        goal: [4, 1, 0],
+      };
+
+      // First verify vertical beam directly hitting a mirror block lights it and terminates as 'block' without refracting
+      const staticVertLevel: LevelDefinition = {
+        id: 'mirror-vertical-block',
+        name: 'Mirror Vertical Block',
+        gridSize: [4, 4, 3],
+        expectedMinMoves: 0,
+        parMoves: 0,
+        tiles: [
+          ...makeFlatFloor(4, 3, 0),
+          { pos: [0, 1, 1], type: 'solid' },
+          { pos: [0, 2, 1], type: 'solid' },
+        ],
+        emitters: [{ id: 'eTop', pos: [0, 3, 1], dir: 'E' }],
+        prisms: [],
+        verticalPrisms: [{ id: 'vpDown', pos: [2, 3, 1], facing: 3, tilt: 'down' }],
+        blocks: [{ id: 'm1', pos: [2, 1, 1], kind: 'mirrorSlash' }],
+        playerStart: [0, 1, 0],
+        goal: [3, 1, 0],
+      };
+      const vWorld = deriveWorld(staticVertLevel, initState(staticVertLevel));
+      expect(vWorld.litCoords.has(coordKey([2, 1, 1]))).toBe(true);
+      expect(vWorld.litCoords.has(coordKey([2, 0, 1]))).toBe(false);
+      // No horizontal ray emitted from mirror block when hit vertically
+      expect(vWorld.beams.some((b) => b.from[0] === 2 && b.from[1] === 1 && b.from[2] === 1)).toBe(false);
+      expect(vWorld.beams.some((b) => b.dir === 'D' && b.terminatedBy === 'block')).toBe(true);
+
+      // -Y beam directly onto lift carrying mirror block: lift rises m1 to y=2 -> m1 blocks -Y sensor -> OSCILLATION_LIMIT
+      const oscLevel: LevelDefinition = {
+        ...level,
+        tiles: [
+          ...makeFlatFloor(5, 3, 0).filter((t) => !(t.pos[0] === 2 && t.pos[2] === 1)),
+          { pos: [2, 0, 1], type: 'lightLift' },
+          { pos: [0, 1, 1], type: 'solid' },
+          { pos: [0, 2, 1], type: 'solid' },
+        ],
+        emitters: [{ id: 'eTop', pos: [0, 3, 1], dir: 'E' }],
+        verticalPrisms: [{ id: 'vpDown', pos: [2, 3, 1], facing: 3, tilt: 'down' }],
+      };
+      const raw = {
+        levelId: oscLevel.id,
+        playerPos: oscLevel.playerStart,
+        prismFacings: {},
+        splitterFacings: {},
+        verticalPrismFacings: { vpDown: 3 as PrismFacing },
+        liftStates: { [coordKey([2, 0, 1])]: false },
+        blocks: [{ id: 'm1', pos: [2, 1, 1] as [number, number, number], kind: 'mirrorSlash' as const }],
+        moves: 0,
+        isWon: false,
+      };
+      const res = resolveFixedPoint(oscLevel, raw, undefined, MAX_FIXED_POINT_ROUNDS);
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.reason).toBe('OSCILLATION_LIMIT');
+      }
+    });
+
+    it('traces secondary mirror-block reflections in previewNextRotation and terminates 4-mirror optical cycles safely', () => {
+      const previewLevel: LevelDefinition = {
+        id: 'mirror-preview',
+        name: 'Mirror Preview',
+        gridSize: [6, 3, 5],
+        expectedMinMoves: 1,
+        parMoves: 1,
+        tiles: [
+          ...makeFlatFloor(6, 5, 0).filter((t) => !(t.pos[0] === 4 && t.pos[2] === 1)),
+          { pos: [4, 0, 1], type: 'lightBridge' },
+        ],
+        emitters: [{ id: 'e1', pos: [1, 1, 0], dir: 'S' }],
+        // p1 facing 3 (WN) blocks S initially; next rotation -> 0 (NE: S -> E) -> hits m1('/') at (4,1,3) -> reflects N to lightBridge(4,0,1)!
+        prisms: [{ id: 'p1', pos: [1, 1, 3], facing: 3 }],
+        blocks: [{ id: 'm1', pos: [4, 1, 3], kind: 'mirrorSlash' }],
+        playerStart: [0, 1, 3],
+        goal: [5, 1, 1],
+      };
+
+      const st = initState(previewLevel);
+      const preview = previewNextRotation(previewLevel, st, { kind: 'prism', id: 'p1' });
+      expect(preview.litCoords.has(coordKey([4, 1, 1]))).toBe(true);
+      expect(preview.changedBridges).toEqual([
+        { key: coordKey([4, 0, 1]), pos: [4, 0, 1], kind: 'light', nextActive: true },
+      ]);
+      expect(
+        preview.beams.some(
+          (b) => b.from[0] === 4 && b.from[1] === 1 && b.from[2] === 3 && b.dir === 'N',
+        ),
+      ).toBe(true);
+
+      // 4-corner closed optical cycle via T-splitter + 3 Mirror Blocks:
+      // e1(1,1,0)->S into s1(1,1,1) facing 1(E): S->E -> mNE(3,1,1) '\' -> S -> mSE(3,1,3) '/' -> W -> mSW(1,1,3) '\' -> N -> s1(1,1,1) N->E (cycle!)
+      const cycleLevel: LevelDefinition = {
+        id: 'mirror-cycle',
+        name: 'Mirror Cycle',
+        gridSize: [5, 3, 5],
+        expectedMinMoves: 0,
+        parMoves: 0,
+        tiles: makeFlatFloor(5, 5, 0),
+        emitters: [{ id: 'e1', pos: [1, 1, 0], dir: 'S' }],
+        prisms: [],
+        splitters: [{ id: 's1', pos: [1, 1, 1], facing: 1 }],
+        blocks: [
+          { id: 'mNE', pos: [3, 1, 1], kind: 'mirrorBackslash' },
+          { id: 'mSE', pos: [3, 1, 3], kind: 'mirrorSlash' },
+          { id: 'mSW', pos: [1, 1, 3], kind: 'mirrorBackslash' },
+        ],
+        playerStart: [0, 1, 0],
+        goal: [4, 1, 4],
+      };
+      const cWorld = deriveWorld(cycleLevel, initState(cycleLevel));
+      // Terminates finitely with all 4 sides of the mirror loop illuminated
+      expect(cWorld.beams.length).toBeLessThan(12);
+      expect(cWorld.litCoords.has(coordKey([2, 1, 1]))).toBe(true);
+      expect(cWorld.litCoords.has(coordKey([3, 1, 2]))).toBe(true);
+      expect(cWorld.litCoords.has(coordKey([2, 1, 3]))).toBe(true);
+      expect(cWorld.litCoords.has(coordKey([1, 1, 2]))).toBe(true);
+    });
   });
 });

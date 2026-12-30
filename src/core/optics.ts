@@ -7,6 +7,7 @@ import {
   coordEquals,
   coordKey,
   FACING_TO_DIR,
+  getBlockKind,
   inBounds,
   isActiveSupportAt,
   isBlockSupportedAt,
@@ -20,6 +21,8 @@ import {
   MAX_FIXED_POINT_ROUNDS,
   type BeamDir,
   type BeamSegment,
+  type BlockKind,
+  type BlockState,
   type BridgePreviewChange,
   type Coord3D,
   type DerivedWorld,
@@ -102,25 +105,105 @@ export function reflectVerticalPrism(
   return null;
 }
 
+/**
+ * Fixed double-sided 45-degree Mirror Block reflection table (v1.4A).
+ * Top-down coordinate axes: N (0,0,-1), E (+1,0,0), S (0,0,+1), W (-1,0,0).
+ * - mirrorSlash ('/', SW-NE ridge): E -> N, S -> W, W -> S, N -> E
+ * - mirrorBackslash ('\\', NW-SE ridge): E -> S, N -> W, W -> N, S -> E
+ * Vertical beams ('U' | 'D') and inkstone blocks do not reflect (return null -> light then block).
+ */
+const MIRROR_BLOCK_REFLECTION_TABLE: Record<'mirrorSlash' | 'mirrorBackslash', Record<Dir, Dir>> = {
+  mirrorSlash: { E: 'N', S: 'W', W: 'S', N: 'E' },
+  mirrorBackslash: { E: 'S', N: 'W', W: 'N', S: 'E' },
+};
+
+export function reflectMirrorBlock(kind: BlockKind, inDir: BeamDir): Dir | null {
+  if (isVerticalDir(inDir) || kind === 'inkstone') return null;
+  return MIRROR_BLOCK_REFLECTION_TABLE[kind][inDir];
+}
+
 export function rotatePrismFacing(facing: PrismFacing): PrismFacing {
   return ((facing + 1) % 4) as PrismFacing;
 }
 
-function buildEntityMaps(
-  level: LevelDefinition,
-  state: GameState,
-): {
+interface StaticOpticsData {
+  tilesRef: readonly LevelTile[];
+  tilesLen: number;
+  emittersRef: readonly EmitterDef[];
+  emittersLen: number;
+  tileMap: Map<string, LevelTile>;
   emitterMap: Map<string, EmitterDef>;
-  prismMap: Map<string, PrismRuntime>;
-  splitterMap: Map<string, SplitterRuntime>;
-  verticalPrismMap: Map<string, VerticalPrismRuntime>;
-  blockMap: Map<string, { id: string; pos: Coord3D }>;
-} {
+  bridgeTiles: Array<{ tile: LevelTile; key: string; aboveKey: string }>;
+  defaultShadowBridges: string[];
+  sortedLightLifts: Array<{ tile: LevelTile; key: string; lowKey: string }>;
+}
+
+const staticOpticsCache = new WeakMap<LevelDefinition, StaticOpticsData>();
+
+function getStaticOpticsData(level: LevelDefinition): StaticOpticsData {
+  const cached = staticOpticsCache.get(level);
+  if (
+    cached &&
+    cached.tilesRef === level.tiles &&
+    cached.tilesLen === level.tiles.length &&
+    cached.emittersRef === level.emitters &&
+    cached.emittersLen === level.emitters.length
+  ) {
+    return cached;
+  }
+
+  const tileMap = buildTileMap(level.tiles);
   const emitterMap = new Map<string, EmitterDef>();
   for (const emitter of level.emitters) {
     emitterMap.set(coordKey(emitter.pos), emitter);
   }
 
+  const bridgeTiles: StaticOpticsData['bridgeTiles'] = [];
+  const defaultShadowBridges: string[] = [];
+  const lifts: LevelTile[] = [];
+  for (const tile of level.tiles) {
+    if (isBridgeType(tile.type)) {
+      const key = coordKey(tile.pos);
+      const aboveKey = coordKey([tile.pos[0], tile.pos[1] + 1, tile.pos[2]]);
+      bridgeTiles.push({ tile, key, aboveKey });
+      if (tile.type === 'shadowBridge') {
+        defaultShadowBridges.push(key);
+      }
+    } else if (tile.type === 'lightLift') {
+      lifts.push(tile);
+    }
+  }
+  lifts.sort((a, b) => compareCoords(a.pos, b.pos));
+  const sortedLightLifts = lifts.map((tile) => ({
+    tile,
+    key: coordKey(tile.pos),
+    lowKey: coordKey([tile.pos[0], tile.pos[1] + 1, tile.pos[2]]),
+  }));
+
+  const data: StaticOpticsData = {
+    tilesRef: level.tiles,
+    tilesLen: level.tiles.length,
+    emittersRef: level.emitters,
+    emittersLen: level.emitters.length,
+    tileMap,
+    emitterMap,
+    bridgeTiles,
+    defaultShadowBridges,
+    sortedLightLifts,
+  };
+  staticOpticsCache.set(level, data);
+  return data;
+}
+
+function buildDynamicEntityMaps(
+  level: LevelDefinition,
+  state: GameState,
+): {
+  prismMap: Map<string, PrismRuntime>;
+  splitterMap: Map<string, SplitterRuntime>;
+  verticalPrismMap: Map<string, VerticalPrismRuntime>;
+  blockMap: Map<string, BlockState>;
+} {
   const prismMap = new Map<string, PrismRuntime>();
   for (const prism of level.prisms) {
     const facing = state.prismFacings[prism.id] ?? prism.facing;
@@ -152,21 +235,19 @@ function buildEntityMaps(
     });
   }
 
-  const blockMap = new Map<string, { id: string; pos: Coord3D }>();
+  const blockMap = new Map<string, BlockState>();
   for (const block of state.blocks) {
     blockMap.set(coordKey(block.pos), block);
   }
 
-  return { emitterMap, prismMap, splitterMap, verticalPrismMap, blockMap };
+  return { prismMap, splitterMap, verticalPrismMap, blockMap };
 }
 
-function buildActiveLiftsSet(level: LevelDefinition, state: GameState): Set<string> {
+function buildActiveLiftsSet(staticData: StaticOpticsData, state: GameState): Set<string> {
   const activeLifts = new Set<string>();
-  for (const tile of level.tiles) {
-    if (tile.type !== 'lightLift') continue;
-    const key = coordKey(tile.pos);
-    if (state.liftStates[key]) {
-      activeLifts.add(key);
+  for (const lift of staticData.sortedLightLifts) {
+    if (state.liftStates[lift.key]) {
+      activeLifts.add(lift.key);
     }
   }
   return activeLifts;
@@ -185,12 +266,13 @@ export function computeOpticsWorld(
   state: GameState,
   prevActiveBridges?: Set<string>,
 ): DerivedWorld {
-  const tileMap = buildTileMap(level.tiles);
-  const { emitterMap, prismMap, splitterMap, verticalPrismMap, blockMap } = buildEntityMaps(
+  const staticData = getStaticOpticsData(level);
+  const { tileMap, emitterMap } = staticData;
+  const { prismMap, splitterMap, verticalPrismMap, blockMap } = buildDynamicEntityMaps(
     level,
     state,
   );
-  const activeLifts = buildActiveLiftsSet(level, state);
+  const activeLifts = buildActiveLiftsSet(staticData, state);
 
   // Initialize active bridges from previous state if provided; otherwise shadowBridges default real
   const activeBridges = new Set<string>();
@@ -199,10 +281,8 @@ export function computeOpticsWorld(
       activeBridges.add(key);
     }
   } else {
-    for (const tile of level.tiles) {
-      if (tile.type === 'shadowBridge') {
-        activeBridges.add(coordKey(tile.pos));
-      }
+    for (const key of staticData.defaultShadowBridges) {
+      activeBridges.add(key);
     }
   }
 
@@ -287,12 +367,22 @@ export function computeOpticsWorld(
         break;
       }
 
-      // 3. Emitter, Block, or Raised LightLift Pillar: light then block
-      if (
-        emitterMap.has(cKey) ||
-        blockMap.has(cKey) ||
-        isRaisedLiftPillarAt(current, { tileMap, activeLifts })
-      ) {
+      // 3. Block: light first; mirror blocks reflect horizontal beams (double-sided 45 deg),
+      //    while inkstone blocks and vertical beams ('U' | 'D') terminate immediately
+      const block = blockMap.get(cKey);
+      if (block) {
+        const outDir = reflectMirrorBlock(getBlockKind(block), ray.dir);
+        if (outDir) {
+          terminatedBy = 'mirrorBlock';
+          queue.push({ origin: cloneCoord(current), dir: outDir });
+        } else {
+          terminatedBy = 'block';
+        }
+        break;
+      }
+
+      // 4. Emitter or Raised LightLift Pillar: light then block
+      if (emitterMap.has(cKey) || isRaisedLiftPillarAt(current, { tileMap, activeLifts })) {
         terminatedBy = 'block';
         break;
       }
@@ -331,14 +421,12 @@ export function computeOpticsWorld(
   // lightBridge at (x, y, z): solid iff (x, y + 1, z) in litCoords
   // shadowBridge at (x, y, z): solid iff (x, y + 1, z) NOT in litCoords
   const nextActiveBridges = new Set<string>();
-  for (const tile of level.tiles) {
-    if (!isBridgeType(tile.type)) continue;
-    const aboveKey = coordKey([tile.pos[0], tile.pos[1] + 1, tile.pos[2]]);
+  for (const { tile, key, aboveKey } of staticData.bridgeTiles) {
     const isLitAbove = litCoords.has(aboveKey);
     if (tile.type === 'lightBridge' && isLitAbove) {
-      nextActiveBridges.add(coordKey(tile.pos));
+      nextActiveBridges.add(key);
     } else if (tile.type === 'shadowBridge' && !isLitAbove) {
-      nextActiveBridges.add(coordKey(tile.pos));
+      nextActiveBridges.add(key);
     }
   }
 
@@ -361,9 +449,7 @@ function serializeSet(set: Set<string>): string {
 }
 
 function getSortedLightLifts(level: LevelDefinition): LevelTile[] {
-  return level.tiles
-    .filter((t) => t.type === 'lightLift')
-    .sort((a, b) => compareCoords(a.pos, b.pos));
+  return getStaticOpticsData(level).sortedLightLifts.map((entry) => entry.tile);
 }
 
 function hasLiftCellConflict(
@@ -526,10 +612,12 @@ export function resolveFixedPoint(
     }
 
     // Step 3: Sort blocks bottom-up (ascending y, deterministic tie-breaker by id) and apply gravity
-    const sortedBlocks = [...working.blocks].sort((a, b) => {
-      if (a.pos[1] !== b.pos[1]) return a.pos[1] - b.pos[1];
-      return a.id.localeCompare(b.id);
-    });
+    const sortedBlocks =
+      working.blocks.length > 1
+        ? [...working.blocks].sort((a, b) =>
+            a.pos[1] !== b.pos[1] ? a.pos[1] - b.pos[1] : a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
+          )
+        : working.blocks;
 
     for (const block of sortedBlocks) {
       if (isBlockSupportedAt(world, block.pos)) {

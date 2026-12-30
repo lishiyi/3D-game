@@ -5,6 +5,7 @@ import {
   cloneCoord,
   compareCoords,
   coordKey,
+  getBlockKind,
   OPPOSITE_DIR,
   parseCoordKey,
   stepCoord,
@@ -20,34 +21,66 @@ import {
   type SolverResult,
 } from './types';
 
+interface StaticLevelOrder {
+  prismIds: string[];
+  prismDefaults: Map<string, number>;
+  splitterIds: string[];
+  splitterDefaults: Map<string, number>;
+  verticalPrismIds: string[];
+  verticalPrismDefaults: Map<string, number>;
+  liftKeys: string[];
+}
+
+const staticLevelOrderCache = new WeakMap<LevelDefinition, StaticLevelOrder>();
+
+function getStaticLevelOrder(level: LevelDefinition): StaticLevelOrder {
+  const cached = staticLevelOrderCache.get(level);
+  if (cached) return cached;
+
+  const sortedPrisms = [...level.prisms].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const sortedSplitters = [...(level.splitters ?? [])].sort((a, b) =>
+    a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
+  );
+  const sortedVerticalPrisms = [...(level.verticalPrisms ?? [])].sort((a, b) =>
+    a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
+  );
+  const liftKeys = level.tiles
+    .filter((t) => t.type === 'lightLift')
+    .sort((a, b) => compareCoords(a.pos, b.pos))
+    .map((t) => coordKey(t.pos));
+
+  const order: StaticLevelOrder = {
+    prismIds: sortedPrisms.map((p) => p.id),
+    prismDefaults: new Map(sortedPrisms.map((p) => [p.id, p.facing])),
+    splitterIds: sortedSplitters.map((s) => s.id),
+    splitterDefaults: new Map(sortedSplitters.map((s) => [s.id, s.facing])),
+    verticalPrismIds: sortedVerticalPrisms.map((v) => v.id),
+    verticalPrismDefaults: new Map(sortedVerticalPrisms.map((v) => [v.id, v.facing])),
+    liftKeys,
+  };
+  staticLevelOrderCache.set(level, order);
+  return order;
+}
+
 /**
  * Deterministic state hash used to reject stale async solver worker responses.
  */
 export function computeStateHash(level: LevelDefinition, state: GameState): string {
-  const prismPart = [...level.prisms]
-    .sort((a, b) => a.id.localeCompare(b.id))
-    .map((p) => String(state.prismFacings[p.id] ?? p.facing))
+  const order = getStaticLevelOrder(level);
+  const prismPart = order.prismIds
+    .map((id) => String(state.prismFacings[id] ?? order.prismDefaults.get(id)!))
     .join(',');
-
-  const splitterPart = [...(level.splitters ?? [])]
-    .sort((a, b) => a.id.localeCompare(b.id))
-    .map((s) => String(state.splitterFacings[s.id] ?? s.facing))
+  const splitterPart = order.splitterIds
+    .map((id) => String(state.splitterFacings[id] ?? order.splitterDefaults.get(id)!))
     .join(',');
-
-  const verticalPrismPart = [...(level.verticalPrisms ?? [])]
-    .sort((a, b) => a.id.localeCompare(b.id))
-    .map((v) => String(state.verticalPrismFacings[v.id] ?? v.facing))
+  const verticalPrismPart = order.verticalPrismIds
+    .map((id) => String(state.verticalPrismFacings[id] ?? order.verticalPrismDefaults.get(id)!))
     .join(',');
-
-  const liftPart = level.tiles
-    .filter((t) => t.type === 'lightLift')
-    .sort((a, b) => compareCoords(a.pos, b.pos))
-    .map((t) => (state.liftStates[coordKey(t.pos)] ? '1' : '0'))
-    .join('');
+  const liftPart = order.liftKeys.map((k) => (state.liftStates[k] ? '1' : '0')).join('');
 
   const blockPart = [...state.blocks]
-    .sort((a, b) => a.id.localeCompare(b.id))
-    .map((b) => `${b.id}:${coordKey(b.pos)}`)
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .map((b) => `${b.id}:${getBlockKind(b)}:${coordKey(b.pos)}`)
     .join(';');
 
   return `${state.levelId}|${state.moves}|${coordKey(state.playerPos)}|${prismPart}|${splitterPart}|${verticalPrismPart}|${liftPart}|${blockPart}`;
@@ -55,48 +88,53 @@ export function computeStateHash(level: LevelDefinition, state: GameState): stri
 
 /**
  * Connected-component canonical state key (§5.2):
- * `minCoord(R) | prismFacings | splitterFacings | verticalPrismFacings | liftStates | sortedBlockCoords`
+ * `minCoord(R) | prismFacings | splitterFacings | verticalPrismFacings | liftStates | sortedKindAndBlockCoords`
  */
 export function canonicalStateKey(
   level: LevelDefinition,
   state: GameState,
   reachable: Set<string>,
+  reachableCoords?: Map<string, Coord3D>,
 ): string {
-  let minCoord = parseCoordKey(coordKey(state.playerPos));
+  let minCoord = state.playerPos;
   let first = true;
-  for (const key of reachable) {
-    const coord = parseCoordKey(key);
-    if (first || compareCoords(coord, minCoord) < 0) {
-      minCoord = coord;
-      first = false;
+  if (reachableCoords) {
+    for (const coord of reachableCoords.values()) {
+      if (first || compareCoords(coord, minCoord) < 0) {
+        minCoord = coord;
+        first = false;
+      }
+    }
+  } else {
+    for (const key of reachable) {
+      const coord = parseCoordKey(key);
+      if (first || compareCoords(coord, minCoord) < 0) {
+        minCoord = coord;
+        first = false;
+      }
     }
   }
 
-  const prismPart = [...level.prisms]
-    .sort((a, b) => a.id.localeCompare(b.id))
-    .map((p) => String(state.prismFacings[p.id] ?? p.facing))
+  const order = getStaticLevelOrder(level);
+  const prismPart = order.prismIds
+    .map((id) => String(state.prismFacings[id] ?? order.prismDefaults.get(id)!))
     .join(',');
-
-  const splitterPart = [...(level.splitters ?? [])]
-    .sort((a, b) => a.id.localeCompare(b.id))
-    .map((s) => String(state.splitterFacings[s.id] ?? s.facing))
+  const splitterPart = order.splitterIds
+    .map((id) => String(state.splitterFacings[id] ?? order.splitterDefaults.get(id)!))
     .join(',');
-
-  const verticalPrismPart = [...(level.verticalPrisms ?? [])]
-    .sort((a, b) => a.id.localeCompare(b.id))
-    .map((v) => String(state.verticalPrismFacings[v.id] ?? v.facing))
+  const verticalPrismPart = order.verticalPrismIds
+    .map((id) => String(state.verticalPrismFacings[id] ?? order.verticalPrismDefaults.get(id)!))
     .join(',');
-
-  const liftPart = level.tiles
-    .filter((t) => t.type === 'lightLift')
-    .sort((a, b) => compareCoords(a.pos, b.pos))
-    .map((t) => (state.liftStates[coordKey(t.pos)] ? '1' : '0'))
-    .join('');
+  const liftPart = order.liftKeys.map((k) => (state.liftStates[k] ? '1' : '0')).join('');
 
   const blockPart = [...state.blocks]
-    .map((b) => b.pos)
-    .sort(compareCoords)
-    .map(coordKey)
+    .sort((a, b) => {
+      const ka = a.kind ?? 'inkstone';
+      const kb = b.kind ?? 'inkstone';
+      if (ka !== kb) return ka < kb ? -1 : 1;
+      return compareCoords(a.pos, b.pos);
+    })
+    .map((b) => `${b.kind === 'mirrorSlash' ? '/' : b.kind === 'mirrorBackslash' ? '\\' : 'i'}:${coordKey(b.pos)}`)
     .join(';');
 
   return `${coordKey(minCoord)}|${prismPart}|${splitterPart}|${verticalPrismPart}|${liftPart}|${blockPart}`;
@@ -151,7 +189,7 @@ export function solveFromState(
   }
 
   const visited = new Set<string>([
-    canonicalStateKey(level, initialState, initialBfs.reachable),
+    canonicalStateKey(level, initialState, initialBfs.reachable, initialBfs.coords),
   ]);
 
   const queue: SearchNode[] = [
@@ -169,7 +207,7 @@ export function solveFromState(
     action: Parameters<typeof applyAction>[2],
     buildStep: (path: Coord3D[]) => SolutionStep,
   ): SolverResult | null => {
-    const res = applyAction(level, node.state, action);
+    const res = applyAction(level, node.state, action, { world: node.world, bfs: node.bfs });
     if (!res.ok) return null;
 
     const nextBfs = computeReachable(level, res.world, res.state.playerPos);
@@ -189,7 +227,7 @@ export function solveFromState(
       };
     }
 
-    const key = canonicalStateKey(level, res.state, nextBfs.reachable);
+    const key = canonicalStateKey(level, res.state, nextBfs.reachable, nextBfs.coords);
     if (!visited.has(key)) {
       visited.add(key);
       visitedStates += 1;

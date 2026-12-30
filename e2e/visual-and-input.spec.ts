@@ -161,11 +161,18 @@ test.beforeAll(() => {
   fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 });
 
-test('Case 1: deterministic full-level screenshots (L01-L20 initial, active & won) with pixel validation', async ({
-  page,
-}) => {
-  test.setTimeout(240_000);
+interface SweepLevelSpec {
+  id: string;
+  preset: 'iso-se';
+  expectedMoves: number;
+  verifyPortraitBounds?: boolean;
+  isFinale?: boolean;
+}
 
+async function runDeterministicLevelSweep(
+  page: Page,
+  levels: readonly SweepLevelSpec[],
+): Promise<void> {
   const errors: string[] = [];
   page.on('console', (msg) => {
     if (msg.type() === 'error') errors.push(`console.error: ${msg.text()}`);
@@ -181,30 +188,11 @@ test('Case 1: deterministic full-level screenshots (L01-L20 initial, active & wo
   await expect(page.getByTestId('zen-cover')).toHaveCount(0);
   await expect(page.getByTestId('hud-theme-toggle')).toHaveAttribute('data-theme', 'day');
 
-  const levels: Array<{ id: string; preset: 'iso-se'; expectedMoves: number }> = [
-    { id: 'level01', preset: 'iso-se', expectedMoves: 2 },
-    { id: 'level02', preset: 'iso-se', expectedMoves: 2 },
-    { id: 'level03', preset: 'iso-se', expectedMoves: 3 },
-    { id: 'level04', preset: 'iso-se', expectedMoves: 2 },
-    { id: 'level05', preset: 'iso-se', expectedMoves: 2 },
-    { id: 'level06', preset: 'iso-se', expectedMoves: 4 },
-    { id: 'level07', preset: 'iso-se', expectedMoves: 5 },
-    { id: 'level08', preset: 'iso-se', expectedMoves: 4 },
-    { id: 'level09', preset: 'iso-se', expectedMoves: 5 },
-    { id: 'level10', preset: 'iso-se', expectedMoves: 7 },
-    { id: 'level11', preset: 'iso-se', expectedMoves: 3 },
-    { id: 'level12', preset: 'iso-se', expectedMoves: 4 },
-    { id: 'level13', preset: 'iso-se', expectedMoves: 5 },
-    { id: 'level14', preset: 'iso-se', expectedMoves: 6 },
-    { id: 'level15', preset: 'iso-se', expectedMoves: 7 },
-    { id: 'level16', preset: 'iso-se', expectedMoves: 6 },
-    { id: 'level17', preset: 'iso-se', expectedMoves: 5 },
-    { id: 'level18', preset: 'iso-se', expectedMoves: 5 },
-    { id: 'level19', preset: 'iso-se', expectedMoves: 6 },
-    { id: 'level20', preset: 'iso-se', expectedMoves: 8 },
-  ];
-
   for (const lvl of levels) {
+    if (lvl.verifyPortraitBounds) {
+      await page.setViewportSize({ width: 390, height: 844 });
+    }
+
     await page.evaluate(
       async ({ id, preset }) => {
         const dbg = window.__GAME_DEBUG__!;
@@ -223,6 +211,25 @@ test('Case 1: deterministic full-level screenshots (L01-L20 initial, active & wo
     expect(initAudit.isAllWhite).toBe(false);
     expect(initAudit.nonBackgroundRatio).toBeGreaterThan(0.08);
     expect(initAudit.distinctBuckets).toBeGreaterThan(6);
+
+    if (lvl.verifyPortraitBounds) {
+      const hudSafeZone = await page.evaluate(() => {
+        const header = document.querySelector('header');
+        const nav = document.querySelector('nav');
+        const headerRect = header?.getBoundingClientRect();
+        const navRect = nav?.getBoundingClientRect();
+        return {
+          topSafeY: headerRect ? headerRect.bottom : 84,
+          bottomSafeY: navRect ? navRect.top : 748,
+        };
+      });
+      const bounds = await page.evaluate(() => window.__GAME_DEBUG__!.getInteractiveScreenBounds());
+      expect(bounds).not.toBeNull();
+      expect(bounds!.minX).toBeGreaterThanOrEqual(10);
+      expect(bounds!.maxX).toBeLessThanOrEqual(380);
+      expect(bounds!.minY).toBeGreaterThanOrEqual(hudSafeZone.topSafeY + 4);
+      expect(bounds!.maxY).toBeLessThanOrEqual(hudSafeZone.bottomSafeY - 4);
+    }
 
     // ?testMode=1 must never render onboarding bubbles or mechanic tip cards
     await expect(page.getByTestId('onboarding-guide-bubble')).toHaveCount(0);
@@ -267,8 +274,8 @@ test('Case 1: deterministic full-level screenshots (L01-L20 initial, active & wo
     const winDialog = page.getByRole('dialog', { name: '通关结算' });
     await expect(winDialog).toBeVisible({ timeout: 500 });
 
-    if (lvl.id === 'level20') {
-      await expect(winDialog).toContainText('全 20 关已通关');
+    if (lvl.isFinale) {
+      await expect(winDialog).toContainText('全 22 关已通关');
       await expect(winDialog.getByRole('button', { name: '返回选关' })).toBeVisible();
       await expect(winDialog.getByRole('button', { name: '下一关' })).toHaveCount(0);
     }
@@ -285,6 +292,44 @@ test('Case 1: deterministic full-level screenshots (L01-L20 initial, active & wo
   }
 
   expect(errors).toEqual([]);
+}
+
+test('Case 1A: deterministic screenshots (L01-L15 initial, active & won) with pixel validation', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  await runDeterministicLevelSweep(page, [
+    { id: 'level01', preset: 'iso-se', expectedMoves: 2 },
+    { id: 'level02', preset: 'iso-se', expectedMoves: 2 },
+    { id: 'level03', preset: 'iso-se', expectedMoves: 3 },
+    { id: 'level04', preset: 'iso-se', expectedMoves: 2 },
+    { id: 'level05', preset: 'iso-se', expectedMoves: 2 },
+    { id: 'level06', preset: 'iso-se', expectedMoves: 4 },
+    { id: 'level07', preset: 'iso-se', expectedMoves: 5 },
+    { id: 'level08', preset: 'iso-se', expectedMoves: 4 },
+    { id: 'level09', preset: 'iso-se', expectedMoves: 5 },
+    { id: 'level10', preset: 'iso-se', expectedMoves: 7 },
+    { id: 'level11', preset: 'iso-se', expectedMoves: 3 },
+    { id: 'level12', preset: 'iso-se', expectedMoves: 4 },
+    { id: 'level13', preset: 'iso-se', expectedMoves: 5 },
+    { id: 'level14', preset: 'iso-se', expectedMoves: 6 },
+    { id: 'level15', preset: 'iso-se', expectedMoves: 7 },
+  ]);
+});
+
+test('Case 1B: deterministic screenshots (L16-L22 initial, active & won) + L21-L22 390x844 anti-clipping', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await runDeterministicLevelSweep(page, [
+    { id: 'level16', preset: 'iso-se', expectedMoves: 6 },
+    { id: 'level17', preset: 'iso-se', expectedMoves: 5 },
+    { id: 'level18', preset: 'iso-se', expectedMoves: 5 },
+    { id: 'level19', preset: 'iso-se', expectedMoves: 6 },
+    { id: 'level20', preset: 'iso-se', expectedMoves: 8 },
+    { id: 'level21', preset: 'iso-se', expectedMoves: 4, verifyPortraitBounds: true },
+    { id: 'level22', preset: 'iso-se', expectedMoves: 5, verifyPortraitBounds: true, isFinale: true },
+  ]);
 });
 
 test('Case 2: iOS 390x844 split ZenCover -> non-blocking L01 onboarding -> drag & long-press preview -> real clicks solve L01 -> delayed bottom WinModal drawer', async ({
@@ -541,7 +586,7 @@ test('Case 4: level persistence + new version.json shows update capsule without 
   expect(errors).toEqual([]);
 });
 
-test('Case 5: 20-level 5-chapter drawer shows dynamic total stars, cleared count, 2-digit numbering, and switches to Chapter 5 finale', async ({
+test('Case 5: 22-level 6-chapter drawer shows dynamic total stars, cleared count, Chapter 6 entry, and L21 Mirror Block tip card', async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -560,10 +605,10 @@ test('Case 5: 20-level 5-chapter drawer shows dynamic total stars, cleared count
   const levelDialog = page.getByRole('dialog', { name: '选择关卡' });
   await expect(levelDialog).toBeVisible();
 
-  // Verify dynamic total star counter (20 * 3 = 60), cleared counter (/ 20), and all 5 chapter headings
+  // Verify dynamic total star counter (22 * 3 = 66), cleared counter (/ 22), and all 6 chapter headings
   const totalStars = levelDialog.getByTestId('drawer-total-stars');
-  await expect(totalStars).toHaveText(/^★ \d+ \/ 60$/);
-  await expect(levelDialog.getByTestId('drawer-cleared-count')).toHaveText(/^已通 \d+ \/ 20$/);
+  await expect(totalStars).toHaveText(/^★ \d+ \/ 66$/);
+  await expect(levelDialog.getByTestId('drawer-cleared-count')).toHaveText(/^已通 \d+ \/ 22$/);
   await expect(levelDialog).toContainText('第一章');
   await expect(levelDialog).toContainText('第二章');
   await expect(levelDialog).toContainText('第三章');
@@ -571,26 +616,43 @@ test('Case 5: 20-level 5-chapter drawer shows dynamic total stars, cleared count
   await expect(levelDialog).toContainText('垂光秘境');
   await expect(levelDialog).toContainText('第五章');
   await expect(levelDialog).toContainText('玄机巧构');
+  await expect(levelDialog).toContainText('第六章');
+  await expect(levelDialog).toContainText('游镜禅庭');
 
-  // Verify two-digit numbering: "10 · 枯山幻境", "15 · 枯山通天塔", and Chapter 5 finale "20 · 双璧贯霄"
+  // Verify two-digit numbering across chapters up to Chapter 6 L21-L22
   const l10Option = levelDialog.getByTestId('level-option-level10');
   await l10Option.scrollIntoViewIfNeeded();
   await expect(l10Option).toContainText('10 · 枯山幻境');
-  await expect(levelDialog).not.toContainText('010');
-
-  const l15Option = levelDialog.getByTestId('level-option-level15');
-  await l15Option.scrollIntoViewIfNeeded();
-  await expect(l15Option).toContainText('15 · 枯山通天塔');
+  await expect(l10Option).not.toContainText('010');
 
   const l20Option = levelDialog.getByTestId('level-option-level20');
   await l20Option.scrollIntoViewIfNeeded();
   await expect(l20Option).toContainText('20 · 双璧贯霄');
 
-  // Click L20 and confirm level title renders properly
-  await l20Option.click();
+  const l22Option = levelDialog.getByTestId('level-option-level22');
+  await l22Option.scrollIntoViewIfNeeded();
+  await expect(l22Option).toContainText('22 · 一石两面');
+
+  const l21Option = levelDialog.getByTestId('level-option-level21');
+  await l21Option.scrollIntoViewIfNeeded();
+  await expect(l21Option).toContainText('21 · 初移玉镜');
+
+  // Click L21 and confirm level title + first-appearance Mirror Block mechanic tip card render and persist dismissal
+  await l21Option.click();
   await expect(levelDialog).toBeHidden();
-  await expect(page.getByRole('heading', { name: '双璧贯霄' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '初移玉镜' })).toBeVisible();
   await expect(page.getByTestId('hud-moves')).toHaveText('0');
+
+  const tipCard = page.getByTestId('mechanic-tip-card-level21');
+  await expect(tipCard).toBeVisible();
+  await expect(tipCard).toContainText('游镜石');
+  await tipCard.getByTestId('mechanic-tip-dismiss').click();
+  await expect(tipCard).toBeHidden();
+
+  const seenTips = await page.evaluate(() =>
+    window.localStorage.getItem('helio-terrarium:seen-tips'),
+  );
+  expect(seenTips).toBe(JSON.stringify(['level21']));
 
   expect(errors).toEqual([]);
 });

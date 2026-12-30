@@ -83,6 +83,9 @@ export interface SceneTheme {
   inkstoneGroove: string;
   inkstoneEmissive: string;
   inkstoneEmissiveInt: number;
+  mirrorBlockBody: string;
+  mirrorBlockCrown: string;
+  mirrorBlockGroove: string;
   lanternEmissiveInt: number;
   pineColors: [string, string, string];
   pineTopTint: string;
@@ -189,6 +192,9 @@ export const SCENE_THEMES: Record<ThemeId, SceneTheme> = {
     inkstoneGroove: '#181C23',
     inkstoneEmissive: '#000000',
     inkstoneEmissiveInt: 0,
+    mirrorBlockBody: '#DCE2DA',
+    mirrorBlockCrown: '#ECF1EA',
+    mirrorBlockGroove: '#697770',
     lanternEmissiveInt: 1.65,
     pineColors: ['#3D7A5A', '#2D6348', '#528F6D'],
     pineTopTint: '#EBF8DC',
@@ -293,6 +299,9 @@ export const SCENE_THEMES: Record<ThemeId, SceneTheme> = {
     inkstoneGroove: '#17141C',
     inkstoneEmissive: '#1D1824',
     inkstoneEmissiveInt: 0.12,
+    mirrorBlockBody: '#D6D0C9',
+    mirrorBlockCrown: '#EAE4DD',
+    mirrorBlockGroove: '#5F5B66',
     lanternEmissiveInt: 2.0,
     pineColors: ['#356A54', '#275544', '#4B8267'],
     pineTopTint: '#FFE3BF',
@@ -397,6 +406,9 @@ export const SCENE_THEMES: Record<ThemeId, SceneTheme> = {
     inkstoneGroove: '#0E121B',
     inkstoneEmissive: '#1D2940',
     inkstoneEmissiveInt: 0.22,
+    mirrorBlockBody: '#BDD0DA',
+    mirrorBlockCrown: '#D5E6EE',
+    mirrorBlockGroove: '#44586C',
     lanternEmissiveInt: 2.3,
     pineColors: ['#2C635E', '#1F4D4B', '#407E77'],
     pineTopTint: '#D2F2EE',

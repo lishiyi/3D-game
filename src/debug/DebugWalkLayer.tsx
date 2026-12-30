@@ -3,6 +3,7 @@ import {
   coordKey,
   getStairEndpoints,
   isBridgeType,
+  isMirrorBlockKind,
   isRaisedLiftPillarAt,
   isVerticalDir,
 } from '../core/grid';
@@ -21,7 +22,7 @@ import type {
   PendingSplitterSelection,
   PendingVerticalPrismSelection,
 } from '../store/useGameStore';
-import { PrismGlyph, SplitterGlyph, VerticalPrismGlyph } from './DebugGlyphs';
+import { MirrorBlockGlyph, PrismGlyph, SplitterGlyph, VerticalPrismGlyph } from './DebugGlyphs';
 
 const DIR_ARROWS: Record<Dir, string> = { N: '↑', E: '→', S: '↓', W: '←' };
 
@@ -335,14 +336,22 @@ export function DebugWalkLayer({
                       </span>
                     )}
 
-                    {block && (
-                      <span
-                        className="z-20 flex h-8 w-8 items-center justify-center rounded-md border-2 border-[#4B5262] bg-[#2B303A] text-xs font-bold text-[#EDE8DF] shadow-sm"
-                        aria-label={`遮光石 ${block.id}`}
-                      >
-                        石
-                      </span>
-                    )}
+                    {block &&
+                      (isMirrorBlockKind(block.kind) ? (
+                        <span
+                          className="z-20 flex items-center justify-center"
+                          aria-label={`游镜石 ${block.id} (${block.kind === 'mirrorSlash' ? '/' : '\\'})`}
+                        >
+                          <MirrorBlockGlyph kind={block.kind} />
+                        </span>
+                      ) : (
+                        <span
+                          className="z-20 flex h-8 w-8 items-center justify-center rounded-md border-2 border-[#4B5262] bg-[#2B303A] text-xs font-bold text-[#EDE8DF] shadow-sm"
+                          aria-label={`遮光石 ${block.id}`}
+                        >
+                          石
+                        </span>
+                      ))}
 
                     {isGoal && !isPlayer && (
                       <span

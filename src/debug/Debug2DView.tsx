@@ -340,7 +340,14 @@ export function Debug2DView() {
                 {hintStep.type === 'rotateVerticalPrism' &&
                   `前往 (${hintStep.standPos.join(',')}) 旋转竖直折光镜 ${hintStep.verticalPrismId}`}
                 {hintStep.type === 'pushBlock' &&
-                  `将遮光石 ${hintStep.blockId} ${DIR_LABELS[hintStep.dir]} 推动一格`}
+                  (() => {
+                    const hinted = state.blocks.find((b) => b.id === hintStep.blockId);
+                    const label =
+                      hinted?.kind === 'mirrorSlash' || hinted?.kind === 'mirrorBackslash'
+                        ? '游镜石'
+                        : '墨玉石';
+                    return `将${label} ${hintStep.blockId} ${DIR_LABELS[hintStep.dir]} 推动一格`;
+                  })()}
                 {hintStep.type === 'moveToGoal' && `点击终点神龛 (${hintStep.target.join(',')}) 即可通关`}
               </div>
             )}

@@ -1,13 +1,14 @@
 import { useMemo, useRef } from 'react';
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
-import { DIR_VECTORS } from '../core/grid';
+import { DIR_VECTORS, isMirrorBlockKind } from '../core/grid';
 import type { BlockState, Dir } from '../core/types';
 import { animationClock, useGameStore } from '../store/useGameStore';
 import {
   buildPbrTriple,
   getContactShadowTexture,
   getSharedBrassMaterial,
+  getSharedFresnelCrystalMaterial,
   hash2D,
   SHARED_UNIT_PLANE_GEOM,
   smoothstep,
@@ -18,6 +19,7 @@ import { dirToRotationY, easeLift, NOOP_RAYCAST, pointerGesture } from './sceneU
 import type { SceneTheme } from './themes';
 
 let cachedInkstoneTex: PbrTextureSet | null = null;
+let cachedJadeTex: PbrTextureSet | null = null;
 
 /** 256x256 matte inkstone with carved veins & subtle luminous chamfered edge rim. */
 function getInkstoneTextureSet(): PbrTextureSet | null {
@@ -33,6 +35,22 @@ function getInkstoneTextureSet(): PbrTextureSet | null {
     return [base - 2, base, base + 4, 128 + st * 24 + gr * 14 + bevel * 22, 212 - bevel * 64 + st * 16 + gr * 8];
   });
   return cachedInkstoneTex;
+}
+
+/** 256x256 pale warm-jade stone texture with subtle mineral fleck & crisp chamfered border. */
+function getJadeBlockTextureSet(): PbrTextureSet | null {
+  if (cachedJadeTex) return cachedJadeTex;
+  cachedJadeTex = buildPbrTriple(256, THREE.ClampToEdgeWrapping, (u, v, px, py) => {
+    const edge = Math.min(u, 1 - u, v, 1 - v);
+    const bevel = smoothstep(0.014, 0.04, edge) * (1 - smoothstep(0.046, 0.085, edge));
+    const rim = 0.9 + 0.1 * smoothstep(0, 0.022, edge);
+    const cloud = valueNoise2D(u, v, 14, 311) - 0.5;
+    const fine = valueNoise2D(u, v, 48, 337) - 0.5;
+    const gr = hash2D(px, py, 353) - 0.5;
+    const lum = (242 + cloud * 10 + fine * 6 + gr * 4 + bevel * 16) * rim;
+    return [lum - 1, lum + 1, lum, 128 + cloud * 18 + fine * 12 + bevel * 16, 178 - bevel * 48 + fine * 14];
+  });
+  return cachedJadeTex;
 }
 
 const CORNERS: Array<[number, number]> = [
@@ -57,8 +75,8 @@ const FRAME_BARS: Array<{ pos: [number, number, number]; args: [number, number, 
 ];
 
 /**
- * Heavy pushable inkstone light-blocking monolith with dark-bronze corner brackets,
- * four-sided recessed relief stone frames, central carved grip seal, and ground-locked contact shadow.
+ * Pushable block monolith supporting both heavy dark inkstone blocks and pale warm-jade
+ * double-sided 45-degree Mirror Blocks (mirrorSlash '/' & mirrorBackslash '\').
  */
 export function InkstoneBlockMesh({
   block,
@@ -73,22 +91,38 @@ export function InkstoneBlockMesh({
   onInteract: (id: string) => void;
   onPickDir: (id: string, dir: Dir) => void;
 }) {
+  const isMirror = isMirrorBlockKind(block.kind);
+  // Mirror ridge along local X rotated by:
+  //   mirrorSlash ('/', SW-NE): +Math.PI / 4  (local +X -> +X, -Z = NE)
+  //   mirrorBackslash ('\', NW-SE): -Math.PI / 4 (local +X -> +X, +Z = SE)
+  const mirrorRotY = block.kind === 'mirrorSlash' ? Math.PI / 4 : -Math.PI / 4;
+
   const activeAnimation = useGameStore((s) => s.activeAnimation);
   const visualPhase = useGameStore((s) => s.visualPhase);
   const deterministicMode = useGameStore((s) => s.deterministicMode);
   const rejectShake = useGameStore((s) => s.rejectShake);
-  const inkTex = getInkstoneTextureSet();
+  const stoneTex = isMirror ? getJadeBlockTextureSet() : getInkstoneTextureSet();
   const shadowTex = getContactShadowTexture();
-  const bronzeMat = getSharedBrassMaterial('#8C6F3E');
-  const claspMat = getSharedBrassMaterial('#A5844A');
+  const bronzeMat = getSharedBrassMaterial(isMirror ? '#9B7B42' : '#8C6F3E');
+  const claspMat = getSharedBrassMaterial(isMirror ? '#C9A154' : '#A5844A');
+  const mirrorGoldMat = getSharedBrassMaterial('#E6B84C');
+  const fresnelMirrorMat = isMirror ? getSharedFresnelCrystalMaterial('verticalPrism') : null;
+
+  const crownHex = isMirror ? theme.mirrorBlockCrown : theme.inkstoneCrown;
+  const grooveHex = isMirror ? theme.mirrorBlockGroove : theme.inkstoneGroove;
 
   const reliefCrownMat = useMemo(
-    () => new THREE.MeshStandardMaterial({ color: theme.inkstoneCrown, roughness: 0.9, metalness: 0.14 }),
-    [theme.inkstoneCrown],
+    () =>
+      new THREE.MeshStandardMaterial({
+        color: crownHex,
+        roughness: isMirror ? 0.72 : 0.9,
+        metalness: isMirror ? 0.08 : 0.14,
+      }),
+    [crownHex, isMirror],
   );
   const grooveMat = useMemo(
-    () => new THREE.MeshStandardMaterial({ color: theme.inkstoneGroove, roughness: 0.96 }),
-    [theme.inkstoneGroove],
+    () => new THREE.MeshStandardMaterial({ color: grooveHex, roughness: isMirror ? 0.88 : 0.96 }),
+    [grooveHex, isMirror],
   );
 
   const rootRef = useRef<THREE.Group>(null);
@@ -205,48 +239,124 @@ export function InkstoneBlockMesh({
         />
       </mesh>
 
-      {/* Matte heavy inkstone cube */}
-      <mesh position={[0, 0.42, 0]} castShadow receiveShadow onClick={handleClick}>
-        <boxGeometry args={[0.84, 0.84, 0.84]} />
+      {/* Main pushable stone cube (matte inkstone or pale warm-jade mirror stone) */}
+      <mesh
+        position={[0, isMirror ? 0.34 : 0.42, 0]}
+        castShadow
+        receiveShadow
+        onClick={handleClick}
+      >
+        <boxGeometry args={[0.84, isMirror ? 0.68 : 0.84, 0.84]} />
         <meshStandardMaterial
-          color={theme.inkstoneBody}
-          map={inkTex?.map}
-          bumpMap={inkTex?.bumpMap}
-          bumpScale={0.014}
-          roughnessMap={inkTex?.roughnessMap}
-          emissive={theme.inkstoneEmissive}
-          emissiveIntensity={theme.inkstoneEmissiveInt}
-          roughness={0.96}
-          metalness={0.12}
+          color={isMirror ? theme.mirrorBlockBody : theme.inkstoneBody}
+          map={stoneTex?.map}
+          bumpMap={stoneTex?.bumpMap}
+          bumpScale={isMirror ? 0.01 : 0.014}
+          roughnessMap={stoneTex?.roughnessMap}
+          emissive={isMirror ? '#000000' : theme.inkstoneEmissive}
+          emissiveIntensity={isMirror ? 0 : theme.inkstoneEmissiveInt}
+          roughness={isMirror ? 0.78 : 0.96}
+          metalness={isMirror ? 0.06 : 0.12}
         />
       </mesh>
 
-      {/* Top bevel crown + inlaid bronze cap */}
-      <mesh position={[0, 0.86, 0]} castShadow receiveShadow onClick={handleClick}>
-        <boxGeometry args={[0.72, 0.05, 0.72]} />
-        <meshStandardMaterial
-          color={theme.inkstoneCrown}
-          map={inkTex?.map}
-          bumpMap={inkTex?.bumpMap}
-          bumpScale={0.012}
-          roughnessMap={inkTex?.roughnessMap}
-          emissive={theme.inkstoneEmissive}
-          emissiveIntensity={theme.inkstoneEmissiveInt}
-          roughness={0.9}
-          metalness={0.14}
-        />
-      </mesh>
-      <mesh position={[0, 0.888, 0]} raycast={NOOP_RAYCAST} material={bronzeMat}>
-        <boxGeometry args={[0.32, 0.012, 0.32]} />
-      </mesh>
+      {/* Top bevel crown (plus invisible upper hitbox for Mirror Block so tapping the mirror crest works cleanly) */}
+      {isMirror ? (
+        <>
+          <mesh position={[0, 0.705, 0]} castShadow receiveShadow onClick={handleClick}>
+            <boxGeometry args={[0.76, 0.05, 0.76]} />
+            <meshStandardMaterial
+              color={theme.mirrorBlockCrown}
+              map={stoneTex?.map}
+              bumpMap={stoneTex?.bumpMap}
+              bumpScale={0.008}
+              roughnessMap={stoneTex?.roughnessMap}
+              roughness={0.72}
+              metalness={0.06}
+            />
+          </mesh>
+          {/* Upper clickable volume covering the raised 45-degree mirror ridge */}
+          <mesh position={[0, 0.81, 0]} onClick={handleClick}>
+            <boxGeometry args={[0.74, 0.24, 0.74]} />
+            <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+          </mesh>
+          {/* Double-sided 45-degree glazed cyan & gilded gold mirror ridge strictly aligned with optics.ts */}
+          <group rotation={[0, mirrorRotY, 0]}>
+            {/* Dark teal-bronze mounting channel across the top deck */}
+            <mesh position={[0, 0.735, 0]} raycast={NOOP_RAYCAST} material={grooveMat}>
+              <boxGeometry args={[1.06, 0.04, 0.22]} />
+            </mesh>
+            {/* Gilded top & side trim framing rails */}
+            <mesh position={[0, 0.935, 0]} raycast={NOOP_RAYCAST} material={mirrorGoldMat}>
+              <boxGeometry args={[1.04, 0.036, 0.15]} />
+            </mesh>
+            <mesh position={[-0.51, 0.54, 0]} raycast={NOOP_RAYCAST} material={mirrorGoldMat}>
+              <boxGeometry args={[0.045, 0.82, 0.155]} />
+            </mesh>
+            <mesh position={[0.51, 0.54, 0]} raycast={NOOP_RAYCAST} material={mirrorGoldMat}>
+              <boxGeometry args={[0.045, 0.82, 0.155]} />
+            </mesh>
+            {/* High-contrast luminous clear-cyan double-sided reflective mirror core */}
+            <mesh position={[0, 0.57, 0]} castShadow raycast={NOOP_RAYCAST}>
+              <boxGeometry args={[0.98, 0.7, 0.095]} />
+              <meshStandardMaterial
+                color="#7CF4FA"
+                emissive="#25C6D4"
+                emissiveIntensity={theme.isDark ? 0.95 : 0.62}
+                roughness={0.1}
+                metalness={0.28}
+              />
+            </mesh>
+            {/* Glazed Fresnel double-sided crystal sheen envelope */}
+            {fresnelMirrorMat && (
+              <mesh position={[0, 0.57, 0]} raycast={NOOP_RAYCAST} material={fresnelMirrorMat}>
+                <boxGeometry args={[1.0, 0.73, 0.145]} />
+              </mesh>
+            )}
+            {/* Crisp white-cyan top spine highlight so '/' vs '\' is readable in 0.5s at 390x844 */}
+            <mesh position={[0, 0.96, 0]} raycast={NOOP_RAYCAST}>
+              <boxGeometry args={[0.96, 0.024, 0.072]} />
+              <meshBasicMaterial color="#E6FFFF" toneMapped={false} />
+            </mesh>
+          </group>
+        </>
+      ) : (
+        <>
+          <mesh position={[0, 0.86, 0]} castShadow receiveShadow onClick={handleClick}>
+            <boxGeometry args={[0.72, 0.05, 0.72]} />
+            <meshStandardMaterial
+              color={theme.inkstoneCrown}
+              map={stoneTex?.map}
+              bumpMap={stoneTex?.bumpMap}
+              bumpScale={0.012}
+              roughnessMap={stoneTex?.roughnessMap}
+              emissive={theme.inkstoneEmissive}
+              emissiveIntensity={theme.inkstoneEmissiveInt}
+              roughness={0.9}
+              metalness={0.14}
+            />
+          </mesh>
+          <mesh position={[0, 0.888, 0]} raycast={NOOP_RAYCAST} material={bronzeMat}>
+            <boxGeometry args={[0.32, 0.012, 0.32]} />
+          </mesh>
+        </>
+      )}
 
-      {/* Four dark-bronze vertical corner brackets & upper/lower clasps */}
+      {/* Four dark-gold vertical corner brackets & upper/lower clasps */}
       {CORNERS.map(([cx, cz], idx) => (
         <group key={idx} position={[cx, 0, cz]}>
-          <mesh position={[0, 0.42, 0]} raycast={NOOP_RAYCAST} material={bronzeMat}>
-            <boxGeometry args={[0.058, 0.85, 0.058]} />
+          <mesh
+            position={[0, isMirror ? 0.34 : 0.42, 0]}
+            raycast={NOOP_RAYCAST}
+            material={bronzeMat}
+          >
+            <boxGeometry args={[0.058, isMirror ? 0.69 : 0.85, 0.058]} />
           </mesh>
-          <mesh position={[0, 0.815, 0]} raycast={NOOP_RAYCAST} material={claspMat}>
+          <mesh
+            position={[0, isMirror ? 0.665 : 0.815, 0]}
+            raycast={NOOP_RAYCAST}
+            material={claspMat}
+          >
             <boxGeometry args={[0.075, 0.065, 0.075]} />
           </mesh>
           <mesh position={[0, 0.04, 0]} raycast={NOOP_RAYCAST} material={claspMat}>
@@ -255,19 +365,30 @@ export function InkstoneBlockMesh({
         </group>
       ))}
 
-      {/* Four-sided recessed relief stone frames & central carved grip seals */}
+      {/* Four-sided recessed push-handle grooves & carved grip bars (clear pushable cue) */}
       {FACES.map((face, idx) => (
-        <group key={idx} position={face.pos} rotation={face.rot}>
+        <group
+          key={idx}
+          position={[face.pos[0], isMirror ? 0.34 : face.pos[1], face.pos[2]]}
+          rotation={face.rot}
+        >
           {FRAME_BARS.map((bar, bIdx) => (
-            <mesh key={bIdx} position={bar.pos} raycast={NOOP_RAYCAST} material={reliefCrownMat}>
-              <boxGeometry args={bar.args} />
+            <mesh
+              key={bIdx}
+              position={[bar.pos[0], isMirror ? bar.pos[1] * 0.8 : bar.pos[1], bar.pos[2]]}
+              raycast={NOOP_RAYCAST}
+              material={reliefCrownMat}
+            >
+              <boxGeometry
+                args={[bar.args[0], isMirror ? bar.args[1] * 0.82 : bar.args[1], bar.args[2]]}
+              />
             </mesh>
           ))}
           <mesh position={[0, 0, -0.002]} raycast={NOOP_RAYCAST} material={grooveMat}>
-            <boxGeometry args={[0.46, 0.38, 0.014]} />
+            <boxGeometry args={[0.46, isMirror ? 0.3 : 0.38, 0.014]} />
           </mesh>
           <mesh position={[0, 0, 0.008]} raycast={NOOP_RAYCAST} material={bronzeMat}>
-            <boxGeometry args={[0.24, 0.06, 0.016]} />
+            <boxGeometry args={[0.26, 0.06, 0.018]} />
           </mesh>
         </group>
       ))}

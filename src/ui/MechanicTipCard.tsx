@@ -24,6 +24,11 @@ const MECHANIC_TIPS: Record<MechanicTipLevelId, MechanicTipContent> = {
     title: '竖直折光镜',
     description: '仰天镜将水平光折向高空，俯地镜承接垂光折回水平；垂直光束会直接穿透光影桥。',
   },
+  level21: {
+    tag: '新机关 · 游镜',
+    title: '游镜石',
+    description: '游镜石可推动但不可旋转，双面 45° 斜镜会折转水平光束，并在背后遮出阴影。',
+  },
 };
 
 function MechanicDiagram({ levelId, isDark }: { levelId: MechanicTipLevelId; isDark: boolean }) {
@@ -53,6 +58,25 @@ function MechanicDiagram({ levelId, isDark }: { levelId: MechanicTipLevelId; isD
         <rect x="22" y="16" width="26" height="6" rx="2" fill={beamColor} fillOpacity="0.45" stroke={accentColor} strokeWidth="1.8" />
         <path d="M54 34 L54 16 M50 20 L54 16 L58 20" fill="none" stroke={accentColor} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
         <line x1="46" y1="40" x2="54" y2="40" stroke={strokeInk} strokeWidth="1.6" strokeDasharray="2 2.5" opacity="0.55" />
+      </svg>
+    );
+  }
+
+  if (levelId === 'level21') {
+    return (
+      <svg viewBox="0 0 64 52" className="h-12 w-14 shrink-0" aria-hidden="true">
+        {/* Incoming beam from West reflecting North */}
+        <line x1="6" y1="28" x2="29" y2="28" stroke={beamColor} strokeWidth="3" strokeLinecap="round" />
+        <line x1="32" y1="25" x2="32" y2="6" stroke={beamColor} strokeWidth="3" strokeLinecap="round" />
+        <path d="M29 10 L32 6 L35 10" fill="none" stroke={beamColor} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        {/* Shadow cast behind Mirror Block */}
+        <line x1="46" y1="28" x2="58" y2="28" stroke={strokeInk} strokeWidth="1.6" strokeDasharray="2.5 2.5" opacity="0.5" />
+        {/* Pale jade pushable square body + 45-deg cyan double-sided mirror ridge */}
+        <rect x="21" y="17" width="22" height="22" rx="3" fill={isDark ? '#BDD0DA' : '#E7EDE5'} fillOpacity="0.88" stroke="#A5844A" strokeWidth="1.8" />
+        <line x1="23" y1="37" x2="41" y2="19" stroke={crystalColor} strokeWidth="4.2" strokeLinecap="round" />
+        <line x1="23" y1="37" x2="41" y2="19" stroke="#FFFFFF" strokeWidth="1.4" strokeLinecap="round" />
+        {/* Push indicator arrow below */}
+        <path d="M23 45 L41 45 M37 42 L41 45 L37 48" fill="none" stroke={accentColor} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     );
   }

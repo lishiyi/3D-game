@@ -19,6 +19,8 @@ import level17Data from './level17.json';
 import level18Data from './level18.json';
 import level19Data from './level19.json';
 import level20Data from './level20.json';
+import level21Data from './level21.json';
+import level22Data from './level22.json';
 
 export const LEVELS: readonly LevelDefinition[] = [
   level01Data as unknown as LevelDefinition,
@@ -41,6 +43,8 @@ export const LEVELS: readonly LevelDefinition[] = [
   level18Data as unknown as LevelDefinition,
   level19Data as unknown as LevelDefinition,
   level20Data as unknown as LevelDefinition,
+  level21Data as unknown as LevelDefinition,
+  level22Data as unknown as LevelDefinition,
 ];
 
 export function getLevelById(id: string): LevelDefinition | undefined {
