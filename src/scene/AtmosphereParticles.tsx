@@ -26,6 +26,7 @@ interface ParticleSeed {
 const DAY_PALETTE = ['#FFE699', '#F4C45D', '#FFF4C8', '#EBB344'] as const;
 const DUSK_PALETTE = ['#D94B38', '#C85A3B', '#E67C45', '#B53930'] as const;
 const NIGHT_PALETTE = ['#E8F7FF', '#B7E6F8', '#FFFFFF', '#A2D8F0'] as const;
+const FINALE_DAWN_PALETTE = ['#FFF2B8', '#FFD466', '#FFB84D', '#FFF9DC'] as const;
 
 const MOTE_GEOM = new THREE.OctahedronGeometry(0.036, 0);
 
@@ -65,7 +66,8 @@ const SEEDS: readonly ParticleSeed[] = Array.from({ length: PARTICLE_COUNT }, (_
   };
 });
 
-function getThemePalette(themeId: ThemeId): readonly string[] {
+function getThemePalette(themeId: ThemeId, finaleCelebration: boolean): readonly string[] {
+  if (finaleCelebration) return FINALE_DAWN_PALETTE;
   if (themeId === 'dusk') return DUSK_PALETTE;
   if (themeId === 'night') return NIGHT_PALETTE;
   return DAY_PALETTE;
@@ -76,13 +78,17 @@ function getThemePalette(themeId: ThemeId): readonly string[] {
  * - day: gently rising warm-gold dust motes
  * - dusk: diagonally drifting tumbling red maple leaves
  * - night: softly falling luminous frost-snow particles
+ * - L26 finale win: celebratory rising gilded dawn dust motes (zero extra draw calls)
  * Strictly frozen at t = 0 in deterministicMode (?testMode=1).
  */
 export function AtmosphereParticles() {
   const gridSize = useGameStore((s) => s.level.gridSize);
+  const isFinale = useGameStore((s) => Boolean(s.level.isFinale));
+  const isWon = useGameStore((s) => s.state.isWon);
   const deterministicMode = useGameStore((s) => s.deterministicMode);
   const themeId = useGameStore((s) => s.theme);
 
+  const finaleCelebration = isFinale && isWon && !deterministicMode;
   const [gx, gy, gz] = gridSize;
   const centerX = (gx - 1) / 2;
   const centerZ = (gz - 1) / 2;
@@ -93,13 +99,13 @@ export function AtmosphereParticles() {
 
   const meshRef = useRef<THREE.InstancedMesh>(null);
   const dummy = useMemo(() => new THREE.Object3D(), []);
-  const geometry = themeId === 'dusk' ? LEAF_GEOM : MOTE_GEOM;
+  const geometry = !finaleCelebration && themeId === 'dusk' ? LEAF_GEOM : MOTE_GEOM;
 
-  // Apply deterministic per-instance palette colors whenever theme changes
+  // Apply deterministic per-instance palette colors whenever theme or finale celebration changes
   useEffect(() => {
     const mesh = meshRef.current;
     if (!mesh) return;
-    const palette = getThemePalette(themeId);
+    const palette = getThemePalette(themeId, finaleCelebration);
     const col = new THREE.Color();
     for (let i = 0; i < PARTICLE_COUNT; i += 1) {
       col.set(palette[SEEDS[i]!.colorIdx]!);
@@ -108,7 +114,7 @@ export function AtmosphereParticles() {
     if (mesh.instanceColor) {
       mesh.instanceColor.needsUpdate = true;
     }
-  }, [themeId]);
+  }, [themeId, finaleCelebration]);
 
   useFrame(({ clock }) => {
     const mesh = meshRef.current;
@@ -118,7 +124,8 @@ export function AtmosphereParticles() {
 
     for (let i = 0; i < PARTICLE_COUNT; i += 1) {
       const p = SEEDS[i]!;
-      const cycle = ((p.phase + t * p.speed) % 1 + 1) % 1;
+      const speedMul = finaleCelebration ? 1.48 : 1.0;
+      const cycle = ((p.phase + t * p.speed * speedMul) % 1 + 1) % 1;
       const envelope = Math.sin(cycle * Math.PI);
       const swayPhase = t * p.swayFreq + p.phase * Math.PI * 2;
 
@@ -127,7 +134,15 @@ export function AtmosphereParticles() {
       let z = centerZ + p.nz * spanZ;
       let scale = p.scale * (0.28 + 0.72 * envelope);
 
-      if (themeId === 'day') {
+      if (finaleCelebration) {
+        // Celebratory gilded dawn motes rising gracefully around the 3-tier golden lattice
+        const swirl = swayPhase * 1.25;
+        x += Math.cos(swirl) * p.swayRadius * 1.3;
+        y = minY + cycle * (heightSpan + 0.8);
+        z += Math.sin(swirl) * p.swayRadius * 1.3;
+        dummy.rotation.set(swirl * 0.5, swirl * 0.8, swirl * 0.35);
+        scale *= 1.26;
+      } else if (themeId === 'day') {
         // Warm-gold dust motes slowly rising with subtle circular float
         x += Math.cos(swayPhase) * p.swayRadius;
         y = minY + cycle * heightSpan;
@@ -164,7 +179,7 @@ export function AtmosphereParticles() {
   });
 
   const isNight = themeId === 'night';
-  const isDusk = themeId === 'dusk';
+  const isDusk = themeId === 'dusk' && !finaleCelebration;
 
   return (
     <instancedMesh
@@ -179,10 +194,10 @@ export function AtmosphereParticles() {
       <meshBasicMaterial
         color="#FFFFFF"
         transparent
-        opacity={isDusk ? 0.88 : isNight ? 0.84 : 0.76}
+        opacity={finaleCelebration ? 0.9 : isDusk ? 0.88 : isNight ? 0.84 : 0.76}
         depthWrite={false}
         side={isDusk ? THREE.DoubleSide : THREE.FrontSide}
-        blending={isNight ? THREE.AdditiveBlending : THREE.NormalBlending}
+        blending={finaleCelebration || isNight ? THREE.AdditiveBlending : THREE.NormalBlending}
         toneMapped={false}
       />
     </instancedMesh>

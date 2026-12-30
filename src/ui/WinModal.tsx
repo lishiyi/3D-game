@@ -6,6 +6,7 @@ import { getSceneTheme, type ThemeId } from '../scene/themes';
 import { evaluateEarnedStars } from '../store/persistence';
 
 export const WIN_DRAWER_DELAY_MS = 1200;
+export const FINALE_WIN_DRAWER_DELAY_MS = 1800;
 
 interface WinModalProps {
   level: LevelDefinition;
@@ -17,6 +18,9 @@ interface WinModalProps {
   isOptimal?: boolean;
   themeId?: ThemeId;
   hasNextLevel: boolean;
+  nextLevelIsFinale?: boolean;
+  totalEarnedStars?: number;
+  clearedCount?: number;
   instant?: boolean;
   onReplay: () => void;
   onNextLevel: () => void;
@@ -33,11 +37,15 @@ export function WinModal({
   isOptimal = moves <= level.parMoves,
   themeId = 'day',
   hasNextLevel,
+  nextLevelIsFinale = false,
+  totalEarnedStars,
+  clearedCount,
   instant = false,
   onReplay,
   onNextLevel,
   onOpenLevelSelect,
 }: WinModalProps) {
+  const isFinale = Boolean(level.isFinale);
   const [visible, setVisible] = useState(instant);
   const [entered, setEntered] = useState(instant);
 
@@ -51,24 +59,28 @@ export function WinModal({
     setVisible(false);
     setEntered(false);
     let rafId: number | null = null;
+    const delayMs = isFinale ? FINALE_WIN_DRAWER_DELAY_MS : WIN_DRAWER_DELAY_MS;
     const timer = window.setTimeout(() => {
       setVisible(true);
       rafId = window.requestAnimationFrame(() => {
         setEntered(true);
       });
-    }, WIN_DRAWER_DELAY_MS);
+    }, delayMs);
 
     return () => {
       window.clearTimeout(timer);
       if (rafId !== null) window.cancelAnimationFrame(rafId);
     };
-  }, [instant, level.id]);
+  }, [instant, level.id, isFinale]);
 
   if (!visible) return null;
 
   const stars =
     earnedStars ?? evaluateEarnedStars(calcStars(moves, level.parMoves), usedExplicitHint);
   const theme = getSceneTheme(themeId);
+  const totalMaxStars = LEVELS.length * 3;
+  const resolvedClearedCount = clearedCount ?? LEVELS.length;
+  const resolvedTotalStars = totalEarnedStars ?? stars;
 
   return (
     <div className="pointer-events-none fixed inset-0 z-40 flex items-end justify-center">
@@ -77,28 +89,35 @@ export function WinModal({
         aria-modal="false"
         aria-label="通关结算"
         data-testid="win-drawer"
+        data-finale={isFinale ? 'true' : undefined}
         onPointerDown={(e) => e.stopPropagation()}
         onTouchStart={(e) => e.stopPropagation()}
         className={`pointer-events-auto safe-bottom w-full max-w-md touch-none rounded-t-3xl border-x border-t px-5 pt-2.5 shadow-2xl backdrop-blur-md transition-all duration-300 ease-out ${
-          theme.ui.surfaceSolid
+          isFinale
+            ? `${theme.ui.surfaceSolid} border-[#D9A74A]/70 ring-1 ring-[#E6B85C]/35`
+            : theme.ui.surfaceSolid
         } ${entered ? 'translate-y-0 opacity-100' : 'translate-y-10 opacity-0'}`}
       >
         {/* Subtle drawer grip pill */}
         <div
           aria-hidden="true"
           className={`mx-auto mb-2.5 h-1 w-9 rounded-full ${
-            theme.isDark ? 'bg-white/20' : 'bg-[#C9BEB0]'
+            isFinale ? 'bg-[#D9A74A]/75' : theme.isDark ? 'bg-white/20' : 'bg-[#C9BEB0]'
           }`}
         />
 
         {/* Compact Header + Star Rating */}
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 text-left">
-            <p className={`text-[10px] tracking-[0.2em] uppercase ${theme.ui.accent}`}>
-              {level.subtitle ?? level.id}
+            <p
+              className={`text-[10px] tracking-[0.2em] uppercase ${
+                isFinale ? 'font-semibold text-[#C9912E]' : theme.ui.accent
+              }`}
+            >
+              {isFinale ? '终章收官 · FINALE' : (level.subtitle ?? level.id)}
             </p>
             <h2 className={`mt-0.5 text-xl leading-tight font-semibold ${theme.ui.textPrimary}`}>
-              {level.name} · 通关
+              {level.name} · {isFinale ? '圆满' : '通关'}
             </h2>
             {!hasNextLevel && (
               <p className={`mt-0.5 text-[11px] font-medium ${theme.ui.accent}`}>
@@ -154,6 +173,26 @@ export function WinModal({
           </div>
         )}
 
+        {/* Dedicated Finale Closing Summary & Zen Epilogue */}
+        {isFinale && (
+          <div
+            data-testid="win-finale-epilogue"
+            className="mt-2.5 rounded-xl border border-[#D9A74A]/35 bg-[#E6A938]/10 px-3.5 py-2.5 text-left"
+          >
+            <div className="flex items-center justify-between gap-2 text-xs font-semibold">
+              <span className={theme.ui.textPrimary}>
+                全作已通 {resolvedClearedCount} / {LEVELS.length}
+              </span>
+              <span className="text-[#C9912E]">
+                累计星数 ★ {resolvedTotalStars} / {totalMaxStars}
+              </span>
+            </div>
+            <p className={`mt-1 text-[11px] leading-relaxed ${theme.ui.textSecondary}`}>
+              光入千镜，万象归心。感谢相伴这一方枯山水庭院。
+            </p>
+          </div>
+        )}
+
         {/* Compact Moves Summary Bar */}
         <div
           className={`mt-3 mb-3.5 flex items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-xs ${theme.ui.surfaceMuted}`}
@@ -172,9 +211,7 @@ export function WinModal({
           <button
             type="button"
             onClick={onReplay}
-            className={`cursor-pointer touch-manipulation rounded-xl border px-3.5 py-2.5 text-sm font-medium transition active:scale-95 ${
-              hasNextLevel && onOpenLevelSelect ? 'flex-1' : 'flex-1'
-            } ${theme.ui.cardIdle} ${theme.ui.textPrimary}`}
+            className={`flex-1 cursor-pointer touch-manipulation rounded-xl border px-3.5 py-2.5 text-sm font-medium transition active:scale-95 ${theme.ui.cardIdle} ${theme.ui.textPrimary}`}
           >
             重玩
           </button>
@@ -193,9 +230,15 @@ export function WinModal({
             <button
               type="button"
               onClick={onNextLevel}
-              className={`flex-[1.35] cursor-pointer touch-manipulation rounded-xl px-4 py-2.5 text-sm font-semibold shadow-xs transition active:scale-95 ${theme.ui.primaryBtn}`}
+              className={`${
+                nextLevelIsFinale ? 'flex-[1.8]' : 'flex-[1.35]'
+              } cursor-pointer touch-manipulation rounded-xl px-4 py-2.5 text-sm font-semibold shadow-xs transition active:scale-95 ${
+                nextLevelIsFinale
+                  ? 'bg-gradient-to-r from-[#C8842B] to-[#D9A74A] text-[#FFFDF8]'
+                  : theme.ui.primaryBtn
+              }`}
             >
-              下一关
+              {nextLevelIsFinale ? '开启终章 · 万象归禅' : '下一关'}
             </button>
           ) : (
             onOpenLevelSelect && (

@@ -130,6 +130,7 @@ function invokeAllSynthMethods(synth: ReturnType<typeof createPentatonicSynth>) 
   synth.playPreview();
   synth.playReject();
   synth.playWin();
+  synth.playFinaleWin();
 }
 
 describe('Web Audio pentatonic synthesizer', () => {

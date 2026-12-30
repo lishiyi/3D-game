@@ -40,6 +40,7 @@ import {
   playRotatePrism,
   playRotateSplitter,
   playWin,
+  playFinaleWin,
   setAudioTestMode,
 } from '../audio/client';
 import { getLevelById } from '../levels';
@@ -709,7 +710,8 @@ function runRotatableInteraction(
     triggerActionSfx(level, world, res.world, animKind, liftAnims, blockAnims);
   }
   if (newlyWon && !anim.activeAnimation) {
-    playWin();
+    if (level.isFinale) playFinaleWin();
+    else playWin();
   }
 
   set({
@@ -933,10 +935,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   completeAnimation: (animId) => {
-    const { activeAnimation } = get();
+    const { activeAnimation, level } = get();
     if (!activeAnimation || activeAnimation.id !== animId) return;
     if (activeAnimation.pendingWinSfx) {
-      playWin();
+      if (level.isFinale) playFinaleWin();
+      else playWin();
     }
     set({ activeAnimation: null, visualPhase: 'idle', isIdle: true });
   },
@@ -1124,7 +1127,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       pendingWinSfx: newlyWon,
     });
     if (newlyWon && !anim.activeAnimation) {
-      playWin();
+      if (level.isFinale) playFinaleWin();
+      else playWin();
     }
 
     // Plain move: 0 move cost, NOT pushed onto undoStack
@@ -1302,7 +1306,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       triggerActionSfx(level, world, res.world, 'pushBlock', liftAnims, blockAnims);
     }
     if (newlyWon && !anim.activeAnimation) {
-      playWin();
+      if (level.isFinale) playFinaleWin();
+      else playWin();
     }
 
     set({

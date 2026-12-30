@@ -274,8 +274,16 @@ async function runDeterministicLevelSweep(
     const winDialog = page.getByRole('dialog', { name: '通关结算' });
     await expect(winDialog).toBeVisible({ timeout: 500 });
 
+    if (lvl.id === 'level25') {
+      await expect(winDialog.getByRole('button', { name: '开启终章 · 万象归禅' })).toBeVisible();
+    }
+
     if (lvl.isFinale) {
-      await expect(winDialog).toContainText('全 22 关已通关');
+      await expect(winDialog).toContainText('全 26 关已通关');
+      const epilogue = winDialog.getByTestId('win-finale-epilogue');
+      await expect(epilogue).toBeVisible();
+      await expect(epilogue).toContainText('/ 26');
+      await expect(epilogue).toContainText('/ 78');
       await expect(winDialog.getByRole('button', { name: '返回选关' })).toBeVisible();
       await expect(winDialog.getByRole('button', { name: '下一关' })).toHaveCount(0);
     }
@@ -317,10 +325,10 @@ test('Case 1A: deterministic screenshots (L01-L15 initial, active & won) with pi
   ]);
 });
 
-test('Case 1B: deterministic screenshots (L16-L22 initial, active & won) + L21-L22 390x844 anti-clipping', async ({
+test('Case 1B: deterministic screenshots (L16-L26 initial, active & won) + L21-L26 390x844 anti-clipping', async ({
   page,
 }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(240_000);
   await runDeterministicLevelSweep(page, [
     { id: 'level16', preset: 'iso-se', expectedMoves: 6 },
     { id: 'level17', preset: 'iso-se', expectedMoves: 5 },
@@ -328,7 +336,11 @@ test('Case 1B: deterministic screenshots (L16-L22 initial, active & won) + L21-L
     { id: 'level19', preset: 'iso-se', expectedMoves: 6 },
     { id: 'level20', preset: 'iso-se', expectedMoves: 8 },
     { id: 'level21', preset: 'iso-se', expectedMoves: 4, verifyPortraitBounds: true },
-    { id: 'level22', preset: 'iso-se', expectedMoves: 5, verifyPortraitBounds: true, isFinale: true },
+    { id: 'level22', preset: 'iso-se', expectedMoves: 5, verifyPortraitBounds: true },
+    { id: 'level23', preset: 'iso-se', expectedMoves: 5, verifyPortraitBounds: true },
+    { id: 'level24', preset: 'iso-se', expectedMoves: 7, verifyPortraitBounds: true },
+    { id: 'level25', preset: 'iso-se', expectedMoves: 8, verifyPortraitBounds: true },
+    { id: 'level26', preset: 'iso-se', expectedMoves: 10, verifyPortraitBounds: true, isFinale: true },
   ]);
 });
 
@@ -586,7 +598,7 @@ test('Case 4: level persistence + new version.json shows update capsule without 
   expect(errors).toEqual([]);
 });
 
-test('Case 5: 22-level 6-chapter drawer shows dynamic total stars, cleared count, Chapter 6 entry, and L21 Mirror Block tip card', async ({
+test('Case 5: 26-level 7-chapter drawer shows /78 stars, Chapter 6, independent Finale chapter, L21 tip card, and L26 load', async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -605,10 +617,10 @@ test('Case 5: 22-level 6-chapter drawer shows dynamic total stars, cleared count
   const levelDialog = page.getByRole('dialog', { name: '选择关卡' });
   await expect(levelDialog).toBeVisible();
 
-  // Verify dynamic total star counter (22 * 3 = 66), cleared counter (/ 22), and all 6 chapter headings
+  // Verify dynamic total star counter (26 * 3 = 78), cleared counter (/ 26), and all 7 chapter headings
   const totalStars = levelDialog.getByTestId('drawer-total-stars');
-  await expect(totalStars).toHaveText(/^★ \d+ \/ 66$/);
-  await expect(levelDialog.getByTestId('drawer-cleared-count')).toHaveText(/^已通 \d+ \/ 22$/);
+  await expect(totalStars).toHaveText(/^★ \d+ \/ 78$/);
+  await expect(levelDialog.getByTestId('drawer-cleared-count')).toHaveText(/^已通 \d+ \/ 26$/);
   await expect(levelDialog).toContainText('第一章');
   await expect(levelDialog).toContainText('第二章');
   await expect(levelDialog).toContainText('第三章');
@@ -618,8 +630,10 @@ test('Case 5: 22-level 6-chapter drawer shows dynamic total stars, cleared count
   await expect(levelDialog).toContainText('玄机巧构');
   await expect(levelDialog).toContainText('第六章');
   await expect(levelDialog).toContainText('游镜禅庭');
+  await expect(levelDialog).toContainText('终章');
+  await expect(levelDialog).toContainText('万象归禅');
 
-  // Verify two-digit numbering across chapters up to Chapter 6 L21-L22
+  // Verify two-digit numbering across chapters up to Chapter 6 L21-L25 and Finale L26
   const l10Option = levelDialog.getByTestId('level-option-level10');
   await l10Option.scrollIntoViewIfNeeded();
   await expect(l10Option).toContainText('10 · 枯山幻境');
@@ -629,9 +643,14 @@ test('Case 5: 22-level 6-chapter drawer shows dynamic total stars, cleared count
   await l20Option.scrollIntoViewIfNeeded();
   await expect(l20Option).toContainText('20 · 双璧贯霄');
 
-  const l22Option = levelDialog.getByTestId('level-option-level22');
-  await l22Option.scrollIntoViewIfNeeded();
-  await expect(l22Option).toContainText('22 · 一石两面');
+  const l25Option = levelDialog.getByTestId('level-option-level25');
+  await l25Option.scrollIntoViewIfNeeded();
+  await expect(l25Option).toContainText('25 · 玉墨双契');
+
+  const l26Option = levelDialog.getByTestId('level-option-level26');
+  await l26Option.scrollIntoViewIfNeeded();
+  await expect(l26Option).toContainText('26 · 万象归禅');
+  await expect(l26Option.getByTestId('drawer-finale-badge')).toBeVisible();
 
   const l21Option = levelDialog.getByTestId('level-option-level21');
   await l21Option.scrollIntoViewIfNeeded();
@@ -653,6 +672,16 @@ test('Case 5: 22-level 6-chapter drawer shows dynamic total stars, cleared count
     window.localStorage.getItem('helio-terrarium:seen-tips'),
   );
   expect(seenTips).toBe(JSON.stringify(['level21']));
+
+  // Reopen drawer and select Finale L26 to confirm it loads cleanly with eclipse-to-dawn backdrop
+  await page.getByRole('button', { name: '选关' }).click();
+  await expect(levelDialog).toBeVisible();
+  const l26Btn = levelDialog.getByTestId('level-option-level26');
+  await l26Btn.scrollIntoViewIfNeeded();
+  await l26Btn.click();
+  await expect(levelDialog).toBeHidden();
+  await expect(page.getByRole('heading', { name: '万象归禅' })).toBeVisible();
+  await expect(page.getByTestId('hud-moves')).toHaveText('0');
 
   expect(errors).toEqual([]);
 });

@@ -139,7 +139,12 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
 
   const currentIdx = LEVELS.findIndex((l) => l.id === level.id);
   const hasNextLevel = currentIdx >= 0 && currentIdx < LEVELS.length - 1;
-  const nextLevelId = hasNextLevel ? LEVELS[currentIdx + 1]!.id : null;
+  const nextLevel = hasNextLevel ? LEVELS[currentIdx + 1]! : null;
+  const nextLevelId = nextLevel?.id ?? null;
+  const totalEarnedStars = LEVELS.reduce((sum, lvl) => sum + (completedStars[lvl.id] ?? 0), 0);
+  const clearedCount = LEVELS.filter(
+    (lvl) => (completedStars[lvl.id] ?? 0) > 0 || bestMoves[lvl.id] !== undefined,
+  ).length;
   const isUnsolvable = solverResult.status === 'unsolvable' && !state.isWon;
 
   const onboardingGuide = getOnboardingGuide({
@@ -572,6 +577,9 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
           isOptimal={winIsOptimal}
           themeId={themeId}
           hasNextLevel={hasNextLevel}
+          nextLevelIsFinale={Boolean(nextLevel?.isFinale)}
+          totalEarnedStars={totalEarnedStars}
+          clearedCount={clearedCount}
           instant={isTestMode || deterministicMode}
           onReplay={() => resetLevel()}
           onNextLevel={() => {

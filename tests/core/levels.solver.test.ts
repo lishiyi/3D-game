@@ -977,4 +977,181 @@ describe('levels & solver gate', () => {
       expect(solveFromState(l22, state).status).toBe('unsolvable');
     });
   });
+
+  describe('L23 Cornerstone Bridge (Mirror Block on active lightBridge achieves 3 simultaneous effects)', () => {
+    const l23 = LEVELS.find((l) => l.id === 'level23')!;
+
+    it('parks mirrorSlash m1 on active lightBridge(3,0,2) to sustain it, condense shadowBridge(5,0,2), and light vpUp shaft in 5 moves', () => {
+      const solved = solveLevel(l23);
+      expect(solved.status).toBe('solvable');
+      expect(solved.minInteractions).toBe(5);
+
+      const replay = replaySolution(l23, initState(l23), solved.steps!);
+      expect(replay.ok).toBe(true);
+      if (!replay.ok) return;
+      expect(replay.finalState.isWon).toBe(true);
+      expect(replay.finalState.moves).toBe(5);
+      expect(replay.finalState.blocks[0]?.pos).toEqual([3, 1, 2]);
+      expect(replay.finalState.blocks[0]?.kind).toBe('mirrorSlash');
+
+      const finalWorld = deriveWorld(l23, replay.finalState);
+      // 1. Light-first keeps lightBridge(3,0,2) solid beneath m1
+      expect(finalWorld.litCoords.has(coordKey([3, 1, 2]))).toBe(true);
+      expect(finalWorld.activeBridges.has(coordKey([3, 0, 2]))).toBe(true);
+      // 2. Occlusion behind m1 condenses shadowBridge(5,0,2)
+      expect(finalWorld.activeBridges.has(coordKey([5, 0, 2]))).toBe(true);
+      // 3. 90-degree reflection lights vpUp(3,1,0) -> vpDown(3,2,0) -> 2F lightBridge(5,1,0)
+      expect(finalWorld.beams.some((b) => b.dir === 'U' && b.from[0] === 3 && b.from[2] === 0)).toBe(true);
+      expect(finalWorld.activeBridges.has(coordKey([5, 1, 0]))).toBe(true);
+      expect(calcStars(replay.finalState.moves, l23.parMoves)).toBe(3);
+    });
+
+    it('rejects bypassing lightBridge(3,0,2) by pushing m1 onto solid(4,0,2) (misses vpUp shaft)', () => {
+      let state = initState(l23);
+      const r1 = applyAction(l23, state, { type: 'rotatePrism', prismId: 'p1' });
+      expect(r1.ok).toBe(true);
+      if (!r1.ok) return;
+      state = r1.state;
+      for (const dir of ['N', 'N'] as const) {
+        const res = applyAction(l23, state, { type: 'pushBlock', blockId: 'm1', dir });
+        expect(res.ok).toBe(true);
+        if (!res.ok) return;
+        state = res.state;
+      }
+      expect(state.blocks[0]?.pos).toEqual([4, 1, 2]);
+      const world = deriveWorld(l23, state);
+      expect(world.activeBridges.has(coordKey([5, 0, 2]))).toBe(true);
+      expect(world.activeBridges.has(coordKey([5, 1, 0]))).toBe(false);
+    });
+  });
+
+  describe('L24 Skyward Mirror (lightLift elevates Mirror Block to y=2 to intercept isolated high beam)', () => {
+    const l24 = LEVELS.find((l) => l.id === 'level24')!;
+
+    it('elevates mirrorBackslash m1 via lightLift(2,0,1) to intercept y=2 eHigh with zero fixed upper prisms in 7 moves', () => {
+      // Verify zero fixed prisms/splitters/verticalPrisms exist at y >= 2
+      expect(l24.prisms.every((p) => p.pos[1] < 2)).toBe(true);
+      expect((l24.splitters ?? []).length).toBe(0);
+      expect((l24.verticalPrisms ?? []).length).toBe(0);
+
+      const solved = solveLevel(l24);
+      expect(solved.status).toBe('solvable');
+      expect(solved.minInteractions).toBe(7);
+
+      const replay = replaySolution(l24, initState(l24), solved.steps!);
+      expect(replay.ok).toBe(true);
+      if (!replay.ok) return;
+      expect(replay.finalState.isWon).toBe(true);
+      expect(replay.finalState.moves).toBe(7);
+      expect(replay.finalState.liftStates[coordKey([2, 0, 1])]).toBe(true);
+      expect(replay.finalState.blocks[0]?.pos).toEqual([4, 2, 1]);
+      expect(replay.finalState.playerPos).toEqual([1, 3, 5]);
+
+      const finalWorld = deriveWorld(l24, replay.finalState);
+      expect(finalWorld.activeBridges.has(coordKey([6, 1, 1]))).toBe(true);
+      expect(finalWorld.activeBridges.has(coordKey([4, 1, 5]))).toBe(true);
+      expect(
+        finalWorld.beams.some(
+          (b) => b.from[0] === 4 && b.from[1] === 2 && b.from[2] === 1 && b.dir === 'S',
+        ),
+      ).toBe(true);
+      expect(calcStars(replay.finalState.moves, l24.parMoves)).toBe(3);
+    });
+  });
+
+  describe('L25 Jade & Inkstone (heterogeneous inkstone + mirrorSlash synergy under 200ms BFS)', () => {
+    const l25 = LEVELS.find((l) => l.id === 'level25')!;
+
+    it('uses inkstone b1 to absorb e1 safely and mirrorSlash m1 to reflect into vpUp shaft in 8 moves under 200ms', () => {
+      expect(l25.blocks.length).toBe(2);
+      expect(l25.blocks.some((b) => b.kind === 'inkstone')).toBe(true);
+      expect(l25.blocks.some((b) => b.kind === 'mirrorSlash')).toBe(true);
+
+      const t0 = performance.now();
+      const solved = solveLevel(l25);
+      expect(performance.now() - t0).toBeLessThan(200);
+      expect(solved.status).toBe('solvable');
+      expect(solved.minInteractions).toBe(8);
+
+      const replay = replaySolution(l25, initState(l25), solved.steps!);
+      expect(replay.ok).toBe(true);
+      if (!replay.ok) return;
+      expect(replay.finalState.isWon).toBe(true);
+      expect(replay.finalState.moves).toBe(8);
+      expect(replay.finalState.blocks.find((b) => b.id === 'b1')?.pos).toEqual([2, 1, 2]);
+      expect(replay.finalState.blocks.find((b) => b.id === 'm1')?.pos).toEqual([5, 1, 5]);
+
+      const finalWorld = deriveWorld(l25, replay.finalState);
+      // Inkstone b1 keeps both shadowBridge(2,0,0) and shadowBridge(4,0,2) condensed (zero side reflection)
+      expect(finalWorld.activeBridges.has(coordKey([2, 0, 0]))).toBe(true);
+      expect(finalWorld.activeBridges.has(coordKey([4, 0, 2]))).toBe(true);
+      expect(finalWorld.activeBridges.has(coordKey([6, 0, 2]))).toBe(true);
+      // Mirror block m1 stands on lightBridge(5,0,5) and powers vpUp(5,1,1) -> 2F lightBridge(6,1,1)
+      expect(finalWorld.activeBridges.has(coordKey([5, 0, 5]))).toBe(true);
+      expect(finalWorld.activeBridges.has(coordKey([6, 1, 1]))).toBe(true);
+
+      // Verify contrast: replacing inkstone b1 with mirrorSlash at (2,1,2) would reflect E->N and dissolve shadowBridge(2,0,0)
+      const swappedWorld = deriveWorld(l25, {
+        ...replay.finalState,
+        blocks: replay.finalState.blocks.map((b) =>
+          b.id === 'b1' ? { ...b, kind: 'mirrorSlash' } : b,
+        ),
+      });
+      expect(swappedWorld.activeBridges.has(coordKey([2, 0, 0]))).toBe(false);
+      expect(calcStars(replay.finalState.moves, l25.parMoves)).toBe(3);
+    });
+  });
+
+  describe('L26 Myriad Lights, One Zen (grand finale 3-tier symmetric pagoda, >=10 moves, <200ms BFS)', () => {
+    const l26 = LEVELS.find((l) => l.id === 'level26')!;
+
+    it('unites all core mechanisms across y=1/y=2/y=3 to reach y=3 axial Torii summit in 10 optimal moves under 200ms', () => {
+      expect(l26.isFinale).toBe(true);
+      expect(l26.goal).toEqual([3, 3, 0]);
+      expect(l26.goal[1]).toBe(3);
+      expect(l26.gridSize[0]).toBeLessThanOrEqual(8);
+      expect(l26.gridSize[1]).toBeLessThanOrEqual(4);
+      expect(l26.gridSize[2]).toBeLessThanOrEqual(7);
+
+      const t0 = performance.now();
+      const solved = solveLevel(l26);
+      const elapsedMs = performance.now() - t0;
+      expect(elapsedMs).toBeLessThan(200);
+      expect(solved.status).toBe('solvable');
+      expect(solved.minInteractions).toBeGreaterThanOrEqual(10);
+      expect(solved.minInteractions).toBe(10);
+
+      const steps = solved.steps!;
+      expect(steps.some((s) => s.type === 'rotateSplitter' && s.splitterId === 's1')).toBe(true);
+      expect(steps.some((s) => s.type === 'rotatePrism' && s.prismId === 'p1')).toBe(true);
+      expect(steps.some((s) => s.type === 'rotatePrism' && s.prismId === 'p2')).toBe(true);
+      expect(steps.some((s) => s.type === 'rotatePrism' && s.prismId === 'pR1')).toBe(true);
+      expect(steps.some((s) => s.type === 'pushBlock' && s.blockId === 'b1')).toBe(true);
+      expect(steps.some((s) => s.type === 'pushBlock' && s.blockId === 'm1')).toBe(true);
+
+      const replay = replaySolution(l26, initState(l26), steps);
+      expect(replay.ok).toBe(true);
+      if (!replay.ok) return;
+      expect(replay.finalState.isWon).toBe(true);
+      expect(replay.finalState.moves).toBe(10);
+      expect(replay.finalState.playerPos).toEqual([3, 3, 0]);
+      expect(replay.finalState.liftStates[coordKey([1, 0, 3])]).toBe(true);
+      expect(replay.finalState.blocks.find((b) => b.id === 'b1')?.pos).toEqual([2, 2, 2]);
+      expect(replay.finalState.blocks.find((b) => b.id === 'm1')?.pos).toEqual([3, 2, 4]);
+
+      const finalWorld = deriveWorld(l26, replay.finalState);
+      // All 3 vertical upward shafts (1F->2F East + dual 2F->3F West & East) are active simultaneously
+      const upBeams = finalWorld.beams.filter((b) => b.dir === 'U');
+      expect(upBeams.length).toBe(3);
+      expect(finalWorld.beams.length).toBeGreaterThanOrEqual(18);
+      // Bridges across all three tiers (1F, 2F shadow+light, 3F cloud bridges) are active simultaneously
+      expect(finalWorld.activeBridges.has(coordKey([1, 0, 5]))).toBe(true);
+      expect(finalWorld.activeBridges.has(coordKey([4, 1, 2]))).toBe(true);
+      expect(finalWorld.activeBridges.has(coordKey([5, 1, 4]))).toBe(true);
+      expect(finalWorld.activeBridges.has(coordKey([4, 2, 0]))).toBe(true);
+      expect(finalWorld.activeBridges.has(coordKey([5, 2, 0]))).toBe(true);
+      expect(finalWorld.activeBridges.has(coordKey([6, 2, 0]))).toBe(true);
+      expect(calcStars(replay.finalState.moves, l26.parMoves)).toBe(3);
+    });
+  });
 });

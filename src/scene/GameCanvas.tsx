@@ -7,7 +7,6 @@ import {
   useGameStore,
   type DebugCameraPreset,
 } from '../store/useGameStore';
-import { DioramaBoard } from './DioramaBoard';
 import {
   IDLE_BOOST_DURATION_MS,
   IDLE_FRAME_INTERVAL_MS,
@@ -23,6 +22,9 @@ import {
 } from './sceneUtils';
 import { getSceneTheme } from './themes';
 
+const LazyDioramaBoard = lazy(() =>
+  import('./DioramaBoard').then((m) => ({ default: m.DioramaBoard })),
+);
 const LazyInteractiveLayer = lazy(() =>
   import('./InteractiveLayer').then((m) => ({ default: m.InteractiveLayer })),
 );
@@ -53,6 +55,8 @@ function needsDebugBridge(): boolean {
 const ISO_POLAR_ANGLE = Math.atan(Math.SQRT2); // ~54.7356° from +Y (35.264° elevation)
 const CAMERA_DISTANCE = 22;
 const WIN_ORBIT_RAD_PER_SEC = 0.16;
+const FINALE_WIN_ORBIT_RAD_PER_SEC = 0.11;
+const FINALE_WIN_POLAR_ANGLE = 0.84;
 const COVER_ORBIT_RAD_PER_SEC = 0.14;
 
 function presetToSpherical(preset: DebugCameraPreset): { azimuth: number; polar: number } {
@@ -340,7 +344,12 @@ function CameraRig({
     if (coverOrbitActiveRef.current && !deterministicMode) {
       targetAzimuthRef.current += clampedDelta * COVER_ORBIT_RAD_PER_SEC;
     } else if (winOrbitActiveRef.current && !deterministicMode) {
-      targetAzimuthRef.current += clampedDelta * WIN_ORBIT_RAD_PER_SEC;
+      if (level.isFinale) {
+        targetAzimuthRef.current += clampedDelta * FINALE_WIN_ORBIT_RAD_PER_SEC;
+        targetPolarRef.current += (FINALE_WIN_POLAR_ANGLE - targetPolarRef.current) * Math.min(1, clampedDelta * 1.4);
+      } else {
+        targetAzimuthRef.current += clampedDelta * WIN_ORBIT_RAD_PER_SEC;
+      }
     }
 
     const factor = deterministicMode ? 1 : 1 - Math.exp(-12 * clampedDelta);
@@ -622,6 +631,8 @@ export function GameCanvas() {
   const cameraActiveRef = useRef(false);
   const deterministicMode = useGameStore((s) => s.deterministicMode);
   const themeId = useGameStore((s) => s.theme);
+  const isFinale = useGameStore((s) => Boolean(s.level.isFinale));
+  const isWon = useGameStore((s) => s.state.isWon);
   const setSceneMounted = useGameStore((s) => s.setSceneMounted);
   const clearSelections = useGameStore((s) => s.clearSelections);
   const theme = getSceneTheme(themeId);
@@ -712,6 +723,8 @@ export function GameCanvas() {
             theme={theme}
             cameraAzimuthRef={cameraAzimuthRef}
             deterministicMode={deterministicMode}
+            isFinale={isFinale}
+            isWon={isWon}
           />
           <ShadowSync />
         </Suspense>
@@ -746,8 +759,8 @@ export function GameCanvas() {
         <CameraRig cameraAzimuthRef={cameraAzimuthRef} cameraActiveRef={cameraActiveRef} />
         <AnimationTick />
 
-        <DioramaBoard />
         <Suspense fallback={null}>
+          <LazyDioramaBoard />
           <LazyInteractiveLayer />
           <LazyBeamRenderer />
           <LazyAtmosphereParticles />

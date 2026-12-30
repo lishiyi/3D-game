@@ -48,12 +48,17 @@ Create or modify puzzle levels without reading the 35 KB `plan.md` in full.
     - Blocks immediately **without lighting** `solid`, `stair`, or `lightLift` base tiles.
     - Lights first then blocks `block`, `emitter`, horizontal `prism`/`splitter`, and raised `lightLift` pillars.
     - Rotating increments `(facing + 1) % 4` (`action.type === 'rotateVerticalPrism'`).
+- **Pushable Block Archetypes (`blocks[].kind`, `src/core/optics.ts`)**:
+  - `'inkstone'` (default): absorbs all horizontal & vertical beams (`litCoords` marked first so it sustains a `lightBridge` beneath it while shielding downstream `shadowBridge`s with zero side reflection).
+  - `'mirrorSlash'` (`/` SW–NE ridge): double-sided 45° horizontal reflection (`E -> N`, `S -> W`, `W -> S`, `N -> E`); lights first then reflects horizontally; vertical `'U'|'D'` beams light first then block.
+  - `'mirrorBackslash'` (`\` NW–SE ridge): double-sided 45° horizontal reflection (`E -> S`, `N -> W`, `W -> N`, `S -> E`); lights first then reflects horizontally; vertical `'U'|'D'` beams light first then block.
+  - **Dual-block / heterogeneous BFS guardrail**: When pairing two blocks (e.g. 1 `inkstone` + 1 `mirror*` in L25/L26), isolate each block into a tight 4–6 tile corridor and gate later acts behind bridges so complete 3-state BFS stays strictly `< 200ms`.
 
 ## 2. Authoring Steps
 
-1. Inspect `src/core/types.ts` (`LevelDefinition`) and an existing level (e.g., `src/levels/level11.json`, `level13.json`, `level15.json`) if needed.
+1. Inspect `src/core/types.ts` (`LevelDefinition`) and an existing level (e.g., `src/levels/level21.json`, `level25.json`, `level26.json`) if needed.
 2. Add or edit `src/levels/levelXX.json` with:
-   - Unique `id` (e.g., `"level13"`), `name`, optional `subtitle`, `gridSize`, `expectedMinMoves`, `parMoves`, optional `initialCameraPreset`.
+   - Unique `id` (e.g., `"level26"`), `name`, optional `subtitle`, `gridSize`, `expectedMinMoves`, `parMoves`, optional `initialCameraPreset`, optional `isFinale` (grand-finale visual/audio/UI showcase flag; ignored by pure core rules).
    - `tiles`, `emitters`, `prisms`, optional `splitters`, optional `verticalPrisms`, `blocks`, `playerStart`, `goal`, optional `decorations`.
 3. Register new levels in `src/levels/index.ts` (`LEVELS` array) in progression order.
 4. Keep `parMoves >= minInteractions >= expectedMinMoves`.

@@ -146,3 +146,4 @@ export const playLiftMove = (raised: boolean): void => invoke((s) => s.playLiftM
 export const playPreview = (): void => invoke((s) => s.playPreview());
 export const playReject = (): void => invoke((s) => s.playReject());
 export const playWin = (): void => invoke((s) => s.playWin());
+export const playFinaleWin = (): void => invoke((s) => s.playFinaleWin());

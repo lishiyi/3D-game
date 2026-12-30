@@ -69,6 +69,8 @@ export interface LevelDefinition {
   expectedMinMoves: number;
   parMoves: number;
   initialCameraPreset?: CameraPreset;
+  /** Optional grand-finale presentation flag (strictly ignored by pure core rules). */
+  isFinale?: boolean;
   tiles: LevelTile[];
   emitters: EmitterDef[];
   prisms: PrismDef[];

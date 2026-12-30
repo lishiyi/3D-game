@@ -68,6 +68,7 @@ export interface PentatonicSynth {
   playPreview: () => void;
   playReject: () => void;
   playWin: () => void;
+  playFinaleWin: () => void;
 }
 
 export function createPentatonicSynth(env: SynthEnvironment = {}): PentatonicSynth {
@@ -670,6 +671,90 @@ export function createPentatonicSynth(env: SynthEnvironment = {}): PentatonicSyn
     });
   };
 
+  const playFinaleWin = () => {
+    withAudio((ctx, out, now) => {
+      // Deep temple bronze singing-bowl foundation (C3 + subtle detune shimmer + G3 + C4)
+      const bowlC3 = PENTATONIC_HZ[0] * 0.25; // ~130.81 Hz
+      scheduleTone(ctx, out, {
+        type: 'sine',
+        freqStart: bowlC3,
+        startTime: now,
+        attack: 0.04,
+        decay: 3.1,
+        peakGain: 0.24,
+      });
+      scheduleTone(ctx, out, {
+        type: 'sine',
+        freqStart: bowlC3 + 1.35, // warm meditative bronze beat
+        startTime: now,
+        attack: 0.045,
+        decay: 2.85,
+        peakGain: 0.14,
+      });
+      scheduleTone(ctx, out, {
+        type: 'triangle',
+        freqStart: bowlC3 * 1.5, // G3
+        startTime: now + 0.025,
+        attack: 0.04,
+        decay: 2.4,
+        peakGain: 0.1,
+        filterType: 'lowpass',
+        filterFreq: 720,
+      });
+      scheduleTone(ctx, out, {
+        type: 'sine',
+        freqStart: bowlC3 * 2, // C4
+        startTime: now + 0.04,
+        attack: 0.03,
+        decay: 2.2,
+        peakGain: 0.11,
+      });
+
+      // Extended ascending 9-note pentatonic wind-chime cascade (C5 -> G6)
+      const finaleNotes = [
+        ...PENTATONIC_HZ,
+        PENTATONIC_HZ[1] * 2, // D6
+        PENTATONIC_HZ[2] * 2, // E6
+        PENTATONIC_HZ[3] * 2, // G6
+      ];
+      finaleNotes.forEach((hz, i) => {
+        const onset = now + 0.08 + i * 0.115;
+        const isTop = i === finaleNotes.length - 1;
+        scheduleTone(ctx, out, {
+          type: 'sine',
+          freqStart: hz,
+          startTime: onset,
+          attack: 0.018,
+          decay: isTop ? 1.85 : 0.95,
+          peakGain: isTop ? 0.18 : 0.135,
+        });
+        scheduleTone(ctx, out, {
+          type: 'triangle',
+          freqStart: Math.min(hz * 2, 4200),
+          startTime: onset + 0.01,
+          attack: 0.012,
+          decay: isTop ? 0.95 : 0.42,
+          peakGain: 0.048,
+          filterType: 'highpass',
+          filterFreq: 1200,
+        });
+      });
+
+      // Dawn culmination harmonic bloom (C5 + G5 + C6) synced near 1.2s
+      const bloomAt = now + 1.18;
+      for (const hz of [PENTATONIC_HZ[0], PENTATONIC_HZ[3], PENTATONIC_HZ[5]]) {
+        scheduleTone(ctx, out, {
+          type: 'sine',
+          freqStart: hz,
+          startTime: bloomAt,
+          attack: 0.09,
+          decay: 1.75,
+          peakGain: 0.1,
+        });
+      }
+    });
+  };
+
   const setMuted = (nextMuted: boolean) => {
     if (checkTestMode()) {
       // In ?testMode=1 skip localStorage writes and stay muted
@@ -739,6 +824,7 @@ export function createPentatonicSynth(env: SynthEnvironment = {}): PentatonicSyn
     playPreview,
     playReject,
     playWin,
+    playFinaleWin,
   };
 }
 
@@ -762,3 +848,4 @@ export const playLiftMove = (raised: boolean) => audioSynth.playLiftMove(raised)
 export const playPreview = () => audioSynth.playPreview();
 export const playReject = () => audioSynth.playReject();
 export const playWin = () => audioSynth.playWin();
+export const playFinaleWin = () => audioSynth.playFinaleWin();

@@ -11,13 +11,22 @@ const LEVEL_CHAPTERS: ReadonlyArray<{
   title: string;
   startIdx: number;
   endIdx: number;
+  isFinaleChapter?: boolean;
 }> = [
   { id: 'chapter-1', label: '第一章', title: '初窥光影', startIdx: 0, endIdx: 2 },
   { id: 'chapter-2', label: '第二章', title: '分流浮升', startIdx: 3, endIdx: 6 },
   { id: 'chapter-3', label: '第三章', title: '枯山纵深', startIdx: 7, endIdx: 9 },
   { id: 'chapter-4', label: '第四章', title: '垂光秘境', startIdx: 10, endIdx: 14 },
   { id: 'chapter-5', label: '第五章', title: '玄机巧构', startIdx: 15, endIdx: 19 },
-  { id: 'chapter-6', label: '第六章', title: '游镜禅庭', startIdx: 20, endIdx: Number.POSITIVE_INFINITY },
+  { id: 'chapter-6', label: '第六章', title: '游镜禅庭', startIdx: 20, endIdx: 24 },
+  {
+    id: 'chapter-finale',
+    label: '终章',
+    title: '万象归禅',
+    startIdx: 25,
+    endIdx: Number.POSITIVE_INFINITY,
+    isFinaleChapter: true,
+  },
 ];
 
 export interface LevelDrawerModalProps {
@@ -105,11 +114,20 @@ export function LevelDrawerModal({
             return (
               <section key={chapter.id} aria-label={`${chapter.label} ${chapter.title}`}>
                 <div
-                  className={`mb-1.5 flex items-center gap-1.5 px-1 text-[11px] font-semibold tracking-wide ${theme.ui.accent}`}
+                  className={`mb-1.5 flex items-center gap-1.5 px-1 text-[11px] font-semibold tracking-wide ${
+                    chapter.isFinaleChapter ? 'text-[#C9912E]' : theme.ui.accent
+                  }`}
                 >
                   <span>{chapter.label}</span>
                   <span className="opacity-45">·</span>
-                  <span className={theme.ui.textSecondary}>{chapter.title}</span>
+                  <span className={chapter.isFinaleChapter ? 'text-[#C9912E]' : theme.ui.textSecondary}>
+                    {chapter.title}
+                  </span>
+                  {chapter.isFinaleChapter && (
+                    <span className="ml-auto rounded-full border border-[#D9A74A]/55 bg-[#E6A938]/15 px-1.5 py-0.5 text-[9px] font-semibold tracking-wider text-[#C9912E]">
+                      终章压轴
+                    </span>
+                  )}
                 </div>
                 <div className="space-y-1.5">
                   {chapterLevels.map((lvl, localIdx) => {
@@ -118,6 +136,7 @@ export function LevelDrawerModal({
                     const earned = completedStars[lvl.id] ?? 0;
                     const lvlBest = bestMoves[lvl.id];
                     const active = lvl.id === level.id;
+                    const isFinale = Boolean(lvl.isFinale);
                     return (
                       <button
                         key={lvl.id}
@@ -129,12 +148,28 @@ export function LevelDrawerModal({
                           onClose();
                         }}
                         className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-left transition active:scale-[0.98] ${
-                          active ? theme.ui.cardActive : theme.ui.cardIdle
+                          isFinale
+                            ? active
+                              ? 'border-[#D9A74A] bg-[#E6A938]/18 ring-1 ring-[#E6B85C]/45'
+                              : 'border-[#D9A74A]/65 bg-[#E6A938]/10 hover:bg-[#E6A938]/15'
+                            : active
+                              ? theme.ui.cardActive
+                              : theme.ui.cardIdle
                         }`}
                       >
                         <div className="min-w-0">
-                          <div className={`text-sm font-semibold ${theme.ui.textPrimary}`}>
-                            {levelNum} · {lvl.name}
+                          <div className="flex items-center gap-1.5">
+                            <span className={`text-sm font-semibold ${theme.ui.textPrimary}`}>
+                              {levelNum} · {lvl.name}
+                            </span>
+                            {isFinale && (
+                              <span
+                                data-testid="drawer-finale-badge"
+                                className="rounded-full bg-[#D9A74A]/22 px-1.5 py-0.5 text-[10px] font-semibold text-[#B87D1E]"
+                              >
+                                ✦ 终章
+                              </span>
+                            )}
                           </div>
                           <div className={`text-[11px] ${theme.ui.textSecondary}`}>
                             {lvl.subtitle ?? lvl.id} · 三星 ≤ {lvl.parMoves} 步
