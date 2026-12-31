@@ -166,7 +166,7 @@ interface SweepLevelSpec {
   preset: 'iso-se';
   expectedMoves: number;
   verifyPortraitBounds?: boolean;
-  isFinale?: boolean;
+  finaleAct?: 1 | 2 | 3;
 }
 
 async function runDeterministicLevelSweep(
@@ -281,15 +281,31 @@ async function runDeterministicLevelSweep(
     await expect(winDialog).toBeVisible({ timeout: 500 });
 
     if (lvl.id === 'level25') {
-      await expect(winDialog.getByRole('button', { name: '开启终章 · 万象归禅' })).toBeVisible();
+      await expect(winDialog.getByRole('button', { name: '开启终章 · 破镜开基' })).toBeVisible();
     }
 
-    if (lvl.isFinale) {
-      await expect(winDialog).toContainText('全 26 关已通关');
+    if (lvl.finaleAct === 1) {
+      const actBanner = winDialog.getByTestId('win-finale-act-banner');
+      await expect(actBanner).toBeVisible();
+      await expect(actBanner).toContainText('禅塔底层已点亮');
+      await expect(winDialog.getByTestId('win-finale-epilogue')).toHaveCount(0);
+      await expect(winDialog.getByRole('button', { name: '步入终章·二 · 垂光接霄' })).toBeVisible();
+    }
+
+    if (lvl.finaleAct === 2) {
+      const actBanner = winDialog.getByTestId('win-finale-act-banner');
+      await expect(actBanner).toBeVisible();
+      await expect(actBanner).toContainText('禅塔中层已点亮');
+      await expect(winDialog.getByTestId('win-finale-epilogue')).toHaveCount(0);
+      await expect(winDialog.getByRole('button', { name: '登顶终章·三 · 万象归禅' })).toBeVisible();
+    }
+
+    if (lvl.finaleAct === 3) {
+      await expect(winDialog).toContainText('全 28 关已通关');
       const epilogue = winDialog.getByTestId('win-finale-epilogue');
       await expect(epilogue).toBeVisible();
-      await expect(epilogue).toContainText('/ 26');
-      await expect(epilogue).toContainText('/ 78');
+      await expect(epilogue).toContainText('/ 28');
+      await expect(epilogue).toContainText('/ 84');
       await expect(winDialog.getByRole('button', { name: '返回选关' })).toBeVisible();
       await expect(winDialog.getByRole('button', { name: '下一关' })).toHaveCount(0);
     }
@@ -332,7 +348,7 @@ test('Case 1A: deterministic screenshots (L01-L15 initial, active & won) with pi
   ]);
 });
 
-test('Case 1B: deterministic screenshots (L16-L26 initial, active & won) + L21-L26 390x844 anti-clipping', async ({
+test('Case 1B: deterministic screenshots (L16-L26 trilogy initial, active & won) + L21-L26 390x844 anti-clipping', async ({
   page,
 }) => {
   test.setTimeout(240_000);
@@ -347,7 +363,9 @@ test('Case 1B: deterministic screenshots (L16-L26 initial, active & won) + L21-L
     { id: 'level23', preset: 'iso-se', expectedMoves: 5, verifyPortraitBounds: true },
     { id: 'level24', preset: 'iso-se', expectedMoves: 7, verifyPortraitBounds: true },
     { id: 'level25', preset: 'iso-se', expectedMoves: 8, verifyPortraitBounds: true },
-    { id: 'level26', preset: 'iso-se', expectedMoves: 10, verifyPortraitBounds: true, isFinale: true },
+    { id: 'level26a', preset: 'iso-se', expectedMoves: 6, verifyPortraitBounds: true, finaleAct: 1 },
+    { id: 'level26b', preset: 'iso-se', expectedMoves: 7, verifyPortraitBounds: true, finaleAct: 2 },
+    { id: 'level26', preset: 'iso-se', expectedMoves: 10, verifyPortraitBounds: true, finaleAct: 3 },
   ]);
 });
 
@@ -605,7 +623,7 @@ test('Case 4: level persistence + new version.json shows update capsule without 
   expect(errors).toEqual([]);
 });
 
-test('Case 5: 26-level 7-chapter drawer shows /78 stars, Chapter 6, independent Finale chapter, L21 tip card, and L26 load', async ({
+test('Case 5: 28-level 7-chapter drawer shows /84 stars, Chapter 6, Finale trilogy chapter, L21 tip card, and L26a/L26 load', async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -624,10 +642,10 @@ test('Case 5: 26-level 7-chapter drawer shows /78 stars, Chapter 6, independent 
   const levelDialog = page.getByRole('dialog', { name: '选择关卡' });
   await expect(levelDialog).toBeVisible();
 
-  // Verify dynamic total star counter (26 * 3 = 78), cleared counter (/ 26), and all 7 chapter headings
+  // Verify dynamic total star counter (28 * 3 = 84), cleared counter (/ 28), and all 7 chapter headings
   const totalStars = levelDialog.getByTestId('drawer-total-stars');
-  await expect(totalStars).toHaveText(/^★ \d+ \/ 78$/);
-  await expect(levelDialog.getByTestId('drawer-cleared-count')).toHaveText(/^已通 \d+ \/ 26$/);
+  await expect(totalStars).toHaveText(/^★ \d+ \/ 84$/);
+  await expect(levelDialog.getByTestId('drawer-cleared-count')).toHaveText(/^已通 \d+ \/ 28$/);
   await expect(levelDialog).toContainText('第一章');
   await expect(levelDialog).toContainText('第二章');
   await expect(levelDialog).toContainText('第三章');
@@ -640,7 +658,7 @@ test('Case 5: 26-level 7-chapter drawer shows /78 stars, Chapter 6, independent 
   await expect(levelDialog).toContainText('终章');
   await expect(levelDialog).toContainText('万象归禅');
 
-  // Verify two-digit numbering across chapters up to Chapter 6 L21-L25 and Finale L26
+  // Verify two-digit numbering across chapters up to Chapter 6 L21-L25 and Finale Trilogy (终章·一/二/三)
   const l10Option = levelDialog.getByTestId('level-option-level10');
   await l10Option.scrollIntoViewIfNeeded();
   await expect(l10Option).toContainText('10 · 枯山幻境');
@@ -654,9 +672,26 @@ test('Case 5: 26-level 7-chapter drawer shows /78 stars, Chapter 6, independent 
   await l25Option.scrollIntoViewIfNeeded();
   await expect(l25Option).toContainText('25 · 玉墨双契');
 
+  const lanterns = levelDialog.getByTestId('finale-pagoda-lanterns');
+  await lanterns.scrollIntoViewIfNeeded();
+  await expect(lanterns).toBeVisible();
+  await expect(levelDialog.getByTestId('finale-lantern-level26a')).toBeVisible();
+  await expect(levelDialog.getByTestId('finale-lantern-level26b')).toBeVisible();
+  await expect(levelDialog.getByTestId('finale-lantern-level26')).toBeVisible();
+
+  const l26aOption = levelDialog.getByTestId('level-option-level26a');
+  await l26aOption.scrollIntoViewIfNeeded();
+  await expect(l26aOption).toContainText('终章·一 · 破镜开基');
+  await expect(l26aOption.getByTestId('drawer-finale-badge')).toBeVisible();
+
+  const l26bOption = levelDialog.getByTestId('level-option-level26b');
+  await l26bOption.scrollIntoViewIfNeeded();
+  await expect(l26bOption).toContainText('终章·二 · 垂光接霄');
+  await expect(l26bOption.getByTestId('drawer-finale-badge')).toBeVisible();
+
   const l26Option = levelDialog.getByTestId('level-option-level26');
   await l26Option.scrollIntoViewIfNeeded();
-  await expect(l26Option).toContainText('26 · 万象归禅');
+  await expect(l26Option).toContainText('终章·三 · 万象归禅');
   await expect(l26Option.getByTestId('drawer-finale-badge')).toBeVisible();
 
   const l21Option = levelDialog.getByTestId('level-option-level21');
@@ -680,7 +715,16 @@ test('Case 5: 26-level 7-chapter drawer shows /78 stars, Chapter 6, independent 
   );
   expect(seenTips).toBe(JSON.stringify(['level21']));
 
-  // Reopen drawer and select Finale L26 to confirm it loads cleanly with eclipse-to-dawn backdrop
+  // Reopen drawer and select Finale Act 1 (level26a), then Finale Act 3 (level26)
+  await page.getByRole('button', { name: '选关' }).click();
+  await expect(levelDialog).toBeVisible();
+  const l26aBtn = levelDialog.getByTestId('level-option-level26a');
+  await l26aBtn.scrollIntoViewIfNeeded();
+  await l26aBtn.click();
+  await expect(levelDialog).toBeHidden();
+  await expect(page.getByRole('heading', { name: '破镜开基' })).toBeVisible();
+  await expect(page.getByTestId('hud-moves')).toHaveText('0');
+
   await page.getByRole('button', { name: '选关' }).click();
   await expect(levelDialog).toBeVisible();
   const l26Btn = levelDialog.getByTestId('level-option-level26');

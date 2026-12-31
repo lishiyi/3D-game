@@ -24,6 +24,8 @@ import level22Data from './level22.json';
 import level23Data from './level23.json';
 import level24Data from './level24.json';
 import level25Data from './level25.json';
+import level26aData from './level26a.json';
+import level26bData from './level26b.json';
 import level26Data from './level26.json';
 
 export const LEVELS: readonly LevelDefinition[] = [
@@ -52,6 +54,8 @@ export const LEVELS: readonly LevelDefinition[] = [
   level23Data as unknown as LevelDefinition,
   level24Data as unknown as LevelDefinition,
   level25Data as unknown as LevelDefinition,
+  level26aData as unknown as LevelDefinition,
+  level26bData as unknown as LevelDefinition,
   level26Data as unknown as LevelDefinition,
 ];
 

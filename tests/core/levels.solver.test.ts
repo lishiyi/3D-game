@@ -8,6 +8,7 @@ import {
 } from '../../src/core/engine';
 import { coordKey } from '../../src/core/grid';
 import { replaySolution, solveFromState, solveLevel } from '../../src/core/solver';
+import { isGrandFinale } from '../../src/core/types';
 import { LEVELS } from '../../src/levels';
 
 describe('levels & solver gate', () => {
@@ -1102,11 +1103,117 @@ describe('levels & solver gate', () => {
     });
   });
 
-  describe('L26 Myriad Lights, One Zen (grand finale 3-tier symmetric pagoda, >=10 moves, <200ms BFS)', () => {
+  describe('L26a Foundation of Light (Finale Act 1: octagonal lotus pedestal, 6 moves, <200ms BFS)', () => {
+    const l26a = LEVELS.find((l) => l.id === 'level26a')!;
+
+    it('chains T-splitter, 4 L-prisms, isolated inkstone corridor, lightBridges, and shadowBridge in 6 optimal moves', () => {
+      expect(LEVELS.length).toBe(28);
+      expect(l26a.isFinale).toBe(true);
+      expect(l26a.finaleAct).toBe(1);
+      expect(isGrandFinale(l26a)).toBe(false);
+      expect(l26a.gridSize).toEqual([8, 4, 7]);
+
+      const t0 = performance.now();
+      const solved = solveLevel(l26a);
+      const elapsedMs = performance.now() - t0;
+      expect(elapsedMs).toBeLessThan(200);
+      expect(solved.status).toBe('solvable');
+      expect(solved.minInteractions).toBe(6);
+
+      const steps = solved.steps!;
+      expect(steps.some((s) => s.type === 'rotateSplitter' && s.splitterId === 's1')).toBe(true);
+      expect(steps.some((s) => s.type === 'rotatePrism' && s.prismId === 'pW')).toBe(true);
+      expect(steps.some((s) => s.type === 'rotatePrism' && s.prismId === 'pNW')).toBe(true);
+      expect(steps.some((s) => s.type === 'rotatePrism' && s.prismId === 'pE')).toBe(true);
+      expect(steps.some((s) => s.type === 'rotatePrism' && s.prismId === 'pE2')).toBe(true);
+      expect(steps.some((s) => s.type === 'pushBlock' && s.blockId === 'b1')).toBe(true);
+
+      const replay = replaySolution(l26a, initState(l26a), steps);
+      expect(replay.ok).toBe(true);
+      if (!replay.ok) return;
+      expect(replay.finalState.isWon).toBe(true);
+      expect(replay.finalState.moves).toBe(6);
+      expect(replay.finalState.blocks.find((b) => b.id === 'b1')?.pos).toEqual([4, 1, 1]);
+
+      const finalWorld = deriveWorld(l26a, replay.finalState);
+      expect(finalWorld.activeBridges.has(coordKey([0, 0, 3]))).toBe(true);
+      expect(finalWorld.activeBridges.has(coordKey([2, 0, 1]))).toBe(true);
+      expect(finalWorld.activeBridges.has(coordKey([5, 0, 5]))).toBe(true);
+      expect(finalWorld.activeBridges.has(coordKey([5, 0, 3]))).toBe(true);
+      expect(finalWorld.activeBridges.has(coordKey([6, 0, 1]))).toBe(true);
+      expect(calcStars(replay.finalState.moves, l26a.parMoves)).toBe(3);
+    });
+
+    it('keeps shadowBridge(6,0,1) dissolved when pNW lights z=1 without pushing inkstone b1 to [4,1,1]', () => {
+      let state = initState(l26a);
+      const r1 = applyAction(l26a, state, { type: 'rotatePrism', prismId: 'pW' });
+      expect(r1.ok).toBe(true);
+      if (!r1.ok) return;
+      state = r1.state;
+
+      const r2 = applyAction(l26a, state, { type: 'rotatePrism', prismId: 'pNW' });
+      expect(r2.ok).toBe(true);
+      if (!r2.ok) return;
+      state = r2.state;
+
+      // Without b1 shielding [4,1,1], z=1 light dissolves shadowBridge(6,0,1) and blocks direct entry to Goal
+      expect(r2.world.activeBridges.has(coordKey([2, 0, 1]))).toBe(true);
+      expect(r2.world.activeBridges.has(coordKey([6, 0, 1]))).toBe(false);
+      const tryGoal = applyAction(l26a, state, { type: 'move', target: l26a.goal });
+      expect(tryGoal.ok).toBe(false);
+    });
+  });
+
+  describe('L26b Pillars to the Sky (Finale Act 2: inset 3-tier vertical courtyard, 7 moves, <200ms BFS)', () => {
+    const l26b = LEVELS.find((l) => l.id === 'level26b')!;
+
+    it('chains dual lightLifts, twin vertical prism shafts, and cross-tier lightBridges in 7 optimal moves', () => {
+      expect(l26b.isFinale).toBe(true);
+      expect(l26b.finaleAct).toBe(2);
+      expect(isGrandFinale(l26b)).toBe(false);
+      expect(l26b.gridSize).toEqual([8, 4, 7]);
+      expect(l26b.goal).toEqual([6, 3, 0]);
+
+      const t0 = performance.now();
+      const solved = solveLevel(l26b);
+      const elapsedMs = performance.now() - t0;
+      expect(elapsedMs).toBeLessThan(200);
+      expect(solved.status).toBe('solvable');
+      expect(solved.minInteractions).toBe(7);
+
+      const steps = solved.steps!;
+      expect(steps.some((s) => s.type === 'rotateSplitter' && s.splitterId === 's1')).toBe(true);
+      expect(steps.some((s) => s.type === 'rotatePrism' && s.prismId === 'pW1')).toBe(true);
+      expect(steps.some((s) => s.type === 'rotateVerticalPrism' && s.verticalPrismId === 'vpDownE')).toBe(true);
+      expect(steps.some((s) => s.type === 'rotatePrism' && s.prismId === 'pNE2')).toBe(true);
+      expect(steps.some((s) => s.type === 'rotateVerticalPrism' && s.verticalPrismId === 'vpUpNW')).toBe(true);
+      expect(steps.some((s) => s.type === 'rotateSplitter' && s.splitterId === 's2')).toBe(true);
+      expect(steps.some((s) => s.type === 'rotateVerticalPrism' && s.verticalPrismId === 'vpDownNW')).toBe(true);
+
+      const replay = replaySolution(l26b, initState(l26b), steps);
+      expect(replay.ok).toBe(true);
+      if (!replay.ok) return;
+      expect(replay.finalState.isWon).toBe(true);
+      expect(replay.finalState.moves).toBe(7);
+      expect(replay.finalState.liftStates[coordKey([1, 0, 4])]).toBe(true);
+      expect(replay.finalState.liftStates[coordKey([2, 1, 3])]).toBe(true);
+
+      const finalWorld = deriveWorld(l26b, replay.finalState);
+      expect(finalWorld.beams.filter((b) => b.dir === 'U').length).toBe(2);
+      expect(finalWorld.activeBridges.has(coordKey([6, 1, 3]))).toBe(true);
+      expect(finalWorld.activeBridges.has(coordKey([5, 1, 2]))).toBe(true);
+      expect(finalWorld.activeBridges.has(coordKey([4, 2, 0]))).toBe(true);
+      expect(calcStars(replay.finalState.moves, l26b.parMoves)).toBe(3);
+    });
+  });
+
+  describe('L26 Myriad Lights, One Zen (grand finale Act 3, 3-tier symmetric pagoda, >=10 moves, <200ms BFS)', () => {
     const l26 = LEVELS.find((l) => l.id === 'level26')!;
 
     it('unites all core mechanisms across y=1/y=2/y=3 to reach y=3 axial Torii summit in 10 optimal moves under 200ms', () => {
       expect(l26.isFinale).toBe(true);
+      expect(l26.finaleAct).toBe(3);
+      expect(isGrandFinale(l26)).toBe(true);
       expect(l26.goal).toEqual([3, 3, 0]);
       expect(l26.goal[1]).toBe(3);
       expect(l26.gridSize[0]).toBeLessThanOrEqual(8);

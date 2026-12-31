@@ -1,12 +1,41 @@
 import { useEffect, useState } from 'react';
 import { calcStars } from '../core/engine';
-import type { LevelDefinition, StarRating } from '../core/types';
+import { isGrandFinale, type LevelDefinition, type StarRating } from '../core/types';
 import { LEVELS } from '../levels';
 import { getSceneTheme, type ThemeId } from '../scene/themes';
 import { evaluateEarnedStars } from '../store/persistence';
 
 export const WIN_DRAWER_DELAY_MS = 1200;
 export const FINALE_WIN_DRAWER_DELAY_MS = 1800;
+
+export function getWinDrawerDelayMs(level: Pick<LevelDefinition, 'isFinale' | 'finaleAct'>): number {
+  return isGrandFinale(level) ? FINALE_WIN_DRAWER_DELAY_MS : WIN_DRAWER_DELAY_MS;
+}
+
+export function getFinaleActClearBanner(
+  level: Pick<LevelDefinition, 'isFinale' | 'finaleAct'>,
+): string | null {
+  if (!level.isFinale || isGrandFinale(level)) return null;
+  if (level.finaleAct === 1) return '禅塔底层已点亮 · 进度已自动存档';
+  if (level.finaleAct === 2) return '禅塔中层已点亮 · 进度已自动存档';
+  return null;
+}
+
+export function getWinModalNextCtaLabel(
+  level: Pick<LevelDefinition, 'isFinale' | 'finaleAct'>,
+  nextLevel?: Pick<LevelDefinition, 'name' | 'isFinale' | 'finaleAct'> | null,
+  nextLevelIsFinale = false,
+): string {
+  const isNextFinale = Boolean(nextLevel?.isFinale ?? nextLevelIsFinale);
+  if (!isNextFinale) return '下一关';
+  if (level.finaleAct === 1) {
+    return `步入终章·二 · ${nextLevel?.name ?? '垂光接霄'}`;
+  }
+  if (level.finaleAct === 2) {
+    return `登顶终章·三 · ${nextLevel?.name ?? '万象归禅'}`;
+  }
+  return `开启终章 · ${nextLevel?.name ?? '破镜开基'}`;
+}
 
 interface WinModalProps {
   level: LevelDefinition;
@@ -18,6 +47,7 @@ interface WinModalProps {
   isOptimal?: boolean;
   themeId?: ThemeId;
   hasNextLevel: boolean;
+  nextLevel?: LevelDefinition | null;
   nextLevelIsFinale?: boolean;
   totalEarnedStars?: number;
   clearedCount?: number;
@@ -37,6 +67,7 @@ export function WinModal({
   isOptimal = moves <= level.parMoves,
   themeId = 'day',
   hasNextLevel,
+  nextLevel = null,
   nextLevelIsFinale = false,
   totalEarnedStars,
   clearedCount,
@@ -45,7 +76,9 @@ export function WinModal({
   onNextLevel,
   onOpenLevelSelect,
 }: WinModalProps) {
-  const isFinale = Boolean(level.isFinale);
+  const isGrandFinaleLevel = isGrandFinale(level);
+  const isFinaleActBanner = getFinaleActClearBanner(level);
+  const isFinaleStyled = isGrandFinaleLevel || Boolean(isFinaleActBanner);
   const [visible, setVisible] = useState(instant);
   const [entered, setEntered] = useState(instant);
 
@@ -59,7 +92,7 @@ export function WinModal({
     setVisible(false);
     setEntered(false);
     let rafId: number | null = null;
-    const delayMs = isFinale ? FINALE_WIN_DRAWER_DELAY_MS : WIN_DRAWER_DELAY_MS;
+    const delayMs = getWinDrawerDelayMs(level);
     const timer = window.setTimeout(() => {
       setVisible(true);
       rafId = window.requestAnimationFrame(() => {
@@ -71,7 +104,7 @@ export function WinModal({
       window.clearTimeout(timer);
       if (rafId !== null) window.cancelAnimationFrame(rafId);
     };
-  }, [instant, level.id, isFinale]);
+  }, [instant, level]);
 
   if (!visible) return null;
 
@@ -81,6 +114,15 @@ export function WinModal({
   const totalMaxStars = LEVELS.length * 3;
   const resolvedClearedCount = clearedCount ?? LEVELS.length;
   const resolvedTotalStars = totalEarnedStars ?? stars;
+  const highlightNextBtn = Boolean(nextLevel?.isFinale ?? nextLevelIsFinale);
+  const nextCtaLabel = getWinModalNextCtaLabel(level, nextLevel, nextLevelIsFinale);
+  const eyebrowText = isGrandFinaleLevel
+    ? '终章收官 · FINALE'
+    : level.finaleAct === 1
+      ? `终章·一 · ${level.subtitle ?? level.id}`
+      : level.finaleAct === 2
+        ? `终章·二 · ${level.subtitle ?? level.id}`
+        : (level.subtitle ?? level.id);
 
   return (
     <div className="pointer-events-none fixed inset-0 z-40 flex items-end justify-center">
@@ -89,11 +131,12 @@ export function WinModal({
         aria-modal="false"
         aria-label="通关结算"
         data-testid="win-drawer"
-        data-finale={isFinale ? 'true' : undefined}
+        data-finale={isGrandFinaleLevel ? 'true' : undefined}
+        data-finale-act={level.finaleAct ? String(level.finaleAct) : undefined}
         onPointerDown={(e) => e.stopPropagation()}
         onTouchStart={(e) => e.stopPropagation()}
         className={`pointer-events-auto safe-bottom w-full max-w-md touch-none rounded-t-3xl border-x border-t px-5 pt-2.5 shadow-2xl backdrop-blur-md transition-all duration-300 ease-out ${
-          isFinale
+          isFinaleStyled
             ? `${theme.ui.surfaceSolid} border-[#D9A74A]/70 ring-1 ring-[#E6B85C]/35`
             : theme.ui.surfaceSolid
         } ${entered ? 'translate-y-0 opacity-100' : 'translate-y-10 opacity-0'}`}
@@ -102,7 +145,7 @@ export function WinModal({
         <div
           aria-hidden="true"
           className={`mx-auto mb-2.5 h-1 w-9 rounded-full ${
-            isFinale ? 'bg-[#D9A74A]/75' : theme.isDark ? 'bg-white/20' : 'bg-[#C9BEB0]'
+            isFinaleStyled ? 'bg-[#D9A74A]/75' : theme.isDark ? 'bg-white/20' : 'bg-[#C9BEB0]'
           }`}
         />
 
@@ -111,13 +154,13 @@ export function WinModal({
           <div className="min-w-0 text-left">
             <p
               className={`text-[10px] tracking-[0.2em] uppercase ${
-                isFinale ? 'font-semibold text-[#C9912E]' : theme.ui.accent
+                isFinaleStyled ? 'font-semibold text-[#C9912E]' : theme.ui.accent
               }`}
             >
-              {isFinale ? '终章收官 · FINALE' : (level.subtitle ?? level.id)}
+              {eyebrowText}
             </p>
             <h2 className={`mt-0.5 text-xl leading-tight font-semibold ${theme.ui.textPrimary}`}>
-              {level.name} · {isFinale ? '圆满' : '通关'}
+              {level.name} · {isGrandFinaleLevel ? '圆满' : '通关'}
             </h2>
             {!hasNextLevel && (
               <p className={`mt-0.5 text-[11px] font-medium ${theme.ui.accent}`}>
@@ -173,8 +216,22 @@ export function WinModal({
           </div>
         )}
 
-        {/* Dedicated Finale Closing Summary & Zen Epilogue */}
-        {isFinale && (
+        {/* Finale Act 1 & Act 2 Pagoda Tier Lit Feedback */}
+        {isFinaleActBanner && (
+          <div
+            data-testid="win-finale-act-banner"
+            className="mt-2.5 flex items-center gap-2 rounded-xl border border-[#D9A74A]/40 bg-[#E6A938]/12 px-3.5 py-2 text-left text-xs font-medium text-[#B87D1E]"
+          >
+            <span
+              aria-hidden="true"
+              className="h-2 w-2 shrink-0 rounded-full bg-[#E6A938] shadow-[0_0_6px_#E6A938]"
+            />
+            <span>{isFinaleActBanner}</span>
+          </div>
+        )}
+
+        {/* Dedicated Grand Finale (Act 3) Closing Summary & Zen Epilogue */}
+        {isGrandFinaleLevel && (
           <div
             data-testid="win-finale-epilogue"
             className="mt-2.5 rounded-xl border border-[#D9A74A]/35 bg-[#E6A938]/10 px-3.5 py-2.5 text-left"
@@ -231,14 +288,14 @@ export function WinModal({
               type="button"
               onClick={onNextLevel}
               className={`${
-                nextLevelIsFinale ? 'flex-[1.8]' : 'flex-[1.35]'
+                highlightNextBtn ? 'flex-[1.8]' : 'flex-[1.35]'
               } cursor-pointer touch-manipulation rounded-xl px-4 py-2.5 text-sm font-semibold shadow-xs transition active:scale-95 ${
-                nextLevelIsFinale
+                highlightNextBtn
                   ? 'bg-gradient-to-r from-[#C8842B] to-[#D9A74A] text-[#FFFDF8]'
                   : theme.ui.primaryBtn
               }`}
             >
-              {nextLevelIsFinale ? '开启终章 · 万象归禅' : '下一关'}
+              {nextCtaLabel}
             </button>
           ) : (
             onOpenLevelSelect && (

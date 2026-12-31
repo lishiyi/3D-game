@@ -16,7 +16,8 @@ const SKY_FRAGMENT_SHADER =
 /**
  * Full-screen procedural ukiyo-e washi paper backdrop with subtle vignette,
  * theme-reactive celestial disc (sun/sunset/moon), azimuth-parallax distant ink mountains,
- * and L26 grand-finale eclipse-starlight -> gilded-dawn celestial transition (frozen in ?testMode=1).
+ * and Grand Finale (Act 3 / isGrandFinale) eclipse-starlight -> gilded-dawn celestial transition
+ * (frozen in ?testMode=1).
  */
 export function WashiSkyBackdrop({
   theme,

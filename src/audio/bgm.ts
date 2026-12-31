@@ -46,12 +46,12 @@ export const BGM_FILTER_TIME_CONSTANT = 0.25;
 
 /**
  * Pure level-to-movement mapping:
- * - level01–level10 -> 'guqin'
- * - level11–level25 -> 'shakuhachi'
- * - level26         -> 'finale'
+ * - level01–level10             -> 'guqin'
+ * - level11–level25             -> 'shakuhachi'
+ * - level26a / level26b / level26 -> 'finale'
  */
 export function getBgmTrackForLevel(levelId: string): BgmTrackId {
-  const match = /^level(\d+)$/i.exec(levelId.trim());
+  const match = /^level(\d+)[a-z]*$/i.exec(levelId.trim());
   if (!match) return 'guqin';
   const num = Number.parseInt(match[1]!, 10);
   if (!Number.isFinite(num) || num <= 10) return 'guqin';

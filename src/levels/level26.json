@@ -7,6 +7,7 @@
   "parMoves": 10,
   "initialCameraPreset": "iso-se",
   "isFinale": true,
+  "finaleAct": 3,
   "tiles": [
     { "pos": [0, 0, 0], "type": "solid" },
     { "pos": [0, 1, 0], "type": "solid" },

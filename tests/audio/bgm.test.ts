@@ -198,7 +198,7 @@ function flushMicrotasks(): Promise<void> {
 }
 
 describe('Three-movement Guqin / Shakuhachi BGM engine', () => {
-  it('maps L01-L10 -> guqin, L11-L25 -> shakuhachi, and L26 -> finale', () => {
+  it('maps L01-L10 -> guqin, L11-L25 -> shakuhachi, and L26a/L26b/L26 -> finale', () => {
     for (let i = 1; i <= 10; i += 1) {
       const id = `level${String(i).padStart(2, '0')}`;
       expect(getBgmTrackForLevel(id)).toBe('guqin');
@@ -207,12 +207,59 @@ describe('Three-movement Guqin / Shakuhachi BGM engine', () => {
       const id = `level${String(i).padStart(2, '0')}`;
       expect(getBgmTrackForLevel(id)).toBe('shakuhachi');
     }
+    expect(getBgmTrackForLevel('level26a')).toBe('finale');
+    expect(getBgmTrackForLevel('level26b')).toBe('finale');
     expect(getBgmTrackForLevel('level26')).toBe('finale');
     expect(getBgmTrackForLevel('custom')).toBe('guqin');
 
     expect(BGM_TRACK_URLS.guqin).toBe('./audio/bgm-guqin.m4a');
     expect(BGM_TRACK_URLS.shakuhachi).toBe('./audio/bgm-shakuhachi.m4a');
     expect(BGM_TRACK_URLS.finale).toBe('./audio/bgm-finale.m4a');
+  });
+
+  it('transitions seamlessly across level26a -> level26b -> level26 without refetching finale audio', async () => {
+    const { MockAudioContext } = createMockWebAudio();
+    const fakeWin = {
+      location: { search: '' },
+      localStorage: createMemoryStorage(),
+      AudioContext: MockAudioContext,
+    } as unknown as Window & typeof globalThis;
+
+    const sharedMgr = createSharedAudioContextManager({ getWindow: () => fakeWin });
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => new ArrayBuffer(16),
+    })) as unknown as typeof fetch;
+
+    const bgm = createBgmController({
+      contextManager: sharedMgr,
+      getWindow: () => fakeWin,
+      fetchImpl: fetchMock,
+      fadeOutSec: 0,
+      crossfadePauseMs: 0,
+      fadeInSec: 0.1,
+    });
+
+    sharedMgr.unlock();
+    bgm.setLevel('level26a');
+    bgm.onAudioUnlocked();
+    await flushMicrotasks();
+
+    expect(bgm.getActiveTrack()).toBe('finale');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    bgm.setLevel('level26b');
+    await flushMicrotasks();
+    expect(bgm.getActiveTrack()).toBe('finale');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    bgm.setLevel('level26');
+    await flushMicrotasks();
+    expect(bgm.getActiveTrack()).toBe('finale');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    bgm.dispose();
   });
 
   it('reuses a single shared AudioContext between pentatonic SFX and BGM', async () => {

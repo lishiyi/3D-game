@@ -128,15 +128,59 @@ export function LevelDrawerModal({
                     {chapter.title}
                   </span>
                   {chapter.isFinaleChapter && (
-                    <span className="ml-auto rounded-full border border-[#D9A74A]/55 bg-[#E6A938]/15 px-1.5 py-0.5 text-[9px] font-semibold tracking-wider text-[#C9912E]">
-                      终章压轴
-                    </span>
+                    <div
+                      data-testid="finale-pagoda-lanterns"
+                      aria-label="终章三层禅塔点亮进度"
+                      className="ml-auto flex items-center gap-1.5"
+                    >
+                      {chapterLevels.map((fLvl, fIdx) => {
+                        const tierName = fIdx === 0 ? '底' : fIdx === 1 ? '中' : '顶';
+                        const lit =
+                          (completedStars[fLvl.id] ?? 0) > 0 || bestMoves[fLvl.id] !== undefined;
+                        return (
+                          <span
+                            key={fLvl.id}
+                            data-testid={`finale-lantern-${fLvl.id}`}
+                            data-lit={lit ? 'true' : 'false'}
+                            title={`终章·${fIdx === 0 ? '一' : fIdx === 1 ? '二' : '三'}（${tierName}层）${lit ? '已点亮' : '待点亮'}`}
+                            className={`inline-flex items-center gap-0.5 rounded-full border px-1.5 py-0.5 text-[9px] font-semibold ${
+                              lit
+                                ? 'border-[#D9A74A]/80 bg-[#E6A938]/25 text-[#B87D1E]'
+                                : 'border-[#D9A74A]/35 bg-[#E6A938]/8 text-[#C9912E]/65'
+                            }`}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className={`h-1.5 w-1.5 rounded-full ${
+                                lit ? 'bg-[#E6A938] shadow-[0_0_5px_#E6A938]' : 'bg-[#C9912E]/35'
+                              }`}
+                            />
+                            <span>{tierName}</span>
+                          </span>
+                        );
+                      })}
+                    </div>
                   )}
                 </div>
                 <div className="space-y-1.5">
                   {chapterLevels.map((lvl, localIdx) => {
                     const globalIdx = chapter.startIdx + localIdx;
-                    const levelNum = String(globalIdx + 1).padStart(2, '0');
+                    const levelNum =
+                      lvl.finaleAct === 1
+                        ? '终章·一'
+                        : lvl.finaleAct === 2
+                          ? '终章·二'
+                          : lvl.finaleAct === 3
+                            ? '终章·三'
+                            : String(globalIdx + 1).padStart(2, '0');
+                    const finaleBadgeText =
+                      lvl.finaleAct === 1
+                        ? '✦ 底层'
+                        : lvl.finaleAct === 2
+                          ? '✦ 中层'
+                          : lvl.finaleAct === 3
+                            ? '✦ 顶层'
+                            : '✦ 终章';
                     const earned = completedStars[lvl.id] ?? 0;
                     const lvlBest = bestMoves[lvl.id];
                     const active = lvl.id === level.id;
@@ -171,7 +215,7 @@ export function LevelDrawerModal({
                                 data-testid="drawer-finale-badge"
                                 className="rounded-full bg-[#D9A74A]/22 px-1.5 py-0.5 text-[10px] font-semibold text-[#B87D1E]"
                               >
-                                ✦ 终章
+                                {finaleBadgeText}
                               </span>
                             )}
                           </div>

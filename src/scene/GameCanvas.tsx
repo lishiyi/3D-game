@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, type MutableRefObject } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
+import { isGrandFinale } from '../core/types';
 import { isTestModeUrl } from '../store/persistence';
 import {
   animationClock,
@@ -39,6 +40,9 @@ const LazyAtmosphereParticles = lazy(() =>
 );
 const LazyWashiSkyBackdrop = lazy(() =>
   import('./WashiSkyBackdrop').then((m) => ({ default: m.WashiSkyBackdrop })),
+);
+const LazyFinaleBeamPillar = lazy(() =>
+  import('./FinaleBeamPillar').then((m) => ({ default: m.FinaleBeamPillar })),
 );
 
 function needsDebugBridge(): boolean {
@@ -344,7 +348,7 @@ function CameraRig({
     if (coverOrbitActiveRef.current && !deterministicMode) {
       targetAzimuthRef.current += clampedDelta * COVER_ORBIT_RAD_PER_SEC;
     } else if (winOrbitActiveRef.current && !deterministicMode) {
-      if (level.isFinale) {
+      if (isGrandFinale(level)) {
         targetAzimuthRef.current += clampedDelta * FINALE_WIN_ORBIT_RAD_PER_SEC;
         targetPolarRef.current += (FINALE_WIN_POLAR_ANGLE - targetPolarRef.current) * Math.min(1, clampedDelta * 1.4);
       } else {
@@ -631,7 +635,8 @@ export function GameCanvas() {
   const cameraActiveRef = useRef(false);
   const deterministicMode = useGameStore((s) => s.deterministicMode);
   const themeId = useGameStore((s) => s.theme);
-  const isFinale = useGameStore((s) => Boolean(s.level.isFinale));
+  const isFinaleAct = useGameStore((s) => Boolean(s.level.isFinale));
+  const isGrandFinaleLevel = useGameStore((s) => isGrandFinale(s.level));
   const isWon = useGameStore((s) => s.state.isWon);
   const setSceneMounted = useGameStore((s) => s.setSceneMounted);
   const clearSelections = useGameStore((s) => s.clearSelections);
@@ -723,7 +728,7 @@ export function GameCanvas() {
             theme={theme}
             cameraAzimuthRef={cameraAzimuthRef}
             deterministicMode={deterministicMode}
-            isFinale={isFinale}
+            isFinale={isGrandFinaleLevel}
             isWon={isWon}
           />
           <ShadowSync />
@@ -763,6 +768,7 @@ export function GameCanvas() {
           <LazyDioramaBoard />
           <LazyInteractiveLayer />
           <LazyBeamRenderer />
+          {isFinaleAct && !isGrandFinaleLevel && <LazyFinaleBeamPillar />}
           <LazyAtmosphereParticles />
           <LazyPlayerAvatar />
           <ShadowSync />

@@ -69,8 +69,10 @@ export interface LevelDefinition {
   expectedMinMoves: number;
   parMoves: number;
   initialCameraPreset?: CameraPreset;
-  /** Optional grand-finale presentation flag (strictly ignored by pure core rules). */
+  /** Optional finale chapter membership flag (strictly ignored by pure core rules). */
   isFinale?: boolean;
+  /** Optional finale trilogy act number: 1 (底层), 2 (中层), 3 (顶层 / grand finale). */
+  finaleAct?: 1 | 2 | 3;
   tiles: LevelTile[];
   emitters: EmitterDef[];
   prisms: PrismDef[];
@@ -80,6 +82,15 @@ export interface LevelDefinition {
   playerStart: Coord3D;
   goal: Coord3D;
   decorations?: DecorationDef[];
+}
+
+/**
+ * Pure helper distinguishing the grand finale summit (Act 3, or legacy isFinale without finaleAct)
+ * from Finale Acts 1 & 2, so bronze-bowl SFX, eclipse-to-dawn backdrop, celebration gold dust,
+ * and closing epilogue fire strictly on Act 3.
+ */
+export function isGrandFinale(level: Pick<LevelDefinition, 'isFinale' | 'finaleAct'>): boolean {
+  return level.finaleAct === 3 || Boolean(level.isFinale && level.finaleAct === undefined);
 }
 
 export interface BlockState {

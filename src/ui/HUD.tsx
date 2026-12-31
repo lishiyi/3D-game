@@ -257,7 +257,13 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
             >
               <div className="flex items-baseline gap-1.5">
                 <span className={`text-[11px] font-semibold tracking-wider uppercase ${theme.ui.accent}`}>
-                  {level.id.replace('level', 'L')}
+                  {level.finaleAct === 1
+                    ? '终章·一'
+                    : level.finaleAct === 2
+                      ? '终章·二'
+                      : level.finaleAct === 3
+                        ? '终章·三'
+                        : level.id.replace('level', 'L')}
                 </span>
                 <h1 className={`text-[15px] font-semibold tracking-tight ${theme.ui.textPrimary}`}>
                   {level.name}
@@ -596,6 +602,7 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
           isOptimal={winIsOptimal}
           themeId={themeId}
           hasNextLevel={hasNextLevel}
+          nextLevel={nextLevel}
           nextLevelIsFinale={Boolean(nextLevel?.isFinale)}
           totalEarnedStars={totalEarnedStars}
           clearedCount={clearedCount}

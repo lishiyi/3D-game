@@ -17,6 +17,7 @@ import {
 } from '../core/pathfinding';
 import { canonicalStateKey, computeStateHash, solveFromState } from '../core/solver';
 import {
+  isGrandFinale,
   REJECT_MESSAGES,
   type CameraPreset,
   type Coord3D,
@@ -725,7 +726,7 @@ function runRotatableInteraction(
     triggerActionSfx(level, world, res.world, animKind, liftAnims, blockAnims);
   }
   if (newlyWon && !anim.activeAnimation) {
-    if (level.isFinale) playFinaleWin();
+    if (isGrandFinale(level)) playFinaleWin();
     else playWin();
   }
 
@@ -994,7 +995,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const { activeAnimation, level } = get();
     if (!activeAnimation || activeAnimation.id !== animId) return;
     if (activeAnimation.pendingWinSfx) {
-      if (level.isFinale) playFinaleWin();
+      if (isGrandFinale(level)) playFinaleWin();
       else playWin();
     }
     set({ activeAnimation: null, visualPhase: 'idle', isIdle: true });
@@ -1185,7 +1186,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       pendingWinSfx: newlyWon,
     });
     if (newlyWon && !anim.activeAnimation) {
-      if (level.isFinale) playFinaleWin();
+      if (isGrandFinale(level)) playFinaleWin();
       else playWin();
     }
 
@@ -1364,7 +1365,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       triggerActionSfx(level, world, res.world, 'pushBlock', liftAnims, blockAnims);
     }
     if (newlyWon && !anim.activeAnimation) {
-      if (level.isFinale) playFinaleWin();
+      if (isGrandFinale(level)) playFinaleWin();
       else playWin();
     }
 

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { isGrandFinale } from '../core/types';
 import { useGameStore } from '../store/useGameStore';
 import { hashInt } from './proceduralMaterials';
 import { NOOP_RAYCAST } from './sceneUtils';
@@ -83,12 +84,12 @@ function getThemePalette(themeId: ThemeId, finaleCelebration: boolean): readonly
  */
 export function AtmosphereParticles() {
   const gridSize = useGameStore((s) => s.level.gridSize);
-  const isFinale = useGameStore((s) => Boolean(s.level.isFinale));
+  const isGrandFinaleLevel = useGameStore((s) => isGrandFinale(s.level));
   const isWon = useGameStore((s) => s.state.isWon);
   const deterministicMode = useGameStore((s) => s.deterministicMode);
   const themeId = useGameStore((s) => s.theme);
 
-  const finaleCelebration = isFinale && isWon && !deterministicMode;
+  const finaleCelebration = isGrandFinaleLevel && isWon && !deterministicMode;
   const [gx, gy, gz] = gridSize;
   const centerX = (gx - 1) / 2;
   const centerZ = (gz - 1) / 2;
