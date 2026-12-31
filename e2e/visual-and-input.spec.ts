@@ -325,7 +325,7 @@ async function runDeterministicLevelSweep(
   expect(errors).toEqual([]);
 }
 
-test('Case 1A: deterministic screenshots (L01-L20 initial, active & won) with pixel validation', async ({
+test('Case 1A: deterministic screenshots (L01-L14 initial, active & won) with pixel validation', async ({
   page,
 }) => {
   test.setTimeout(240_000);
@@ -344,20 +344,20 @@ test('Case 1A: deterministic screenshots (L01-L20 initial, active & won) with pi
     { id: 'level12', preset: 'iso-se', expectedMoves: 5 },
     { id: 'level13', preset: 'iso-se', expectedMoves: 4 },
     { id: 'level14', preset: 'iso-se', expectedMoves: 5 },
+  ]);
+});
+
+test('Case 1B: deterministic screenshots (L15-L28 initial, active & won) with pixel validation', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  await runDeterministicLevelSweep(page, [
     { id: 'level15', preset: 'iso-se', expectedMoves: 5 },
     { id: 'level16', preset: 'iso-se', expectedMoves: 5 },
     { id: 'level17', preset: 'iso-se', expectedMoves: 7 },
     { id: 'level18', preset: 'iso-se', expectedMoves: 6 },
     { id: 'level19', preset: 'iso-se', expectedMoves: 3 },
     { id: 'level20', preset: 'iso-se', expectedMoves: 4 },
-  ]);
-});
-
-test('Case 1B: deterministic screenshots (L21-LEc trilogy initial, active & won) + L31-LEc 390x844 anti-clipping', async ({
-  page,
-}) => {
-  test.setTimeout(240_000);
-  await runDeterministicLevelSweep(page, [
     { id: 'level21', preset: 'iso-se', expectedMoves: 5 },
     { id: 'level22', preset: 'iso-se', expectedMoves: 5 },
     { id: 'level23', preset: 'iso-se', expectedMoves: 6 },
@@ -366,6 +366,14 @@ test('Case 1B: deterministic screenshots (L21-LEc trilogy initial, active & won)
     { id: 'level26', preset: 'iso-se', expectedMoves: 5 },
     { id: 'level27', preset: 'iso-se', expectedMoves: 5 },
     { id: 'level28', preset: 'iso-se', expectedMoves: 7 },
+  ]);
+});
+
+test('Case 1C: deterministic screenshots (L29-LEc trilogy initial, active & won) + L31-LEc 390x844 anti-clipping', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  await runDeterministicLevelSweep(page, [
     { id: 'level29', preset: 'iso-se', expectedMoves: 6 },
     { id: 'level30', preset: 'iso-se', expectedMoves: 8 },
     { id: 'level31', preset: 'iso-se', expectedMoves: 4, verifyPortraitBounds: true },
