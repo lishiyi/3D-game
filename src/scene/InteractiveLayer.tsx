@@ -46,19 +46,19 @@ const LazyInkstoneBlockMesh = lazy(() =>
 
 const EMITTER_BASE_GEOM = getChamferedCylinderGeometry(0.37, 0.43, 0.26, 12, 0.022);
 const EMITTER_COLLAR_GEOM = getChamferedCylinderGeometry(0.35, 0.37, 0.05, 12, 0.01);
-const EMITTER_BODY_GEOM = getRoundedBoxGeometry(0.56, 0.46, 0.56, 0.095, 2, 0.075);
+const EMITTER_BODY_GEOM = getRoundedBoxGeometry(0.56, 0.46, 0.56, 0.095, 1, 0.075);
 const EMITTER_EAVES_GEOM = getChamferedCylinderGeometry(0.34, 0.44, 0.095, 8, 0.016);
-const EMITTER_BEZEL_GEOM = getRoundedBoxGeometry(0.068, 0.4, 0.4, 0.032, 2);
+const EMITTER_BEZEL_GEOM = getRoundedBoxGeometry(0.068, 0.4, 0.4, 0.032, 1);
 
-const PRISM_BASE_GEOM = getChamferedCylinderGeometry(0.41, 0.44, 0.12, 24, 0.018);
-const PRISM_INNER_BASE_GEOM = getChamferedCylinderGeometry(0.34, 0.37, 0.04, 24, 0.008);
-const PRISM_BACKPLATE_GEOM = getRoundedBoxGeometry(0.76, 0.64, 0.14, 0.042, 2);
+const PRISM_BASE_GEOM = getChamferedCylinderGeometry(0.41, 0.44, 0.12, 20, 0.018);
+const PRISM_INNER_BASE_GEOM = getChamferedCylinderGeometry(0.34, 0.37, 0.04, 20, 0.008);
+const PRISM_BACKPLATE_GEOM = getRoundedBoxGeometry(0.76, 0.64, 0.14, 0.042, 1);
 const PRISM_TOP_MOLD_GEOM = getRoundedBoxGeometry(0.79, 0.054, 0.3, 0.018, 1);
 const PRISM_BOT_MOLD_GEOM = getRoundedBoxGeometry(0.77, 0.038, 0.27, 0.014, 1);
 const PRISM_SPINE_GEOM = getRoundedBoxGeometry(0.12, 0.56, 0.044, 0.014, 1);
-const PRISM_POST_GEOM = getChamferedCylinderGeometry(0.019, 0.019, 0.64, 10, 0.004);
+const PRISM_POST_GEOM = getChamferedCylinderGeometry(0.019, 0.019, 0.64, 8, 0.004);
 const PRISM_CORE_SLAB_GEOM = getRoundedBoxGeometry(0.62, 0.52, 0.062, 0.02, 1);
-const PRISM_SHELL_SLAB_GEOM = getRoundedBoxGeometry(0.72, 0.6, 0.125, 0.032, 2);
+const PRISM_SHELL_SLAB_GEOM = getRoundedBoxGeometry(0.72, 0.6, 0.125, 0.032, 1);
 const PRISM_TICK_N_GEOM = getRoundedBoxGeometry(0.12, 0.042, 0.082, 0.014, 1);
 const PRISM_TICK_E_GEOM = getRoundedBoxGeometry(0.082, 0.042, 0.12, 0.014, 1);
 

@@ -29,15 +29,15 @@ import { useLongPressPreview } from './useLongPressPreview';
 
 const SPLITTER_BASE_GEOM = getChamferedCylinderGeometry(0.42, 0.45, 0.12, 6, 0.018);
 const SPLITTER_INNER_BASE_GEOM = getChamferedCylinderGeometry(0.35, 0.38, 0.04, 6, 0.008);
-const SPLITTER_BACKPLATE_GEOM = getRoundedBoxGeometry(0.72, 0.66, 0.12, 0.04, 2);
+const SPLITTER_BACKPLATE_GEOM = getRoundedBoxGeometry(0.72, 0.66, 0.12, 0.04, 1);
 const SPLITTER_CROWN_BAR_GEOM = getRoundedBoxGeometry(0.78, 0.068, 0.17, 0.024, 1);
 const SPLITTER_CROWN_STEM_GEOM = getRoundedBoxGeometry(0.17, 0.068, 0.4, 0.024, 1);
 const SPLITTER_INLAY_BAR_GEOM = getRoundedBoxGeometry(0.68, 0.022, 0.082, 0.009, 1);
 const SPLITTER_INLAY_STEM_GEOM = getRoundedBoxGeometry(0.082, 0.022, 0.34, 0.009, 1);
-const SPLITTER_POST_GEOM = getChamferedCylinderGeometry(0.018, 0.018, 0.68, 10, 0.004);
+const SPLITTER_POST_GEOM = getChamferedCylinderGeometry(0.018, 0.018, 0.68, 8, 0.004);
 const SPLITTER_LOWER_MOLD_GEOM = getRoundedBoxGeometry(0.66, 0.032, 0.12, 0.012, 1);
 const SPLITTER_WING_CORE_GEOM = getRoundedBoxGeometry(0.38, 0.56, 0.058, 0.018, 1);
-const SPLITTER_WING_SHELL_GEOM = getRoundedBoxGeometry(0.48, 0.64, 0.105, 0.028, 2);
+const SPLITTER_WING_SHELL_GEOM = getRoundedBoxGeometry(0.48, 0.64, 0.105, 0.028, 1);
 const SPLITTER_TICK_N_GEOM = getRoundedBoxGeometry(0.22, 0.055, 0.11, 0.018, 1);
 const SPLITTER_TICK_EW_GEOM = getRoundedBoxGeometry(0.1, 0.05, 0.16, 0.016, 1);
 
@@ -47,9 +47,9 @@ const LIFT_GOLD_BAND1_GEOM = getRoundedBoxGeometry(0.96, 0.034, 0.96, 0.1, 1, 0.
 const LIFT_GOLD_BAND2_GEOM = getRoundedBoxGeometry(0.965, 0.028, 0.965, 0.1, 1, 0.012);
 const LIFT_COLLAR_GEOM = getRoundedBoxGeometry(0.96, 0.058, 0.96, 0.1, 1, 0.022);
 const LIFT_SENSOR_GEOM = getRoundedBoxGeometry(0.14, 0.044, 0.14, 0.04, 1, 0.018);
-const LIFT_DAIS_SKIRT_GEOM = getRoundedBoxGeometry(0.95, 0.11, 0.95, 0.105, 2, 0.042);
-const LIFT_DAIS_FRAME_GEOM = getRoundedBoxGeometry(0.88, 0.06, 0.88, 0.095, 2, 0.024);
-const LIFT_DAIS_TOP_GEOM = getRoundedBoxGeometry(0.74, 0.04, 0.74, 0.085, 2, 0.018);
+const LIFT_DAIS_SKIRT_GEOM = getRoundedBoxGeometry(0.95, 0.11, 0.95, 0.105, 1, 0.042);
+const LIFT_DAIS_FRAME_GEOM = getRoundedBoxGeometry(0.88, 0.06, 0.88, 0.095, 1, 0.024);
+const LIFT_DAIS_TOP_GEOM = getRoundedBoxGeometry(0.74, 0.04, 0.74, 0.085, 1, 0.018);
 
 let cachedFlutedPillarTex: PbrTextureSet | null = null;
 function getFlutedPillarTextureSet(): PbrTextureSet | null {

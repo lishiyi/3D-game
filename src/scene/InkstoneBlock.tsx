@@ -25,14 +25,14 @@ import type { SceneTheme } from './themes';
 
 const INKSTONE_BODY_GEOM = getRoundedBoxGeometry(0.84, 0.84, 0.84, 0.115, 2, 0.1);
 const MIRROR_BODY_GEOM = getRoundedBoxGeometry(0.84, 0.68, 0.84, 0.115, 2, 0.095);
-const INKSTONE_CROWN_GEOM = getRoundedBoxGeometry(0.72, 0.056, 0.72, 0.105, 2, 0.024);
+const INKSTONE_CROWN_GEOM = getRoundedBoxGeometry(0.72, 0.056, 0.72, 0.105, 1, 0.024);
 const INKSTONE_SEAL_GEOM = getRoundedBoxGeometry(0.32, 0.018, 0.32, 0.045, 1, 0.008);
-const MIRROR_CROWN_GEOM = getRoundedBoxGeometry(0.76, 0.054, 0.76, 0.105, 2, 0.022);
+const MIRROR_CROWN_GEOM = getRoundedBoxGeometry(0.76, 0.054, 0.76, 0.105, 1, 0.022);
 const MIRROR_CHANNEL_GEOM = getRoundedBoxGeometry(1.06, 0.042, 0.22, 0.032, 1, 0.016);
 const MIRROR_TOP_RAIL_GEOM = getRoundedBoxGeometry(1.04, 0.038, 0.15, 0.024, 1, 0.015);
 const MIRROR_SIDE_RAIL_GEOM = getRoundedBoxGeometry(0.048, 0.82, 0.155, 0.02, 1);
-const MIRROR_CORE_GEOM = getRoundedBoxGeometry(0.98, 0.7, 0.095, 0.032, 2);
-const MIRROR_SHEEN_GEOM = getRoundedBoxGeometry(1.0, 0.73, 0.145, 0.038, 2);
+const MIRROR_CORE_GEOM = getRoundedBoxGeometry(0.98, 0.7, 0.095, 0.032, 1);
+const MIRROR_SHEEN_GEOM = getRoundedBoxGeometry(1.0, 0.73, 0.145, 0.038, 1);
 const MIRROR_SPINE_GEOM = getRoundedBoxGeometry(0.96, 0.024, 0.072, 0.012, 1);
 const CORNER_ROD_INK_GEOM = getChamferedCylinderGeometry(0.028, 0.028, 0.76, 10, 0.008);
 const CORNER_ROD_MIRROR_GEOM = getChamferedCylinderGeometry(0.028, 0.028, 0.6, 10, 0.008);

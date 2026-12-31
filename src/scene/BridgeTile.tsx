@@ -12,16 +12,16 @@ import {
 import { NOOP_RAYCAST, pointerGesture } from './sceneUtils';
 import type { SceneTheme } from './themes';
 
-const BRIDGE_DECK_GEOM = getRoundedBoxGeometry(0.92, 0.24, 0.92, 0.115, 2, 0.058);
+const BRIDGE_DECK_GEOM = getRoundedBoxGeometry(0.92, 0.24, 0.92, 0.115, 1, 0.058);
 const BRIDGE_COLLAR_GEOM = getRoundedBoxGeometry(0.955, 0.056, 0.955, 0.115, 1, 0.022);
 const BRIDGE_GHOST_GEOM = getRoundedBoxGeometry(0.88, 0.2, 0.88, 0.1, 1, 0.05);
-const BRIDGE_PILLAR_GEOM = getChamferedCylinderGeometry(0.044, 0.058, 0.88, 12, 0.01);
-const BRIDGE_BASE_RING_GEOM = getChamferedCylinderGeometry(0.068, 0.08, 0.06, 12, 0.012);
+const BRIDGE_PILLAR_GEOM = getChamferedCylinderGeometry(0.044, 0.058, 0.88, 10, 0.01);
+const BRIDGE_BASE_RING_GEOM = getChamferedCylinderGeometry(0.068, 0.08, 0.06, 10, 0.012);
 const CORNER_ARM_X_GEOM = getRoundedBoxGeometry(0.28, 0.044, 0.046, 0.019, 1);
 const CORNER_ARM_Z_GEOM = getRoundedBoxGeometry(0.046, 0.044, 0.28, 0.019, 1);
-const VINE_BUD_GEOM = new THREE.SphereGeometry(0.056, 12, 10);
+const VINE_BUD_GEOM = new THREE.SphereGeometry(0.056, 10, 8);
 const SHADOW_FINIAL_GEOM = getChamferedCylinderGeometry(0.036, 0.056, 0.082, 8, 0.014);
-const LEAF_TENDRIL_GEOM = new THREE.SphereGeometry(0.044, 10, 8);
+const LEAF_TENDRIL_GEOM = new THREE.SphereGeometry(0.044, 8, 6);
 
 const CORNER_SLOTS: Array<{ x: number; z: number; sx: number; sz: number; inwardRotY: number }> = [
   { x: -0.405, z: -0.405, sx: -1, sz: -1, inwardRotY: Math.PI / 4 },

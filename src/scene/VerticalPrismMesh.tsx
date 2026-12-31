@@ -33,17 +33,17 @@ const VP_POST_GEOM = getChamferedCylinderGeometry(0.024, 0.024, 0.72, 10, 0.005)
 const VP_FRONT_RAIL_GEOM = getRoundedBoxGeometry(0.7, 0.042, 0.062, 0.016, 1);
 const VP_UP_BACK_GEOM = getRoundedBoxGeometry(0.54, 0.64, 0.062, 0.022, 1);
 const VP_UP_CORE_GEOM = getRoundedBoxGeometry(0.48, 0.56, 0.046, 0.016, 1);
-const VP_UP_SHELL_GEOM = getRoundedBoxGeometry(0.54, 0.62, 0.092, 0.028, 2);
+const VP_UP_SHELL_GEOM = getRoundedBoxGeometry(0.54, 0.62, 0.092, 0.028, 1);
 const VP_UP_BEZEL_GEOM = getRoundedBoxGeometry(0.56, 0.038, 0.096, 0.014, 1);
 const VP_TICK_GEOM = getRoundedBoxGeometry(0.24, 0.06, 0.1, 0.018, 1);
 
 const VP_OCT_SEG_GEOM = getRoundedBoxGeometry(OCTAGON_SIDE_LEN, 0.095, 0.078, 0.024, 1);
 const VP_CANOPY_GEOM = getChamferedCylinderGeometry(0.24, 0.47, 0.14, 12, 0.022);
 const VP_DOWN_REAR_GEOM = getRoundedBoxGeometry(0.58, 0.66, 0.088, 0.03, 1);
-const VP_DOWN_STRUT_GEOM = getChamferedCylinderGeometry(0.024, 0.024, 0.68, 10, 0.005);
+const VP_DOWN_STRUT_GEOM = getChamferedCylinderGeometry(0.024, 0.024, 0.68, 8, 0.005);
 const VP_DOWN_BACK_GEOM = getRoundedBoxGeometry(0.52, 0.6, 0.062, 0.022, 1);
 const VP_DOWN_CORE_GEOM = getRoundedBoxGeometry(0.46, 0.52, 0.046, 0.016, 1);
-const VP_DOWN_SHELL_GEOM = getRoundedBoxGeometry(0.52, 0.58, 0.092, 0.028, 2);
+const VP_DOWN_SHELL_GEOM = getRoundedBoxGeometry(0.52, 0.58, 0.092, 0.028, 1);
 const VP_DOWN_BEZEL_GEOM = getRoundedBoxGeometry(0.54, 0.038, 0.092, 0.014, 1);
 
 /**

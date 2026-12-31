@@ -26,17 +26,17 @@ import {
 import { getRoundedBoxGeometry } from './roundedGeometries';
 import { getSceneTheme, type SceneTheme } from './themes';
 
-const SOLID_SAND_COLLAR_GEOM = getRoundedBoxGeometry(1.05, 0.024, 1.05, 0.14, 1, 0.01);
+const SOLID_SAND_COLLAR_GEOM = new THREE.CylinderGeometry(0.55, 0.59, 0.024, 8);
 const SOLID_BODY_GEOM = getRoundedBoxGeometry(0.94, 0.916, 0.94, 0.095, 1, 0.055);
 const SOLID_REVEAL_GEOM = new THREE.BoxGeometry(0.91, 0.022, 0.91);
-const SOLID_CAP_GEOM = getRoundedBoxGeometry(0.978, 0.084, 0.978, 0.095, 2, 0.036);
+const SOLID_CAP_GEOM = getRoundedBoxGeometry(0.978, 0.084, 0.978, 0.095, 1, 0.036);
 
-const STAIR_SAND_COLLAR_GEOM = getRoundedBoxGeometry(1.04, 0.022, 1.04, 0.13, 1, 0.01);
+const STAIR_SAND_COLLAR_GEOM = new THREE.CylinderGeometry(0.54, 0.58, 0.022, 8);
 const STAIR_STEP1_GEOM = getRoundedBoxGeometry(1 / 3 + 0.012, 1 / 3, 0.88, 0.055, 1, 0.034);
 const STAIR_STEP2_GEOM = getRoundedBoxGeometry(1 / 3 + 0.012, 2 / 3, 0.88, 0.055, 1, 0.034);
 const STAIR_STEP3_GEOM = getRoundedBoxGeometry(1 / 3, 1.0, 0.88, 0.055, 1, 0.034);
-const STAIR_NOSING_GEOM = getRoundedBoxGeometry(0.044, 0.014, 0.83, 0.012, 1, 0.006);
-const STAIR_RISER_GEOM = getRoundedBoxGeometry(0.012, 1 / 3 - 0.026, 0.82, 0.005, 1);
+const STAIR_NOSING_GEOM = new THREE.BoxGeometry(0.042, 0.012, 0.82);
+const STAIR_RISER_GEOM = new THREE.BoxGeometry(0.01, 1 / 3 - 0.024, 0.82);
 
 const LazyFloatingBasaltPedestal = lazy(() =>
   import('./BonsaiGarden').then((m) => ({ default: m.FloatingBasaltPedestal })),
@@ -227,6 +227,7 @@ function SolidBlockTile({
         <mesh
           geometry={SOLID_SAND_COLLAR_GEOM}
           position={[0, 0.036, 0]}
+          rotation={[0, Math.PI / 8, 0]}
           receiveShadow
           raycast={NOOP_RAYCAST}
         >
@@ -302,6 +303,7 @@ function TerracottaStairTile({
         <mesh
           geometry={STAIR_SAND_COLLAR_GEOM}
           position={[0, 0.036, 0]}
+          rotation={[0, Math.PI / 8, 0]}
           receiveShadow
           raycast={NOOP_RAYCAST}
         >
