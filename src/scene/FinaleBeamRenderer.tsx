@@ -96,7 +96,7 @@ interface FinaleTierBeamLayerProps {
 /**
  * Renders one tier's genuine `deriveWorld()` optical beams (horizontal + 3D vertical columns),
  * 4-fold rotational kaleidoscope copies (unfolding smoothly during `bloom`), and top-down
- * vertical light well ring nodes (`level26b`: 2 wells, `level26`: 3 wells).
+ * vertical light well ring nodes (`levelEb`: 2 wells, `levelEc`: 3 wells).
  */
 export function FinaleTierBeamLayer({
   tier,

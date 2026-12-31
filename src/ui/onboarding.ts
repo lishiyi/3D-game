@@ -27,14 +27,14 @@ export interface OnboardingGuideInput {
   dismissedOnboarding: Record<string, true>;
 }
 
-export type MechanicTipLevelId = 'level04' | 'level05' | 'level11' | 'level21';
+export type MechanicTipLevelId = 'level07' | 'level08' | 'level19' | 'level31';
 
 export function isMechanicTipLevel(levelId: string): levelId is MechanicTipLevelId {
   return (
-    levelId === 'level04' ||
-    levelId === 'level05' ||
-    levelId === 'level11' ||
-    levelId === 'level21'
+    levelId === 'level07' ||
+    levelId === 'level08' ||
+    levelId === 'level19' ||
+    levelId === 'level31'
   );
 }
 

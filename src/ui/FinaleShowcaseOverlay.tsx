@@ -13,7 +13,7 @@ interface FinaleShowcaseOverlayProps {
 /**
  * Dedicated Grand Finale overlay strictly mutually exclusive with regular HUD & WinModal:
  * - `tower` / `rising` / `bloom`: unobstructed canvas + restrained top-right "跳过" after 1s
- * - `showcase`: unobstructed Japanese-style bottom bar with X/28, Y/84, tilt hint, hide-UI & actions
+ * - `showcase`: unobstructed Japanese-style bottom bar with X/40, Y/120, tilt hint, hide-UI & actions
  * - `hidden`: clean wallpaper mode with ~20% opacity corner restore button (+ short tap anywhere restores)
  */
 export function FinaleShowcaseOverlay({

@@ -24,9 +24,25 @@ import level22Data from './level22.json';
 import level23Data from './level23.json';
 import level24Data from './level24.json';
 import level25Data from './level25.json';
-import level26aData from './level26a.json';
-import level26bData from './level26b.json';
 import level26Data from './level26.json';
+import level27Data from './level27.json';
+import level28Data from './level28.json';
+import level29Data from './level29.json';
+import level30Data from './level30.json';
+import level31Data from './level31.json';
+import level32Data from './level32.json';
+import level33Data from './level33.json';
+import level34Data from './level34.json';
+import level35Data from './level35.json';
+import level36Data from './level36.json';
+import level37Data from './level37.json';
+import levelEaData from './levelEa.json';
+import levelEbData from './levelEb.json';
+import levelEcData from './levelEc.json';
+
+export const FINALE_LEVEL_IDS = ['levelEa', 'levelEb', 'levelEc'] as const;
+export type FinaleLevelId = (typeof FINALE_LEVEL_IDS)[number];
+export const GRAND_FINALE_LEVEL_ID: FinaleLevelId = 'levelEc';
 
 export const LEVELS: readonly LevelDefinition[] = [
   level01Data as unknown as LevelDefinition,
@@ -54,9 +70,21 @@ export const LEVELS: readonly LevelDefinition[] = [
   level23Data as unknown as LevelDefinition,
   level24Data as unknown as LevelDefinition,
   level25Data as unknown as LevelDefinition,
-  level26aData as unknown as LevelDefinition,
-  level26bData as unknown as LevelDefinition,
   level26Data as unknown as LevelDefinition,
+  level27Data as unknown as LevelDefinition,
+  level28Data as unknown as LevelDefinition,
+  level29Data as unknown as LevelDefinition,
+  level30Data as unknown as LevelDefinition,
+  level31Data as unknown as LevelDefinition,
+  level32Data as unknown as LevelDefinition,
+  level33Data as unknown as LevelDefinition,
+  level34Data as unknown as LevelDefinition,
+  level35Data as unknown as LevelDefinition,
+  level36Data as unknown as LevelDefinition,
+  level37Data as unknown as LevelDefinition,
+  levelEaData as unknown as LevelDefinition,
+  levelEbData as unknown as LevelDefinition,
+  levelEcData as unknown as LevelDefinition,
 ];
 
 export function getLevelById(id: string): LevelDefinition | undefined {

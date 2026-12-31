@@ -2,12 +2,12 @@ import type { StarRating } from '../core/types';
 import { getLevelById, LEVELS } from '../levels';
 import { isValidThemeId, type ThemeId } from '../scene/themes';
 
-export const STARS_STORAGE_KEY = 'helio-terrarium-stars-v1';
-export const CURRENT_LEVEL_STORAGE_KEY = 'helio-terrarium:current-level';
-export const BEST_MOVES_STORAGE_KEY = 'helio-terrarium:best-moves';
+export const STARS_STORAGE_KEY = 'helio-terrarium-stars-v2';
+export const CURRENT_LEVEL_STORAGE_KEY = 'helio-terrarium:current-level-v2';
+export const BEST_MOVES_STORAGE_KEY = 'helio-terrarium:best-moves-v2';
 export const THEME_STORAGE_KEY = 'helio-terrarium:theme';
 export const SKIP_COVER_ONCE_SESSION_KEY = 'helio-terrarium:skip-cover-once';
-export const SEEN_TIPS_STORAGE_KEY = 'helio-terrarium:seen-tips';
+export const SEEN_TIPS_STORAGE_KEY = 'helio-terrarium:seen-tips-v2';
 
 export function isTestModeUrl(search?: string): boolean {
   if (search === undefined && typeof window === 'undefined') return false;

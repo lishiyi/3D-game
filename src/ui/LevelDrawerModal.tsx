@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { LEVELS } from '../levels';
+import { GRAND_FINALE_LEVEL_ID, LEVELS } from '../levels';
 import { getSceneTheme, SCENE_THEMES, THEME_ORDER } from '../scene/themes';
 import { useGameStore } from '../store/useGameStore';
 import { ThemeIcon } from './ThemeIcon';
@@ -13,17 +13,17 @@ const LEVEL_CHAPTERS: ReadonlyArray<{
   endIdx: number;
   isFinaleChapter?: boolean;
 }> = [
-  { id: 'chapter-1', label: '第一章', title: '初窥光影', startIdx: 0, endIdx: 2 },
-  { id: 'chapter-2', label: '第二章', title: '分流浮升', startIdx: 3, endIdx: 6 },
-  { id: 'chapter-3', label: '第三章', title: '枯山纵深', startIdx: 7, endIdx: 9 },
-  { id: 'chapter-4', label: '第四章', title: '垂光秘境', startIdx: 10, endIdx: 14 },
-  { id: 'chapter-5', label: '第五章', title: '玄机巧构', startIdx: 15, endIdx: 19 },
-  { id: 'chapter-6', label: '第六章', title: '游镜禅庭', startIdx: 20, endIdx: 24 },
+  { id: 'chapter-1', label: '第一章', title: '初窥光影', startIdx: 0, endIdx: 5 },
+  { id: 'chapter-2', label: '第二章', title: '分流浮升', startIdx: 6, endIdx: 11 },
+  { id: 'chapter-3', label: '第三章', title: '枯山纵深', startIdx: 12, endIdx: 17 },
+  { id: 'chapter-4', label: '第四章', title: '垂光秘境', startIdx: 18, endIdx: 23 },
+  { id: 'chapter-5', label: '第五章', title: '玄机巧构', startIdx: 24, endIdx: 29 },
+  { id: 'chapter-6', label: '第六章', title: '游镜禅庭', startIdx: 30, endIdx: 36 },
   {
     id: 'chapter-finale',
     label: '终章',
     title: '万象归禅',
-    startIdx: 25,
+    startIdx: 37,
     endIdx: Number.POSITIVE_INFINITY,
     isFinaleChapter: true,
   },
@@ -69,7 +69,8 @@ export function LevelDrawerModal({
     (lvl) => (completedStars[lvl.id] ?? 0) > 0 || bestMoves[lvl.id] !== undefined,
   ).length;
   const canRewatchLotus =
-    (completedStars.level26 ?? 0) > 0 || bestMoves.level26 !== undefined;
+    (completedStars[GRAND_FINALE_LEVEL_ID] ?? 0) > 0 ||
+    bestMoves[GRAND_FINALE_LEVEL_ID] !== undefined;
 
   useEffect(() => {
     activeLevelBtnRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });

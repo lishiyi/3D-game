@@ -284,12 +284,12 @@ async function runDeterministicLevelSweep(
       await expect(winDialog).toHaveCount(0);
       const showcaseBar = page.getByTestId('finale-showcase-bar');
       await expect(showcaseBar).toBeVisible({ timeout: 2000 });
-      await expect(showcaseBar.getByTestId('finale-cleared-summary')).toContainText('/ 28');
-      await expect(showcaseBar.getByTestId('finale-stars-summary')).toContainText('/ 84');
+      await expect(showcaseBar.getByTestId('finale-cleared-summary')).toContainText('/ 40');
+      await expect(showcaseBar.getByTestId('finale-stars-summary')).toContainText('/ 120');
     } else {
       await expect(winDialog).toBeVisible({ timeout: 500 });
 
-      if (lvl.id === 'level25') {
+      if (lvl.id === 'level37') {
         await expect(winDialog.getByRole('button', { name: '开启终章 · 破镜开基' })).toBeVisible();
       }
 
@@ -325,7 +325,7 @@ async function runDeterministicLevelSweep(
   expect(errors).toEqual([]);
 }
 
-test('Case 1A: deterministic screenshots (L01-L15 initial, active & won) with pixel validation', async ({
+test('Case 1A: deterministic screenshots (L01-L20 initial, active & won) with pixel validation', async ({
   page,
 }) => {
   test.setTimeout(240_000);
@@ -333,39 +333,51 @@ test('Case 1A: deterministic screenshots (L01-L15 initial, active & won) with pi
     { id: 'level01', preset: 'iso-se', expectedMoves: 2 },
     { id: 'level02', preset: 'iso-se', expectedMoves: 2 },
     { id: 'level03', preset: 'iso-se', expectedMoves: 3 },
-    { id: 'level04', preset: 'iso-se', expectedMoves: 2 },
-    { id: 'level05', preset: 'iso-se', expectedMoves: 2 },
-    { id: 'level06', preset: 'iso-se', expectedMoves: 4 },
-    { id: 'level07', preset: 'iso-se', expectedMoves: 5 },
-    { id: 'level08', preset: 'iso-se', expectedMoves: 4 },
-    { id: 'level09', preset: 'iso-se', expectedMoves: 5 },
-    { id: 'level10', preset: 'iso-se', expectedMoves: 7 },
-    { id: 'level11', preset: 'iso-se', expectedMoves: 3 },
-    { id: 'level12', preset: 'iso-se', expectedMoves: 4 },
-    { id: 'level13', preset: 'iso-se', expectedMoves: 5 },
-    { id: 'level14', preset: 'iso-se', expectedMoves: 6 },
-    { id: 'level15', preset: 'iso-se', expectedMoves: 7 },
+    { id: 'level04', preset: 'iso-se', expectedMoves: 4 },
+    { id: 'level05', preset: 'iso-se', expectedMoves: 4 },
+    { id: 'level06', preset: 'iso-se', expectedMoves: 5 },
+    { id: 'level07', preset: 'iso-se', expectedMoves: 2 },
+    { id: 'level08', preset: 'iso-se', expectedMoves: 2 },
+    { id: 'level09', preset: 'iso-se', expectedMoves: 4 },
+    { id: 'level10', preset: 'iso-se', expectedMoves: 4 },
+    { id: 'level11', preset: 'iso-se', expectedMoves: 5 },
+    { id: 'level12', preset: 'iso-se', expectedMoves: 5 },
+    { id: 'level13', preset: 'iso-se', expectedMoves: 4 },
+    { id: 'level14', preset: 'iso-se', expectedMoves: 5 },
+    { id: 'level15', preset: 'iso-se', expectedMoves: 5 },
+    { id: 'level16', preset: 'iso-se', expectedMoves: 5 },
+    { id: 'level17', preset: 'iso-se', expectedMoves: 7 },
+    { id: 'level18', preset: 'iso-se', expectedMoves: 6 },
+    { id: 'level19', preset: 'iso-se', expectedMoves: 3 },
+    { id: 'level20', preset: 'iso-se', expectedMoves: 4 },
   ]);
 });
 
-test('Case 1B: deterministic screenshots (L16-L26 trilogy initial, active & won) + L21-L26 390x844 anti-clipping', async ({
+test('Case 1B: deterministic screenshots (L21-LEc trilogy initial, active & won) + L31-LEc 390x844 anti-clipping', async ({
   page,
 }) => {
   test.setTimeout(240_000);
   await runDeterministicLevelSweep(page, [
-    { id: 'level16', preset: 'iso-se', expectedMoves: 6 },
-    { id: 'level17', preset: 'iso-se', expectedMoves: 5 },
-    { id: 'level18', preset: 'iso-se', expectedMoves: 5 },
-    { id: 'level19', preset: 'iso-se', expectedMoves: 6 },
-    { id: 'level20', preset: 'iso-se', expectedMoves: 8 },
-    { id: 'level21', preset: 'iso-se', expectedMoves: 4, verifyPortraitBounds: true },
-    { id: 'level22', preset: 'iso-se', expectedMoves: 5, verifyPortraitBounds: true },
-    { id: 'level23', preset: 'iso-se', expectedMoves: 5, verifyPortraitBounds: true },
-    { id: 'level24', preset: 'iso-se', expectedMoves: 7, verifyPortraitBounds: true },
-    { id: 'level25', preset: 'iso-se', expectedMoves: 8, verifyPortraitBounds: true },
-    { id: 'level26a', preset: 'iso-se', expectedMoves: 6, verifyPortraitBounds: true, finaleAct: 1 },
-    { id: 'level26b', preset: 'iso-se', expectedMoves: 7, verifyPortraitBounds: true, finaleAct: 2 },
-    { id: 'level26', preset: 'iso-se', expectedMoves: 10, verifyPortraitBounds: true, finaleAct: 3 },
+    { id: 'level21', preset: 'iso-se', expectedMoves: 5 },
+    { id: 'level22', preset: 'iso-se', expectedMoves: 5 },
+    { id: 'level23', preset: 'iso-se', expectedMoves: 6 },
+    { id: 'level24', preset: 'iso-se', expectedMoves: 7 },
+    { id: 'level25', preset: 'iso-se', expectedMoves: 6 },
+    { id: 'level26', preset: 'iso-se', expectedMoves: 5 },
+    { id: 'level27', preset: 'iso-se', expectedMoves: 5 },
+    { id: 'level28', preset: 'iso-se', expectedMoves: 7 },
+    { id: 'level29', preset: 'iso-se', expectedMoves: 6 },
+    { id: 'level30', preset: 'iso-se', expectedMoves: 8 },
+    { id: 'level31', preset: 'iso-se', expectedMoves: 4, verifyPortraitBounds: true },
+    { id: 'level32', preset: 'iso-se', expectedMoves: 5, verifyPortraitBounds: true },
+    { id: 'level33', preset: 'iso-se', expectedMoves: 7, verifyPortraitBounds: true },
+    { id: 'level34', preset: 'iso-se', expectedMoves: 5, verifyPortraitBounds: true },
+    { id: 'level35', preset: 'iso-se', expectedMoves: 7, verifyPortraitBounds: true },
+    { id: 'level36', preset: 'iso-se', expectedMoves: 7, verifyPortraitBounds: true },
+    { id: 'level37', preset: 'iso-se', expectedMoves: 8, verifyPortraitBounds: true },
+    { id: 'levelEa', preset: 'iso-se', expectedMoves: 6, verifyPortraitBounds: true, finaleAct: 1 },
+    { id: 'levelEb', preset: 'iso-se', expectedMoves: 7, verifyPortraitBounds: true, finaleAct: 2 },
+    { id: 'levelEc', preset: 'iso-se', expectedMoves: 10, verifyPortraitBounds: true, finaleAct: 3 },
   ]);
 });
 
@@ -485,7 +497,7 @@ test('Case 2: iOS 390x844 split ZenCover -> non-blocking L01 onboarding -> drag 
     'level02-block',
   );
   const storedBestMoves = await page.evaluate(() =>
-    window.localStorage.getItem('helio-terrarium:best-moves'),
+    window.localStorage.getItem('helio-terrarium:best-moves-v2'),
   );
   expect(storedBestMoves).toBe(JSON.stringify({ level01: 2 }));
 
@@ -547,7 +559,7 @@ test('Case 4: level persistence + new version.json shows update capsule without 
   await expect(page.getByRole('heading', { name: '光影流转' })).toBeVisible();
   await expect(page.getByTestId('hud-moves')).toHaveText('0');
   const storedLevel = await page.evaluate(() =>
-    window.localStorage.getItem('helio-terrarium:current-level'),
+    window.localStorage.getItem('helio-terrarium:current-level-v2'),
   );
   expect(storedLevel).toBe('level03');
 
@@ -602,28 +614,28 @@ test('Case 4: level persistence + new version.json shows update capsule without 
   // 4. Verify invalid stored level falls back to level01, and ?testMode=1 ignores localStorage
   await page.unroute('**/version.json*');
   await page.evaluate(() => {
-    window.localStorage.setItem('helio-terrarium:current-level', 'invalid-level');
+    window.localStorage.setItem('helio-terrarium:current-level-v2', 'invalid-level');
   });
   await page.reload({ waitUntil: 'networkidle' });
   await dismissCoverIfVisible(page);
   await expect(page.getByRole('heading', { name: '初光' })).toBeVisible();
 
   await page.evaluate(() => {
-    window.localStorage.setItem('helio-terrarium:current-level', 'level03');
+    window.localStorage.setItem('helio-terrarium:current-level-v2', 'level03');
   });
   await page.goto('/?testMode=1', { waitUntil: 'networkidle' });
   await waitForBridgeReady(page);
   const testModeState = await page.evaluate(() => window.__GAME_DEBUG__!.getState());
   expect(testModeState.levelId).toBe('level01');
   const untouchedStored = await page.evaluate(() =>
-    window.localStorage.getItem('helio-terrarium:current-level'),
+    window.localStorage.getItem('helio-terrarium:current-level-v2'),
   );
   expect(untouchedStored).toBe('level03');
 
   expect(errors).toEqual([]);
 });
 
-test('Case 5: 28-level 7-chapter drawer shows /84 stars, Chapter 6, Finale trilogy chapter, L21 tip card, and L26a/L26 load', async ({
+test('Case 5: 40-level 7-chapter drawer shows /120 stars, Chapter 6, Finale trilogy (LEa-LEc), L31 tip card, and LEa/LEc load', async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -642,10 +654,10 @@ test('Case 5: 28-level 7-chapter drawer shows /84 stars, Chapter 6, Finale trilo
   const levelDialog = page.getByRole('dialog', { name: '选择关卡' });
   await expect(levelDialog).toBeVisible();
 
-  // Verify dynamic total star counter (28 * 3 = 84), cleared counter (/ 28), and all 7 chapter headings
+  // Verify dynamic total star counter (40 * 3 = 120), cleared counter (/ 40), and all 7 chapter headings
   const totalStars = levelDialog.getByTestId('drawer-total-stars');
-  await expect(totalStars).toHaveText(/^★ \d+ \/ 84$/);
-  await expect(levelDialog.getByTestId('drawer-cleared-count')).toHaveText(/^已通 \d+ \/ 28$/);
+  await expect(totalStars).toHaveText(/^★ \d+ \/ 120$/);
+  await expect(levelDialog.getByTestId('drawer-cleared-count')).toHaveText(/^已通 \d+ \/ 40$/);
   await expect(levelDialog).toContainText('第一章');
   await expect(levelDialog).toContainText('第二章');
   await expect(levelDialog).toContainText('第三章');
@@ -658,78 +670,82 @@ test('Case 5: 28-level 7-chapter drawer shows /84 stars, Chapter 6, Finale trilo
   await expect(levelDialog).toContainText('终章');
   await expect(levelDialog).toContainText('万象归禅');
 
-  // Verify two-digit numbering across chapters up to Chapter 6 L21-L25 and Finale Trilogy (终章·一/二/三)
-  const l10Option = levelDialog.getByTestId('level-option-level10');
-  await l10Option.scrollIntoViewIfNeeded();
-  await expect(l10Option).toContainText('10 · 枯山幻境');
-  await expect(l10Option).not.toContainText('010');
+  // Verify new Chapter 1 level & two-digit numbering across chapters up to Chapter 6 L31-L37 and Finale Trilogy (LEa-LEc)
+  const l04Option = levelDialog.getByTestId('level-option-level04');
+  await l04Option.scrollIntoViewIfNeeded();
+  await expect(l04Option).toContainText('04 · 折光双渡');
 
-  const l20Option = levelDialog.getByTestId('level-option-level20');
-  await l20Option.scrollIntoViewIfNeeded();
-  await expect(l20Option).toContainText('20 · 双璧贯霄');
+  const l17Option = levelDialog.getByTestId('level-option-level17');
+  await l17Option.scrollIntoViewIfNeeded();
+  await expect(l17Option).toContainText('17 · 枯山幻境');
+  await expect(l17Option).not.toContainText('017');
 
-  const l25Option = levelDialog.getByTestId('level-option-level25');
-  await l25Option.scrollIntoViewIfNeeded();
-  await expect(l25Option).toContainText('25 · 玉墨双契');
+  const l30Option = levelDialog.getByTestId('level-option-level30');
+  await l30Option.scrollIntoViewIfNeeded();
+  await expect(l30Option).toContainText('30 · 双璧贯霄');
+
+  const l37Option = levelDialog.getByTestId('level-option-level37');
+  await l37Option.scrollIntoViewIfNeeded();
+  await expect(l37Option).toContainText('37 · 玉墨双契');
 
   const lanterns = levelDialog.getByTestId('finale-pagoda-lanterns');
   await lanterns.scrollIntoViewIfNeeded();
   await expect(lanterns).toBeVisible();
-  await expect(levelDialog.getByTestId('finale-lantern-level26a')).toBeVisible();
-  await expect(levelDialog.getByTestId('finale-lantern-level26b')).toBeVisible();
-  await expect(levelDialog.getByTestId('finale-lantern-level26')).toBeVisible();
+  await expect(levelDialog.getByTestId('finale-lantern-levelEa')).toBeVisible();
+  await expect(levelDialog.getByTestId('finale-lantern-levelEb')).toBeVisible();
+  await expect(levelDialog.getByTestId('finale-lantern-levelEc')).toBeVisible();
 
-  const l26aOption = levelDialog.getByTestId('level-option-level26a');
-  await l26aOption.scrollIntoViewIfNeeded();
-  await expect(l26aOption).toContainText('终章·一 · 破镜开基');
-  await expect(l26aOption.getByTestId('drawer-finale-badge')).toBeVisible();
+  const lEaOption = levelDialog.getByTestId('level-option-levelEa');
+  await lEaOption.scrollIntoViewIfNeeded();
+  await expect(lEaOption).toContainText('终章·一 · 破镜开基');
+  await expect(lEaOption.getByTestId('drawer-finale-badge')).toBeVisible();
 
-  const l26bOption = levelDialog.getByTestId('level-option-level26b');
-  await l26bOption.scrollIntoViewIfNeeded();
-  await expect(l26bOption).toContainText('终章·二 · 垂光接霄');
-  await expect(l26bOption.getByTestId('drawer-finale-badge')).toBeVisible();
+  const lEbOption = levelDialog.getByTestId('level-option-levelEb');
+  await lEbOption.scrollIntoViewIfNeeded();
+  await expect(lEbOption).toContainText('终章·二 · 垂光接霄');
+  await expect(lEbOption.getByTestId('drawer-finale-badge')).toBeVisible();
 
-  const l26Option = levelDialog.getByTestId('level-option-level26');
-  await l26Option.scrollIntoViewIfNeeded();
-  await expect(l26Option).toContainText('终章·三 · 万象归禅');
-  await expect(l26Option.getByTestId('drawer-finale-badge')).toBeVisible();
+  const lEcOption = levelDialog.getByTestId('level-option-levelEc');
+  await lEcOption.scrollIntoViewIfNeeded();
+  await expect(lEcOption).toContainText('终章·三 · 万象归禅');
+  await expect(lEcOption.getByTestId('drawer-finale-badge')).toBeVisible();
 
-  const l21Option = levelDialog.getByTestId('level-option-level21');
-  await l21Option.scrollIntoViewIfNeeded();
-  await expect(l21Option).toContainText('21 · 初移玉镜');
+  const l31Option = levelDialog.getByTestId('level-option-level31');
+  await l31Option.scrollIntoViewIfNeeded();
+  await expect(l31Option).toContainText('31 · 初移玉镜');
 
-  // Click L21 and confirm level title + first-appearance Mirror Block mechanic tip card render and persist dismissal
-  await l21Option.click();
+  // Click L31 and confirm level title + first-appearance Mirror Block mechanic tip card render and persist dismissal
+  await l31Option.click();
   await expect(levelDialog).toBeHidden();
   await expect(page.getByRole('heading', { name: '初移玉镜' })).toBeVisible();
   await expect(page.getByTestId('hud-moves')).toHaveText('0');
 
-  const tipCard = page.getByTestId('mechanic-tip-card-level21');
+  const tipCard = page.getByTestId('mechanic-tip-card-level31');
   await expect(tipCard).toBeVisible();
   await expect(tipCard).toContainText('游镜石');
   await tipCard.getByTestId('mechanic-tip-dismiss').click();
   await expect(tipCard).toBeHidden();
 
   const seenTips = await page.evaluate(() =>
-    window.localStorage.getItem('helio-terrarium:seen-tips'),
+    window.localStorage.getItem('helio-terrarium:seen-tips-v2'),
   );
-  expect(seenTips).toBe(JSON.stringify(['level21']));
+  expect(seenTips).toBe(JSON.stringify(['level31']));
 
-  // Reopen drawer and select Finale Act 1 (level26a), then Finale Act 3 (level26)
+  // Reopen drawer and select Finale Act 1 (levelEa), then Finale Act 3 (levelEc)
   await page.getByRole('button', { name: '选关' }).click();
   await expect(levelDialog).toBeVisible();
-  const l26aBtn = levelDialog.getByTestId('level-option-level26a');
-  await l26aBtn.scrollIntoViewIfNeeded();
-  await l26aBtn.click();
+  const lEaBtn = levelDialog.getByTestId('level-option-levelEa');
+  await lEaBtn.scrollIntoViewIfNeeded();
+  await lEaBtn.click();
   await expect(levelDialog).toBeHidden();
   await expect(page.getByRole('heading', { name: '破镜开基' })).toBeVisible();
   await expect(page.getByTestId('hud-moves')).toHaveText('0');
 
   await page.getByRole('button', { name: '选关' }).click();
   await expect(levelDialog).toBeVisible();
-  const l26Btn = levelDialog.getByTestId('level-option-level26');
-  await l26Btn.scrollIntoViewIfNeeded();
-  await l26Btn.click();
+  const lEcBtn = levelDialog.getByTestId('level-option-levelEc');
+  await lEcBtn.scrollIntoViewIfNeeded();
+  await lEcBtn.click();
   await expect(levelDialog).toBeHidden();
   await expect(page.getByRole('heading', { name: '万象归禅' })).toBeVisible();
   await expect(page.getByTestId('hud-moves')).toHaveText('0');
@@ -955,11 +971,11 @@ test('Case 8: Phase B Grand Finale dual freeze-frames (35° pagoda & 90° lotus)
   await page.goto('/?testMode=1', { waitUntil: 'networkidle' });
   await waitForBridgeReady(page);
 
-  // Load and solve level26 deterministically -> auto-enters 'showcase' with WinModal strictly hidden
+  // Load and solve levelEc deterministically -> auto-enters 'showcase' with WinModal strictly hidden
   await page.evaluate(async () => {
     const dbg = window.__GAME_DEBUG__!;
     dbg.setDeterministicMode(true);
-    dbg.loadLevel('level26');
+    dbg.loadLevel('levelEc');
     await dbg.waitForIdle(5000);
     for (let i = 0; i < 16; i += 1) {
       if (dbg.getState().isWon) break;
@@ -971,8 +987,8 @@ test('Case 8: Phase B Grand Finale dual freeze-frames (35° pagoda & 90° lotus)
   await expect(page.getByRole('dialog', { name: '通关结算' })).toHaveCount(0);
   const showcaseBar = page.getByTestId('finale-showcase-bar');
   await expect(showcaseBar).toBeVisible({ timeout: 3000 });
-  await expect(showcaseBar.getByTestId('finale-cleared-summary')).toContainText('/ 28');
-  await expect(showcaseBar.getByTestId('finale-stars-summary')).toContainText('/ 84');
+  await expect(showcaseBar.getByTestId('finale-cleared-summary')).toContainText('/ 40');
+  await expect(showcaseBar.getByTestId('finale-stars-summary')).toContainText('/ 120');
 
   // Wait briefly for lazy FinaleLotusScene chunk to mount and settle two frames
   await page.waitForTimeout(350);
@@ -993,7 +1009,7 @@ test('Case 8: Phase B Grand Finale dual freeze-frames (35° pagoda & 90° lotus)
   expect(lotusAudit.distinctBuckets).toBeGreaterThan(8);
 
   await page.screenshot({
-    path: path.join(SCREENSHOT_DIR, 'level26-finale-lotus-90.png'),
+    path: path.join(SCREENSHOT_DIR, 'levelEc-finale-lotus-90.png'),
     animations: 'disabled',
   });
 
@@ -1020,7 +1036,7 @@ test('Case 8: Phase B Grand Finale dual freeze-frames (35° pagoda & 90° lotus)
   expect(towerAudit.nonBackgroundRatio).toBeGreaterThan(0.1);
 
   await page.screenshot({
-    path: path.join(SCREENSHOT_DIR, 'level26-finale-tower-35.png'),
+    path: path.join(SCREENSHOT_DIR, 'levelEc-finale-tower-35.png'),
     animations: 'disabled',
   });
 

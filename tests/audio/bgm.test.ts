@@ -198,18 +198,23 @@ function flushMicrotasks(): Promise<void> {
 }
 
 describe('Three-movement Guqin / Shakuhachi BGM engine', () => {
-  it('maps L01-L10 -> guqin, L11-L25 -> shakuhachi, and L26a/L26b/L26 -> finale', () => {
-    for (let i = 1; i <= 10; i += 1) {
+  it('maps L01-L18 -> guqin, L19-L37 (and future main levels) -> shakuhachi, and LEa/LEb/LEc -> finale', () => {
+    for (let i = 1; i <= 18; i += 1) {
       const id = `level${String(i).padStart(2, '0')}`;
       expect(getBgmTrackForLevel(id)).toBe('guqin');
     }
-    for (let i = 11; i <= 25; i += 1) {
+    for (let i = 19; i <= 37; i += 1) {
       const id = `level${String(i).padStart(2, '0')}`;
       expect(getBgmTrackForLevel(id)).toBe('shakuhachi');
     }
-    expect(getBgmTrackForLevel('level26a')).toBe('finale');
-    expect(getBgmTrackForLevel('level26b')).toBe('finale');
-    expect(getBgmTrackForLevel('level26')).toBe('finale');
+    // Future main-campaign expansion beyond level37 stays on shakuhachi
+    expect(getBgmTrackForLevel('level38')).toBe('shakuhachi');
+    expect(getBgmTrackForLevel('level50')).toBe('shakuhachi');
+    // Decoupled finale namespace (levelEa-levelEc and future levelEd)
+    expect(getBgmTrackForLevel('levelEa')).toBe('finale');
+    expect(getBgmTrackForLevel('levelEb')).toBe('finale');
+    expect(getBgmTrackForLevel('levelEc')).toBe('finale');
+    expect(getBgmTrackForLevel('levelEd')).toBe('finale');
     expect(getBgmTrackForLevel('custom')).toBe('guqin');
 
     expect(BGM_TRACK_URLS.guqin).toBe('./audio/bgm-guqin.m4a');
@@ -217,7 +222,7 @@ describe('Three-movement Guqin / Shakuhachi BGM engine', () => {
     expect(BGM_TRACK_URLS.finale).toBe('./audio/bgm-finale.m4a');
   });
 
-  it('transitions seamlessly across level26a -> level26b -> level26 without refetching finale audio', async () => {
+  it('transitions seamlessly across levelEa -> levelEb -> levelEc without refetching finale audio', async () => {
     const { MockAudioContext } = createMockWebAudio();
     const fakeWin = {
       location: { search: '' },
@@ -242,19 +247,19 @@ describe('Three-movement Guqin / Shakuhachi BGM engine', () => {
     });
 
     sharedMgr.unlock();
-    bgm.setLevel('level26a');
+    bgm.setLevel('levelEa');
     bgm.onAudioUnlocked();
     await flushMicrotasks();
 
     expect(bgm.getActiveTrack()).toBe('finale');
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    bgm.setLevel('level26b');
+    bgm.setLevel('levelEb');
     await flushMicrotasks();
     expect(bgm.getActiveTrack()).toBe('finale');
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    bgm.setLevel('level26');
+    bgm.setLevel('levelEc');
     await flushMicrotasks();
     expect(bgm.getActiveTrack()).toBe('finale');
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -369,16 +374,16 @@ describe('Three-movement Guqin / Shakuhachi BGM engine', () => {
     expect(guqinSource.loop).toBe(true);
     expect(guqinSource.start).toHaveBeenCalledTimes(1);
 
-    // Same movement (L01 -> L02 -> L10) must NOT re-fetch or restart playback
+    // Same movement (L01 -> L02 -> L18) must NOT re-fetch or restart playback
     bgm.setLevel('level02');
-    bgm.setLevel('level10');
+    bgm.setLevel('level18');
     await flushMicrotasks();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(guqinSource.stop).not.toHaveBeenCalled();
 
-    // Rapid cross-movement jump: L10 -> L11 (aborted) -> L26 (finale wins)
-    bgm.setLevel('level11');
-    bgm.setLevel('level26');
+    // Rapid cross-movement jump: L18 -> L19 (aborted) -> LEc (finale wins)
+    bgm.setLevel('level19');
+    bgm.setLevel('levelEc');
     await flushMicrotasks();
 
     expect(abortSignals[1]?.aborted).toBe(true);
@@ -544,7 +549,7 @@ describe('Three-movement Guqin / Shakuhachi BGM engine', () => {
     });
 
     sharedMgr.unlock();
-    bgm.setLevel('level12');
+    bgm.setLevel('level20');
     bgm.onAudioUnlocked();
     await flushMicrotasks();
     expect(bgm.getActiveTrack()).toBeNull();
@@ -578,7 +583,7 @@ describe('Three-movement Guqin / Shakuhachi BGM engine', () => {
     testBgm.setLevel('level01');
     testBgm.setTheme('night');
     testBgm.onAudioUnlocked();
-    testBgm.setLevel('level26');
+    testBgm.setLevel('levelEc');
     await flushMicrotasks();
 
     expect(fetchMock).not.toHaveBeenCalled();
@@ -594,7 +599,7 @@ describe('Three-movement Guqin / Shakuhachi BGM engine', () => {
       fetchImpl: fetchMock as unknown as typeof fetch,
     });
     expect(() => {
-      noAudioBgm.setLevel('level15');
+      noAudioBgm.setLevel('level24');
       noAudioBgm.setTheme('dusk');
       noAudioBgm.onAudioUnlocked();
     }).not.toThrow();

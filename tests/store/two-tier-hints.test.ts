@@ -286,12 +286,13 @@ describe('seen-tips persistence and onboarding guide selector', () => {
       }),
     ).toBeNull();
 
-    // Mechanic tips map precisely to L04, L05, L11, L21
-    expect(isMechanicTipLevel('level04')).toBe(true);
-    expect(isMechanicTipLevel('level05')).toBe(true);
-    expect(isMechanicTipLevel('level11')).toBe(true);
-    expect(isMechanicTipLevel('level21')).toBe(true);
-    expect(isMechanicTipLevel('level22')).toBe(false);
+    // Mechanic tips map precisely to L07, L08, L19, L31
+    expect(isMechanicTipLevel('level07')).toBe(true);
+    expect(isMechanicTipLevel('level08')).toBe(true);
+    expect(isMechanicTipLevel('level19')).toBe(true);
+    expect(isMechanicTipLevel('level31')).toBe(true);
+    expect(isMechanicTipLevel('level32')).toBe(false);
+    expect(isMechanicTipLevel('level04')).toBe(false);
     expect(isMechanicTipLevel('level01')).toBe(false);
   });
 });

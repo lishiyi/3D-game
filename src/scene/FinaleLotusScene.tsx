@@ -301,7 +301,7 @@ export function FinaleLotusScene() {
         renderOrder={6}
       />
 
-      {/* Three co-axial merged pagoda tiers (level26a bottom, level26b mid, level26 top) */}
+      {/* Three co-axial merged pagoda tiers (levelEa bottom, levelEb mid, levelEc top) */}
       {tiers.map((tier, idx) => (
         <FinalePagodaTier
           key={tier.spec.id}

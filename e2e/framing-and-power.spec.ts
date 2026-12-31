@@ -36,7 +36,7 @@ test('Case 8: L15 & L20 390x844 four-viewpoint anti-clipping bounds & ~15% board
   });
 
   const presets = ['iso-se', 'iso-ne', 'iso-nw', 'iso-sw'] as const;
-  for (const levelId of ['level15', 'level20'] as const) {
+  for (const levelId of ['level24', 'level30'] as const) {
     await page.evaluate(async (id) => {
       const dbg = window.__GAME_DEBUG__!;
       dbg.setDeterministicMode(true);
@@ -94,6 +94,7 @@ test('Case 9: mobile power-saving pipeline (preserveDrawingBuffer gating, on-dem
   // 1. Production normal play must disable preserveDrawingBuffer on WebGL context
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/', { waitUntil: 'networkidle' });
+  await page.waitForSelector('canvas');
   const prodPreserveBuffer = await page.evaluate(() => {
     const canvas = document.querySelector('canvas');
     if (!canvas) return null;
@@ -108,7 +109,7 @@ test('Case 9: mobile power-saving pipeline (preserveDrawingBuffer gating, on-dem
   await page.evaluate(async () => {
     const dbg = window.__GAME_DEBUG__!;
     dbg.setDeterministicMode(true);
-    dbg.loadLevel('level15');
+    dbg.loadLevel('level24');
     await dbg.waitForIdle(5000);
   });
   // Wait for lazy Chapter-4 chunks to finish downloading, mounting via Suspense, and baking shadows

@@ -345,7 +345,7 @@ describe('engine: stairs, virtual bridges, stay push, cut-bridge solver, validat
 
   it('restores player to pre-pathfinding stand position on Undo for rotateSplitter', () => {
     const store = useGameStore.getState();
-    store.loadLevel('level04');
+    store.loadLevel('level07');
 
     // Move player to (2,1,3) -> 0 moves, undoStack empty
     expect(useGameStore.getState().moveTo([2, 1, 3])).toBe(true);
@@ -467,7 +467,7 @@ describe('engine: stairs, virtual bridges, stay push, cut-bridge solver, validat
 
   it('restores player to pre-pathfinding stand position on Undo for rotateVerticalPrism', () => {
     const store = useGameStore.getState();
-    store.loadLevel('level11');
+    store.loadLevel('level19');
 
     // Move player to (0,1,3) -> 0 moves, undoStack empty
     expect(useGameStore.getState().moveTo([0, 1, 3])).toBe(true);
@@ -637,9 +637,9 @@ describe('engine: stairs, virtual bridges, stay push, cut-bridge solver, validat
     expect(raised.state.blocks[0]?.pos).toEqual([2, 2, 2]);
     expect(raised.state.blocks[0]?.kind).toBe('mirrorSlash');
 
-    // 4. Store Undo semantics on L21: move before push -> push m1 -> undo restores pre-pathfinding playerPos & m1 pos/kind
+    // 4. Store Undo semantics on L31: move before push -> push m1 -> undo restores pre-pathfinding playerPos & m1 pos/kind
     const store = useGameStore.getState();
-    store.loadLevel('level21');
+    store.loadLevel('level31');
     expect(useGameStore.getState().moveTo([5, 1, 2])).toBe(true);
     expect(useGameStore.getState().state.playerPos).toEqual([5, 1, 2]);
     expect(useGameStore.getState().interactBlock('m1', 'W')).toBe(true);

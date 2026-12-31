@@ -46,17 +46,18 @@ export const BGM_FILTER_TIME_CONSTANT = 0.25;
 
 /**
  * Pure level-to-movement mapping:
- * - level01–level10             -> 'guqin'
- * - level11–level25             -> 'shakuhachi'
- * - level26a / level26b / level26 -> 'finale'
+ * - levelE* (e.g. levelEa / levelEb / levelEc) -> 'finale'
+ * - level01–level18 (Chapters 1–3)             -> 'guqin'
+ * - level19+        (Chapter 4+ main levels)   -> 'shakuhachi'
  */
 export function getBgmTrackForLevel(levelId: string): BgmTrackId {
-  const match = /^level(\d+)[a-z]*$/i.exec(levelId.trim());
+  const trimmed = levelId.trim();
+  if (/^levelE[a-z0-9]*$/i.test(trimmed)) return 'finale';
+  const match = /^level(\d+)[a-z]*$/i.exec(trimmed);
   if (!match) return 'guqin';
   const num = Number.parseInt(match[1]!, 10);
-  if (!Number.isFinite(num) || num <= 10) return 'guqin';
-  if (num <= 25) return 'shakuhachi';
-  return 'finale';
+  if (!Number.isFinite(num) || num <= 18) return 'guqin';
+  return 'shakuhachi';
 }
 
 type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;

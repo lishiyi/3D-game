@@ -55,7 +55,7 @@ import {
   unlockAudio,
   type AudioMode,
 } from '../audio/client';
-import { getLevelById } from '../levels';
+import { getLevelById, GRAND_FINALE_LEVEL_ID } from '../levels';
 import {
   prefersReducedMotion,
   resetFinaleVisualState,
@@ -1035,7 +1035,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const replay = Boolean(opts?.replay);
     const nextPhase: FinalePhase =
       opts?.targetPhase ?? resolveGrandFinaleEntryPhase(deterministicMode);
-    syncBgmContext('level26', theme);
+    syncBgmContext(GRAND_FINALE_LEVEL_ID, theme);
     set({
       finalePhase: nextPhase,
       finaleReplayMode: replay,

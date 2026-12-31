@@ -117,7 +117,7 @@ export function GameCanvas() {
     };
   }, [setSceneMounted]);
 
-  // Background idle chunk prewarming when entering level26 (zero first-load JS impact)
+  // Background idle chunk prewarming when entering grand finale levelEc (zero first-load JS impact)
   useEffect(() => {
     if (!isGrandFinaleLevel) return;
     let cancelled = false;

@@ -63,18 +63,18 @@ function projectAllInteractiveBounds(
   return { zoom, minX, maxX, minY, maxY };
 }
 
-describe('Interactive-only camera framing & L15 enlargement', () => {
-  it('excludes perimeter decorations and enlarges L15 on 390x844 by ~12%-18%', () => {
-    const level15 = LEVELS.find((l) => l.id === 'level15')!;
-    const legacyZoom = computeAdaptiveZoom(level15.gridSize, 390, 844);
-    const tightZoom = computeInteractiveAdaptiveZoom(level15, 390, 844);
+describe('Interactive-only camera framing & L24 enlargement', () => {
+  it('excludes perimeter decorations and enlarges L24 (枯山通天塔) on 390x844 by ~12%-18%', () => {
+    const level24 = LEVELS.find((l) => l.id === 'level24')!;
+    const legacyZoom = computeAdaptiveZoom(level24.gridSize, 390, 844);
+    const tightZoom = computeInteractiveAdaptiveZoom(level24, 390, 844);
     const ratio = tightZoom / legacyZoom;
 
     expect(ratio).toBeGreaterThanOrEqual(1.12);
     expect(ratio).toBeLessThanOrEqual(1.19);
   });
 
-  it('keeps all 28 levels inside 390x844 and 1024x768 safe bounds across all 4 isometric views', () => {
+  it('keeps all 40 levels inside 390x844 and 1024x768 safe bounds across all 4 isometric views', () => {
     for (let i = 0; i < LEVELS.length; i += 1) {
       for (const az of PRESET_AZIMUTHS) {
         const portrait = projectAllInteractiveBounds(i, az, 390, 844);

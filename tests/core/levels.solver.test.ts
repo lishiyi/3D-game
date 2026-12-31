@@ -159,7 +159,7 @@ describe('levels & solver gate', () => {
   });
 
   describe('L05 Rising Dais stand-position divergence (standing on lift vs ground)', () => {
-    const l05 = LEVELS.find((l) => l.id === 'level05')!;
+    const l05 = LEVELS.find((l) => l.id === 'level08')!;
 
     it('lifts player to y=2 when rotating p1 from dais (3,1,2) vs keeps player on ground from (2,1,3)', () => {
       const s0 = initState(l05);
@@ -204,7 +204,7 @@ describe('levels & solver gate', () => {
   });
 
   describe('L06 Shadow on Light (block sustains lightBridge, blocks downstream shadowBridge, dead-end corner)', () => {
-    const l06 = LEVELS.find((l) => l.id === 'level06')!;
+    const l06 = LEVELS.find((l) => l.id === 'level09')!;
 
     it('keeps lightBridge(3,0,2) active under block b1 while condensing shadowBridge(6,0,2)', () => {
       let state = initState(l06);
@@ -261,7 +261,7 @@ describe('levels & solver gate', () => {
   });
 
   describe('L07 Forked Garden (T-splitter fork & mandatory block interception)', () => {
-    const l07 = LEVELS.find((l) => l.id === 'level07')!;
+    const l07 = LEVELS.find((l) => l.id === 'level11')!;
 
     it('requires crossing lightBridge(3,0,4) and blocking p1 branch at (5,1,0) to condense shadowBridge(6,0,0)', () => {
       let state = initState(l07);
@@ -306,8 +306,8 @@ describe('levels & solver gate', () => {
   });
 
   describe('L08 Stone Elevator & L09 Pillar of Shadow (lightLift vertical carry + pillar occlusion)', () => {
-    const l08 = LEVELS.find((l) => l.id === 'level08')!;
-    const l09 = LEVELS.find((l) => l.id === 'level09')!;
+    const l08 = LEVELS.find((l) => l.id === 'level13')!;
+    const l09 = LEVELS.find((l) => l.id === 'level15')!;
 
     it('L08 elevates b1 on lightLift(2,0,2) to y=2 to block upper emitter e2 and condense upper shadowBridge(4,1,4)', () => {
       let state = initState(l08);
@@ -391,7 +391,7 @@ describe('levels & solver gate', () => {
   });
 
   describe('L10 Helio-Sanctuary (all-mechanism finale verification)', () => {
-    const l10 = LEVELS.find((l) => l.id === 'level10')!;
+    const l10 = LEVELS.find((l) => l.id === 'level17')!;
 
     it('unites splitter, prism, block, lightLift, lightBridge, shadowBridge, and stair in 7 optimal moves', () => {
       const solved = solveLevel(l10);
@@ -419,7 +419,7 @@ describe('levels & solver gate', () => {
   });
 
   describe('L11 Vertical Dawn (1F up -> 2F down vertical shaft, side shadowBridge consequence)', () => {
-    const l11 = LEVELS.find((l) => l.id === 'level11')!;
+    const l11 = LEVELS.find((l) => l.id === 'level19')!;
 
     it('sends +Y vertical beam from vp1 to vp2, dissolves side shadowBridge on wrong facing 0, and solves in 3 moves', () => {
       let state = initState(l11);
@@ -468,7 +468,7 @@ describe('levels & solver gate', () => {
   });
 
   describe('L12 Skyward Well (dual -Y downward light wells: reversible 1F refraction + direct bridge strike)', () => {
-    const l12 = LEVELS.find((l) => l.id === 'level12')!;
+    const l12 = LEVELS.find((l) => l.id === 'level20')!;
 
     it('splits 2F beam into two -Y wells, reversibly refracting Well 1 via 1F vpUp1 and directly lighting Bridge B via Well 2 in 4 moves', () => {
       const solved = solveLevel(l12);
@@ -506,7 +506,7 @@ describe('levels & solver gate', () => {
   });
 
   describe('L13 Split Across Floors (cross-floor T-splitter dual-split -> 2F block -> side-wing single output)', () => {
-    const l13 = LEVELS.find((l) => l.id === 'level13')!;
+    const l13 = LEVELS.find((l) => l.id === 'level21')!;
 
     it('uses 1F T-splitter split + 2F vertical shaft + 2F block + side-wing single output in 5 optimal moves', () => {
       const solved = solveLevel(l13);
@@ -548,7 +548,7 @@ describe('levels & solver gate', () => {
   });
 
   describe('L14 Elevated Interception (lightLift raises block to intercept isolated 2F beam & extinguish downward well)', () => {
-    const l14 = LEVELS.find((l) => l.id === 'level14')!;
+    const l14 = LEVELS.find((l) => l.id === 'level23')!;
 
     it('raises b1 on lightLift(3,0,1) to y=2 to block eHigh, condenses 1F shadowBridge(6,0,1), and solves in 6 optimal moves', () => {
       const s0 = initState(l14);
@@ -599,7 +599,7 @@ describe('levels & solver gate', () => {
   });
 
   describe('L15 Celestial Pagoda (3-story y=1/y=2/y=3 all-mechanism vertical finale)', () => {
-    const l15 = LEVELS.find((l) => l.id === 'level15')!;
+    const l15 = LEVELS.find((l) => l.id === 'level24')!;
 
     it('chains all mechanisms across 3 floors to ascend to the y=3 Torii summit in 7 optimal moves', () => {
       expect(l15.goal[1]).toBe(3);
@@ -639,7 +639,7 @@ describe('levels & solver gate', () => {
   });
 
   describe('L16 Descending Stone (raised lightLift lowers block to y=1 + decoy dead-end pit)', () => {
-    const l16 = LEVELS.find((l) => l.id === 'level16')!;
+    const l16 = LEVELS.find((l) => l.id === 'level25')!;
 
     it('pushes b1 onto raised lightLift(3,0,2), lowers it to y=1 via p1, and solves in 6 optimal moves', () => {
       const s0 = initState(l16);
@@ -699,7 +699,7 @@ describe('levels & solver gate', () => {
   });
 
   describe('L17 Trapdoor Drop (y=3 block falls through extinguished y=2 lightBridge into sealed y=1 corridor)', () => {
-    const l17 = LEVELS.find((l) => l.id === 'level17')!;
+    const l17 = LEVELS.find((l) => l.id === 'level26')!;
 
     it('lights y=2 bridge, moves b1 onto (3,3,2), then extinguishes bridge to drop b1 into (3,1,2) in 5 moves', () => {
       let state = initState(l17);
@@ -743,7 +743,7 @@ describe('levels & solver gate', () => {
   });
 
   describe('L18 Converging Rays (T-splitter 1-to-2 split transitioning to side-wing single output)', () => {
-    const l18 = LEVELS.find((l) => l.id === 'level18')!;
+    const l18 = LEVELS.find((l) => l.id === 'level27')!;
 
     it('transitions s1 from facing 0 (1-to-2 split from eA) to facing 2 (side-wing single output from eB) in 5 moves', () => {
       const s0 = initState(l18);
@@ -776,7 +776,7 @@ describe('levels & solver gate', () => {
   });
 
   describe('L19 Twin Dais Relay (mutually exclusive West horizontal lift & East -Y vertical lift)', () => {
-    const l19 = LEVELS.find((l) => l.id === 'level19')!;
+    const l19 = LEVELS.find((l) => l.id === 'level29')!;
 
     it('rides transparent player up East -Y vertical lift(5,0,4) to y=2 in 6 optimal moves', () => {
       const solved = solveLevel(l19);
@@ -831,7 +831,7 @@ describe('levels & solver gate', () => {
   });
 
   describe('L20 Twin Inkstones Pagoda (dual-block 3-story finale under 200ms BFS)', () => {
-    const l20 = LEVELS.find((l) => l.id === 'level20')!;
+    const l20 = LEVELS.find((l) => l.id === 'level30')!;
 
     it('uses both inkstones across y=1/y=2/y=3 to reach y=3 Torii summit in 8 moves under 200ms', () => {
       expect(l20.blocks.length).toBe(2);
@@ -866,7 +866,7 @@ describe('levels & solver gate', () => {
   });
 
   describe('L21 Sliding Mirror (sequential mirrorSlash beam-sweep + decoy dead-ends)', () => {
-    const l21 = LEVELS.find((l) => l.id === 'level21')!;
+    const l21 = LEVELS.find((l) => l.id === 'level31')!;
 
     it('slides mirrorSlash m1 West to light bridge 1, crosses, then sweeps East to light Goal bridge in 4 moves', () => {
       const s0 = initState(l21);
@@ -930,7 +930,7 @@ describe('levels & solver gate', () => {
   });
 
   describe('L22 Double-Faced Jade (simultaneous dual-face reflection lighting bridge + lift)', () => {
-    const l22 = LEVELS.find((l) => l.id === 'level22')!;
+    const l22 = LEVELS.find((l) => l.id === 'level32')!;
 
     it('pushes mirrorBackslash m1 into (3,1,2) to reflect both faces simultaneously and win in 5 moves', () => {
       const solved = solveLevel(l22);
@@ -980,7 +980,7 @@ describe('levels & solver gate', () => {
   });
 
   describe('L23 Cornerstone Bridge (Mirror Block on active lightBridge achieves 3 simultaneous effects)', () => {
-    const l23 = LEVELS.find((l) => l.id === 'level23')!;
+    const l23 = LEVELS.find((l) => l.id === 'level34')!;
 
     it('parks mirrorSlash m1 on active lightBridge(3,0,2) to sustain it, condense shadowBridge(5,0,2), and light vpUp shaft in 5 moves', () => {
       const solved = solveLevel(l23);
@@ -1027,7 +1027,7 @@ describe('levels & solver gate', () => {
   });
 
   describe('L24 Skyward Mirror (lightLift elevates Mirror Block to y=2 to intercept isolated high beam)', () => {
-    const l24 = LEVELS.find((l) => l.id === 'level24')!;
+    const l24 = LEVELS.find((l) => l.id === 'level35')!;
 
     it('elevates mirrorBackslash m1 via lightLift(2,0,1) to intercept y=2 eHigh with zero fixed upper prisms in 7 moves', () => {
       // Verify zero fixed prisms/splitters/verticalPrisms exist at y >= 2
@@ -1061,7 +1061,7 @@ describe('levels & solver gate', () => {
   });
 
   describe('L25 Jade & Inkstone (heterogeneous inkstone + mirrorSlash synergy under 200ms BFS)', () => {
-    const l25 = LEVELS.find((l) => l.id === 'level25')!;
+    const l25 = LEVELS.find((l) => l.id === 'level37')!;
 
     it('uses inkstone b1 to absorb e1 safely and mirrorSlash m1 to reflect into vpUp shaft in 8 moves under 200ms', () => {
       expect(l25.blocks.length).toBe(2);
@@ -1104,10 +1104,10 @@ describe('levels & solver gate', () => {
   });
 
   describe('L26a Foundation of Light (Finale Act 1: octagonal lotus pedestal, 6 moves, <200ms BFS)', () => {
-    const l26a = LEVELS.find((l) => l.id === 'level26a')!;
+    const l26a = LEVELS.find((l) => l.id === 'levelEa')!;
 
     it('chains T-splitter, 4 L-prisms, isolated inkstone corridor, lightBridges, and shadowBridge in 6 optimal moves', () => {
-      expect(LEVELS.length).toBe(28);
+      expect(LEVELS.length).toBe(40);
       expect(l26a.isFinale).toBe(true);
       expect(l26a.finaleAct).toBe(1);
       expect(isGrandFinale(l26a)).toBe(false);
@@ -1165,7 +1165,7 @@ describe('levels & solver gate', () => {
   });
 
   describe('L26b Pillars to the Sky (Finale Act 2: inset 3-tier vertical courtyard, 7 moves, <200ms BFS)', () => {
-    const l26b = LEVELS.find((l) => l.id === 'level26b')!;
+    const l26b = LEVELS.find((l) => l.id === 'levelEb')!;
 
     it('chains dual lightLifts, twin vertical prism shafts, and cross-tier lightBridges in 7 optimal moves', () => {
       expect(l26b.isFinale).toBe(true);
@@ -1208,7 +1208,7 @@ describe('levels & solver gate', () => {
   });
 
   describe('L26 Myriad Lights, One Zen (grand finale Act 3, 3-tier symmetric pagoda, >=10 moves, <200ms BFS)', () => {
-    const l26 = LEVELS.find((l) => l.id === 'level26')!;
+    const l26 = LEVELS.find((l) => l.id === 'levelEc')!;
 
     it('unites all core mechanisms across y=1/y=2/y=3 to reach y=3 axial Torii summit in 10 optimal moves under 200ms', () => {
       expect(l26.isFinale).toBe(true);
@@ -1260,5 +1260,56 @@ describe('levels & solver gate', () => {
       expect(finalWorld.activeBridges.has(coordKey([6, 2, 0]))).toBe(true);
       expect(calcStars(replay.finalState.moves, l26.parMoves)).toBe(3);
     });
+  });
+
+  describe('Expansion 12 new levels (Chapters 1–6 pacing & mechanics gate, <200ms BFS)', () => {
+    const EXPANSION_SPECS: ReadonlyArray<{
+      id: string;
+      expectedMin: number;
+      requiredActionTypes: ReadonlyArray<string>;
+    }> = [
+      { id: 'level04', expectedMin: 4, requiredActionTypes: ['rotatePrism'] },
+      { id: 'level05', expectedMin: 4, requiredActionTypes: ['pushBlock', 'rotatePrism'] },
+      { id: 'level06', expectedMin: 5, requiredActionTypes: ['rotatePrism', 'pushBlock'] },
+      { id: 'level10', expectedMin: 4, requiredActionTypes: ['rotatePrism', 'rotateSplitter'] },
+      { id: 'level12', expectedMin: 5, requiredActionTypes: ['rotatePrism', 'rotateSplitter', 'pushBlock'] },
+      { id: 'level14', expectedMin: 5, requiredActionTypes: ['pushBlock', 'rotatePrism'] },
+      { id: 'level16', expectedMin: 5, requiredActionTypes: ['rotatePrism', 'pushBlock'] },
+      { id: 'level18', expectedMin: 6, requiredActionTypes: ['pushBlock', 'rotateSplitter', 'rotatePrism'] },
+      { id: 'level22', expectedMin: 5, requiredActionTypes: ['rotatePrism', 'rotateVerticalPrism', 'pushBlock'] },
+      { id: 'level28', expectedMin: 7, requiredActionTypes: ['pushBlock', 'rotatePrism', 'rotateVerticalPrism'] },
+      { id: 'level33', expectedMin: 7, requiredActionTypes: ['pushBlock', 'rotatePrism', 'rotateSplitter'] },
+      { id: 'level36', expectedMin: 7, requiredActionTypes: ['pushBlock', 'rotateVerticalPrism'] },
+    ];
+
+    for (const spec of EXPANSION_SPECS) {
+      it(`${spec.id} solves optimally in ${spec.expectedMin} moves under 200ms using all intended mechanics`, () => {
+        const lvl = LEVELS.find((l) => l.id === spec.id)!;
+        expect(lvl).toBeDefined();
+        expect(lvl.gridSize[0]).toBeLessThanOrEqual(8);
+        expect(lvl.gridSize[1]).toBeLessThanOrEqual(4);
+        expect(lvl.gridSize[2]).toBeLessThanOrEqual(7);
+
+        const t0 = performance.now();
+        const solved = solveLevel(lvl);
+        const elapsedMs = performance.now() - t0;
+        expect(elapsedMs).toBeLessThan(200);
+        expect(solved.status).toBe('solvable');
+        expect(solved.minInteractions).toBe(spec.expectedMin);
+        expect(lvl.parMoves).toBe(spec.expectedMin);
+
+        const steps = solved.steps!;
+        for (const reqType of spec.requiredActionTypes) {
+          expect(steps.some((s) => s.type === reqType)).toBe(true);
+        }
+
+        const replay = replaySolution(lvl, initState(lvl), steps);
+        expect(replay.ok).toBe(true);
+        if (!replay.ok) return;
+        expect(replay.finalState.isWon).toBe(true);
+        expect(replay.finalState.moves).toBe(spec.expectedMin);
+        expect(calcStars(replay.finalState.moves, lvl.parMoves)).toBe(3);
+      });
+    }
   });
 });

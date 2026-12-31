@@ -31,10 +31,10 @@ import {
 
 describe('Phase B Finale Static Optimal Solutions (anti-staleness gate)', () => {
   it('replays all 3 acts to isWon===true, matches solveLevel().minInteractions, and preserves beam signatures', () => {
-    const expectedVerticalCounts: Record<'level26a' | 'level26b' | 'level26', number> = {
-      level26a: 0,
-      level26b: 2,
-      level26: 3,
+    const expectedVerticalCounts: Record<'levelEa' | 'levelEb' | 'levelEc', number> = {
+      levelEa: 0,
+      levelEb: 2,
+      levelEc: 3,
     };
 
     const resolved = getResolvedFinaleTrilogy();

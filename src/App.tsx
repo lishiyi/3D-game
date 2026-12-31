@@ -1,6 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { installAudioUnlockListeners } from './audio/client';
-import { GameCanvas } from './scene/GameCanvas';
 import { applyThemeToDocument, getSceneTheme } from './scene/themes';
 import { useGameStore } from './store/useGameStore';
 import { HUD } from './ui/HUD';
@@ -9,6 +8,9 @@ import { reloadWithVersion } from './ui/useAppUpdate';
 
 const LazyDebug2DView = lazy(() =>
   import('./debug/Debug2DView').then((mod) => ({ default: mod.Debug2DView })),
+);
+const LazyGameCanvas = lazy(() =>
+  import('./scene/GameCanvas').then((mod) => ({ default: mod.GameCanvas })),
 );
 
 function hasDebugQueryParam(): boolean {
@@ -62,7 +64,9 @@ export function App() {
           style={{ backgroundColor: theme.bodyBg }}
           className="relative h-full w-full overflow-hidden transition-colors duration-300"
         >
-          <GameCanvas />
+          <Suspense fallback={null}>
+            <LazyGameCanvas />
+          </Suspense>
           <HUD showDebug2DEntry={showDebug2DEntry} />
           <ZenCover />
         </main>

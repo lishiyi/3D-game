@@ -70,45 +70,45 @@ describe('Finale Trilogy: isFinale vs isGrandFinale split', () => {
     expect(isGrandFinale({ isFinale: true, finaleAct: 3 })).toBe(true);
     expect(isGrandFinale({ finaleAct: 3 })).toBe(true);
 
-    const l25 = LEVELS.find((l) => l.id === 'level25')!;
-    const l26a = LEVELS.find((l) => l.id === 'level26a')!;
-    const l26b = LEVELS.find((l) => l.id === 'level26b')!;
-    const l26 = LEVELS.find((l) => l.id === 'level26')!;
+    const l37 = LEVELS.find((l) => l.id === 'level37')!;
+    const lEa = LEVELS.find((l) => l.id === 'levelEa')!;
+    const lEb = LEVELS.find((l) => l.id === 'levelEb')!;
+    const lEc = LEVELS.find((l) => l.id === 'levelEc')!;
 
-    expect(Boolean(l25.isFinale)).toBe(false);
-    expect(l26a.isFinale).toBe(true);
-    expect(l26b.isFinale).toBe(true);
-    expect(l26.isFinale).toBe(true);
-    expect(isGrandFinale(l26a)).toBe(false);
-    expect(isGrandFinale(l26b)).toBe(false);
-    expect(isGrandFinale(l26)).toBe(true);
+    expect(Boolean(l37.isFinale)).toBe(false);
+    expect(lEa.isFinale).toBe(true);
+    expect(lEb.isFinale).toBe(true);
+    expect(lEc.isFinale).toBe(true);
+    expect(isGrandFinale(lEa)).toBe(false);
+    expect(isGrandFinale(lEb)).toBe(false);
+    expect(isGrandFinale(lEc)).toBe(true);
   });
 
   it('computes WinModal delay, pagoda clear banners, and transition CTA labels cleanly per act', () => {
-    const l24 = LEVELS.find((l) => l.id === 'level24')!;
-    const l25 = LEVELS.find((l) => l.id === 'level25')!;
-    const l26a = LEVELS.find((l) => l.id === 'level26a')!;
-    const l26b = LEVELS.find((l) => l.id === 'level26b')!;
-    const l26 = LEVELS.find((l) => l.id === 'level26')!;
+    const l36 = LEVELS.find((l) => l.id === 'level36')!;
+    const l37 = LEVELS.find((l) => l.id === 'level37')!;
+    const lEa = LEVELS.find((l) => l.id === 'levelEa')!;
+    const lEb = LEVELS.find((l) => l.id === 'levelEb')!;
+    const lEc = LEVELS.find((l) => l.id === 'levelEc')!;
 
-    expect(getWinDrawerDelayMs(l25)).toBe(WIN_DRAWER_DELAY_MS);
-    expect(getWinDrawerDelayMs(l26a)).toBe(WIN_DRAWER_DELAY_MS);
-    expect(getWinDrawerDelayMs(l26b)).toBe(WIN_DRAWER_DELAY_MS);
-    expect(getWinDrawerDelayMs(l26)).toBe(FINALE_WIN_DRAWER_DELAY_MS);
+    expect(getWinDrawerDelayMs(l37)).toBe(WIN_DRAWER_DELAY_MS);
+    expect(getWinDrawerDelayMs(lEa)).toBe(WIN_DRAWER_DELAY_MS);
+    expect(getWinDrawerDelayMs(lEb)).toBe(WIN_DRAWER_DELAY_MS);
+    expect(getWinDrawerDelayMs(lEc)).toBe(FINALE_WIN_DRAWER_DELAY_MS);
 
-    expect(getFinaleActClearBanner(l25)).toBeNull();
-    expect(getFinaleActClearBanner(l26a)).toContain('禅塔底层已点亮');
-    expect(getFinaleActClearBanner(l26b)).toContain('禅塔中层已点亮');
-    expect(getFinaleActClearBanner(l26)).toBeNull();
+    expect(getFinaleActClearBanner(l37)).toBeNull();
+    expect(getFinaleActClearBanner(lEa)).toContain('禅塔底层已点亮');
+    expect(getFinaleActClearBanner(lEb)).toContain('禅塔中层已点亮');
+    expect(getFinaleActClearBanner(lEc)).toBeNull();
 
-    expect(getWinModalNextCtaLabel(l24, l25)).toBe('下一关');
-    expect(getWinModalNextCtaLabel(l25, l26a)).toBe('开启终章 · 破镜开基');
-    expect(getWinModalNextCtaLabel(l26a, l26b)).toBe('步入终章·二 · 垂光接霄');
-    expect(getWinModalNextCtaLabel(l26b, l26)).toBe('登顶终章·三 · 万象归禅');
+    expect(getWinModalNextCtaLabel(l36, l37)).toBe('下一关');
+    expect(getWinModalNextCtaLabel(l37, lEa)).toBe('开启终章 · 破镜开基');
+    expect(getWinModalNextCtaLabel(lEa, lEb)).toBe('步入终章·二 · 垂光接霄');
+    expect(getWinModalNextCtaLabel(lEb, lEc)).toBe('登顶终章·三 · 万象归禅');
   });
 
   it('triggers standard playWin() on Finale Acts 1 & 2 and bronze-bowl playFinaleWin() strictly on Act 3', () => {
-    solveActiveLevelInStore('level26a');
+    solveActiveLevelInStore('levelEa');
     expect(mockPlayWin).toHaveBeenCalledTimes(1);
     expect(mockPlayFinaleWin).not.toHaveBeenCalled();
     expect(useGameStore.getState().finalePhase).toBe('idle');
@@ -116,7 +116,7 @@ describe('Finale Trilogy: isFinale vs isGrandFinale split', () => {
     mockPlayWin.mockClear();
     mockPlayFinaleWin.mockClear();
 
-    solveActiveLevelInStore('level26b');
+    solveActiveLevelInStore('levelEb');
     expect(mockPlayWin).toHaveBeenCalledTimes(1);
     expect(mockPlayFinaleWin).not.toHaveBeenCalled();
     expect(useGameStore.getState().finalePhase).toBe('idle');
@@ -124,7 +124,7 @@ describe('Finale Trilogy: isFinale vs isGrandFinale split', () => {
     mockPlayWin.mockClear();
     mockPlayFinaleWin.mockClear();
 
-    solveActiveLevelInStore('level26');
+    solveActiveLevelInStore('levelEc');
     expect(mockPlayFinaleWin).toHaveBeenCalledTimes(1);
     expect(mockPlayWin).not.toHaveBeenCalled();
     // Deterministic mode skips 5.3s cinematic directly to showcase freeze frame

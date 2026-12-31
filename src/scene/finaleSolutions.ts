@@ -8,9 +8,9 @@ import type {
   LevelDefinition,
   SolutionStep,
 } from '../core/types';
-import { getLevelById } from '../levels';
+import { getLevelById, type FinaleLevelId } from '../levels';
 
-export type FinaleTierId = 'level26a' | 'level26b' | 'level26';
+export type FinaleTierId = FinaleLevelId;
 
 export interface FinaleTierPalette {
   core: string;
@@ -40,7 +40,7 @@ export interface FinaleTierSpec {
  */
 export const FINALE_TIER_SPECS: readonly FinaleTierSpec[] = [
   {
-    id: 'level26a',
+    id: 'levelEa',
     act: 1,
     label: '底层 · 琥珀金',
     scale: 1.12,
@@ -55,7 +55,7 @@ export const FINALE_TIER_SPECS: readonly FinaleTierSpec[] = [
     },
   },
   {
-    id: 'level26b',
+    id: 'levelEb',
     act: 2,
     label: '中层 · 青瓷月白',
     scale: 1.01,
@@ -70,7 +70,7 @@ export const FINALE_TIER_SPECS: readonly FinaleTierSpec[] = [
     },
   },
   {
-    id: 'level26',
+    id: 'levelEc',
     act: 3,
     label: '顶层 · 鸟居朱砂',
     scale: 0.84,
@@ -104,7 +104,7 @@ export const FINALE_LOTUS_PARAMS = {
  * and `tests/scene/finaleLotus.test.ts`.
  */
 export const FINALE_STATIC_SOLUTIONS: Readonly<Record<FinaleTierId, readonly SolutionStep[]>> = {
-  level26a: [
+  levelEa: [
     { type: 'rotatePrism', prismId: 'pW', standPos: [0, 1, 4], path: [] },
     { type: 'rotatePrism', prismId: 'pNW', standPos: [1, 1, 1], path: [] },
     { type: 'rotateSplitter', splitterId: 's1', standPos: [3, 1, 6], path: [] },
@@ -113,7 +113,7 @@ export const FINALE_STATIC_SOLUTIONS: Readonly<Record<FinaleTierId, readonly Sol
     { type: 'pushBlock', blockId: 'b1', dir: 'N', standPos: [4, 1, 3], path: [] },
     { type: 'moveToGoal', target: [5, 1, 1], path: [] },
   ],
-  level26b: [
+  levelEb: [
     { type: 'rotateSplitter', splitterId: 's1', standPos: [3, 1, 5], path: [] },
     { type: 'rotatePrism', prismId: 'pW1', standPos: [1, 1, 4], path: [] },
     { type: 'rotateVerticalPrism', verticalPrismId: 'vpDownE', standPos: [6, 2, 4], path: [] },
@@ -123,7 +123,7 @@ export const FINALE_STATIC_SOLUTIONS: Readonly<Record<FinaleTierId, readonly Sol
     { type: 'rotateVerticalPrism', verticalPrismId: 'vpDownNW', standPos: [2, 3, 0], path: [] },
     { type: 'moveToGoal', target: [6, 3, 0], path: [] },
   ],
-  level26: [
+  levelEc: [
     { type: 'rotatePrism', prismId: 'p1', standPos: [2, 1, 6], path: [] },
     { type: 'rotatePrism', prismId: 'p1', standPos: [2, 1, 6], path: [] },
     { type: 'rotateSplitter', splitterId: 's1', standPos: [2, 1, 6], path: [] },

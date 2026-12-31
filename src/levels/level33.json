@@ -1,0 +1,66 @@
+{
+  "id": "level33",
+  "name": "斜玉分光",
+  "subtitle": "Split Jade",
+  "gridSize": [7,4,7],
+  "expectedMinMoves": 7,
+  "parMoves": 7,
+  "initialCameraPreset": "iso-se",
+  "tiles": [
+    {"pos":[2,0,0],"type":"solid"},
+    {"pos":[1,0,1],"type":"solid"},
+    {"pos":[2,0,1],"type":"solid"},
+    {"pos":[3,0,1],"type":"solid"},
+    {"pos":[4,0,1],"type":"solid"},
+    {"pos":[5,0,1],"type":"solid"},
+    {"pos":[0,0,2],"type":"solid"},
+    {"pos":[1,0,2],"type":"lightBridge"},
+    {"pos":[2,0,2],"type":"solid"},
+    {"pos":[3,0,2],"type":"solid"},
+    {"pos":[4,0,2],"type":"solid"},
+    {"pos":[5,0,2],"type":"solid"},
+    {"pos":[3,0,3],"type":"lightBridge"},
+    {"pos":[0,0,4],"type":"solid"},
+    {"pos":[1,0,4],"type":"lightBridge"},
+    {"pos":[2,0,4],"type":"solid"},
+    {"pos":[3,0,4],"type":"solid"},
+    {"pos":[4,0,4],"type":"solid"},
+    {"pos":[5,0,4],"type":"solid"},
+    {"pos":[6,0,4],"type":"solid"},
+    {"pos":[0,0,5],"type":"lightBridge"},
+    {"pos":[1,0,5],"type":"solid"},
+    {"pos":[2,0,5],"type":"solid"},
+    {"pos":[3,0,5],"type":"solid"},
+    {"pos":[4,0,5],"type":"solid"},
+    {"pos":[5,0,5],"type":"solid"},
+    {"pos":[6,0,5],"type":"solid"},
+    {"pos":[0,0,6],"type":"solid"},
+    {"pos":[3,0,6],"type":"solid"},
+    {"pos":[4,0,6],"type":"solid"},
+    {"pos":[5,0,6],"type":"solid"}
+  ],
+  "emitters": [
+    {"id":"e1","pos":[1,1,5],"dir":"E"},
+    {"id":"e2","pos":[2,1,0],"dir":"S"}
+  ],
+  "splitters": [
+    {"id":"s1","pos":[2,1,2],"facing":3}
+  ],
+  "prisms": [
+    {"id":"p1","pos":[0,1,2],"facing":0},
+    {"id":"p2","pos":[5,1,2],"facing":1}
+  ],
+  "blocks": [
+    {"id":"m1","pos":[4,1,5],"kind":"mirrorSlash"}
+  ],
+  "playerStart": [5,1,5],
+  "goal": [0,1,6],
+  "decorations": [
+    {"pos":[6,0,0],"kind":"pine"},
+    {"pos":[6,0,6],"kind":"lantern"},
+    {"pos":[1,0,3],"kind":"water"},
+    {"pos":[2,0,3],"kind":"water"},
+    {"pos":[4,0,3],"kind":"water"},
+    {"pos":[5,0,3],"kind":"water"}
+  ]
+}
