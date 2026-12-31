@@ -1,9 +1,10 @@
-import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { isAudioMuted, subscribeAudioMute, toggleAudioMuted } from '../audio/client';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { AUDIO_MODE_META, getAudioMode, type AudioMode } from '../audio/client';
 import { LEVELS } from '../levels';
 import { getSceneTheme, type ThemeId } from '../scene/themes';
 import { isDebugModeUrl, isTestModeUrl } from '../store/persistence';
 import { useGameStore } from '../store/useGameStore';
+import { AudioIcon } from './AudioIcon';
 import { getOnboardingGuide, isMechanicTipLevel } from './onboarding';
 import { ThemeIcon } from './ThemeIcon';
 import { WinModal } from './WinModal';
@@ -43,6 +44,8 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
   const deterministicMode = useGameStore((s) => s.deterministicMode);
   const showCover = useGameStore((s) => s.showCover);
   const themeId = useGameStore((s) => s.theme);
+  const bgmEnabled = useGameStore((s) => s.bgmEnabled);
+  const sfxEnabled = useGameStore((s) => s.sfxEnabled);
   const levelDrawerOpen = useGameStore((s) => s.levelDrawerOpen);
   const undoStack = useGameStore((s) => s.undoStack);
   const solverResult = useGameStore((s) => s.solverResult);
@@ -71,12 +74,16 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
   const dismissToast = useGameStore((s) => s.dismissToast);
   const setLevelDrawerOpen = useGameStore((s) => s.setLevelDrawerOpen);
   const cycleTheme = useGameStore((s) => s.cycleTheme);
+  const cycleAudioMode = useGameStore((s) => s.cycleAudioMode);
   const markTipSeen = useGameStore((s) => s.markTipSeen);
   const dismissOnboarding = useGameStore((s) => s.dismissOnboarding);
 
   const [themeToast, setThemeToast] = useState<string | null>(null);
+  const [audioToast, setAudioToast] = useState<string | null>(null);
   const themeToastTimerRef = useRef<number | null>(null);
-  const isMuted = useSyncExternalStore(subscribeAudioMute, isAudioMuted, () => true);
+  const audioToastTimerRef = useRef<number | null>(null);
+  const audioMode = getAudioMode(bgmEnabled, sfxEnabled);
+  const audioMeta = AUDIO_MODE_META[audioMode];
   const { currentVersion, hasUpdate, manualStatus, checkNow, applyUpdate } = useAppUpdate();
 
   const theme = getSceneTheme(themeId);
@@ -84,6 +91,7 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
   const isDebugMode = isDebugModeUrl();
 
   const showThemeFeedback = (nextId: ThemeId) => {
+    setAudioToast(null);
     setThemeToast(getSceneTheme(nextId).fullName);
     if (themeToastTimerRef.current !== null) {
       window.clearTimeout(themeToastTimerRef.current);
@@ -94,10 +102,26 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
     }, 1400);
   };
 
+  const showAudioFeedback = (nextMode: AudioMode) => {
+    if (isTestMode || deterministicMode) return;
+    setThemeToast(null);
+    setAudioToast(AUDIO_MODE_META[nextMode].toastText);
+    if (audioToastTimerRef.current !== null) {
+      window.clearTimeout(audioToastTimerRef.current);
+    }
+    audioToastTimerRef.current = window.setTimeout(() => {
+      setAudioToast(null);
+      audioToastTimerRef.current = null;
+    }, 1400);
+  };
+
   useEffect(() => {
     return () => {
       if (themeToastTimerRef.current !== null) {
         window.clearTimeout(themeToastTimerRef.current);
+      }
+      if (audioToastTimerRef.current !== null) {
+        window.clearTimeout(audioToastTimerRef.current);
       }
     };
   }, []);
@@ -288,44 +312,27 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
 
               <button
                 type="button"
-                onClick={() => toggleAudioMuted()}
+                onClick={() => {
+                  const nextMode = cycleAudioMode();
+                  showAudioFeedback(nextMode);
+                }}
                 data-testid="hud-mute-toggle"
-                aria-pressed={isMuted}
-                aria-label={isMuted ? '开启音效' : '静音'}
-                title={isMuted ? '开启音效' : '静音'}
+                data-audio-mode={audioMode}
+                aria-pressed={audioMode === 'muted'}
+                aria-label={audioMeta.ariaLabel}
+                title={audioMeta.title}
                 className={`pointer-events-auto flex h-9 w-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-2xl border shadow-xs backdrop-blur-sm transition active:scale-95 ${theme.ui.surface} ${theme.ui.textPrimary}`}
               >
-                {isMuted ? (
-                  <svg
-                    viewBox="0 0 24 24"
-                    className={`h-4 w-4 ${theme.ui.textSecondary}`}
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M11 5 6 9H3v6h3l5 4V5Z" />
-                    <path d="m22 9-6 6" />
-                    <path d="m16 9 6 6" />
-                  </svg>
-                ) : (
-                  <svg
-                    viewBox="0 0 24 24"
-                    className={`h-4 w-4 ${theme.ui.accent}`}
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M11 5 6 9H3v6h3l5 4V5Z" />
-                    <path d="M15.5 8.5a5 5 0 0 1 0 7" />
-                    <path d="M18.8 5.8a9 9 0 0 1 0 12.4" />
-                  </svg>
-                )}
+                <AudioIcon
+                  mode={audioMode}
+                  className={`h-4 w-4 ${
+                    audioMode === 'muted'
+                      ? theme.ui.textSecondary
+                      : audioMode === 'sfx-only'
+                        ? theme.ui.textPrimary
+                        : theme.ui.accent
+                  }`}
+                />
               </button>
             </div>
           </header>
@@ -354,7 +361,19 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
             </div>
           )}
 
-          {!beamPreview && !themeToast && canMountOnboarding && (
+          {audioToast && !themeToast && !beamPreview && (
+            <div className="flex justify-center">
+              <div
+                role="status"
+                data-testid="audio-toast"
+                className={`pointer-events-none rounded-full border px-3 py-1 text-xs font-medium shadow-xs backdrop-blur-sm ${theme.ui.surface} ${theme.ui.textPrimary}`}
+              >
+                {audioToast}
+              </div>
+            </div>
+          )}
+
+          {!beamPreview && !themeToast && !audioToast && canMountOnboarding && (
             <Suspense fallback={null}>
               <LazyOnboardingGuideBubble
                 guide={onboardingGuide}

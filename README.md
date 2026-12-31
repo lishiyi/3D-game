@@ -13,8 +13,8 @@
 - **纯逻辑核心层与无副作用光路预演（`src/core/` & `src/workers/`）**：零 React / Three.js / DOM 依赖的纯 TypeScript 6 向光学引擎（水平 4 向 + `+Y`/`-Y` 垂光）与 16 轮不动点状态机；支持长按棱镜/分光镜/竖直折光镜（300ms）触发无副作用下一转光路虚线预演与桥体/升降台变化轮廓提示，三态手势防冲突（拖动旋转与双指缩放零阻塞）；内置完备三态宏动作 BFS 求解器（Web Worker 异步运行）与全量 26 关单关 `< 200ms` Vitest 门禁。
 - **程序化 PBR 质感与终章天象演出（`src/scene/`）**：零外部 `.glb` 模型与贴图资产，全程序化生成石膏微噪点/边缘 AO、赤陶、拉丝黄铜、漆木纹理、河床鹅卵石与罗盘刻度贴图；日式胡桃木卯榫托盘 + `InstancedMesh` 单 Draw Call 柱状玄武岩浮岛底座、微缩朱红鸟居与暖金禅印、Fresnel 琉璃棱镜/分光镜/竖直镜、墨玉石与玉雕斜脊游镜石、竖槽光感升降台与折纸灯灵；L26《万象归禅》独享零额外 Draw Call 的“日蚀金环星夜 → 1.8s 鎏金破晓”天象渐变、高位缓绕特写与庆典金尘微粒。
 - **三套程序化昼夜光影皮肤与禅意开屏封面（`src/scene/themes.ts` & `src/ui/ZenCover.tsx`）**：支持「白昼枯山」「暮色灯影」「月夜霜庭」三套昼夜皮肤（含和纸天空着色器、丝绸流动光束与主题微粒）一键切换并同步 iOS 状态栏 `theme-color`；冷启动展示实时 3D 箱庭缓绕禅意封面（支持一键入庭/续关、切换皮肤与静音，并在首次交互同步解锁 iOS 音效）；首屏 JS gzip 严格控制在 `<= 300 KB`。
-- **纯 Web Audio API 五声音阶实时合成器（`src/audio/synth.ts`）**：零外部音频文件，实时合成木琴脚步、玻璃风铃转镜/分光镜、长按预演轻音、墨玉/游镜石滑擦落石、光藤/幽影桥共鸣、升降台石柱滑音、通关琶音和弦以及 L26 专属加长版寺庙铜钵五声音阶终曲，支持 iOS Safari 主屏幕首次触摸自动解锁 `AudioContext` 与顶部安全区一键静音持久化。
-- **安全离线 PWA 与非侵入式更新（`vite-plugin-pwa` + `version.json`）**：Workbox 缓存强制带 `helio-terrarium-` 前缀防同源污染，`version.json` 排除预缓存并走 `NetworkOnly`；采用 `registerType: 'prompt'` 绝不静默打断解谜，SW `needRefresh` 与 `version.json` 双信号合一提示「发现新版本 · 点击更新」，更新重载后自动保留当前关卡并跳过封面，离线检查更新时优雅提示本地缓存状态。
+- **三乐章极简古琴/尺八真实器乐 BGM 与五声音阶 SFX（`src/audio/` & `public/audio/`）**：全作按章节编排三乐章器乐配乐——L01–L10 纯古琴、L11–L25 空灵尺八、L26 独立终章古琴与尺八对话（AAC-LC `-18 LUFS` 呼吸感留白循环），与纯 Web Audio API 五声音阶实时合成音效共享单一 `AudioContext`（兼容 iOS 主屏幕实体静音键与切后台自动挂起省电）；支持同乐章自然连播、跨乐章平滑淡切、单槽内存驻留防并发竞态，以及随白昼/暮色/月夜皮肤联动的低通滤波氛围调制；顶部提供「全开 → 仅音效 → 全静音」单手三态快切，选关抽屉内置「背景音乐 / 交互音效」独立双开关。
+- **安全离线 PWA 与按需音频缓存（`vite-plugin-pwa` + `version.json`）**：Workbox 缓存强制带 `helio-terrarium-` 前缀防同源污染，`version.json` 排除预缓存并走 `NetworkOnly`，`.m4a` 乐章音频不写入首屏预缓存而采用 `CacheFirst`（`helio-terrarium-audio`）按需离线缓存；采用 `registerType: 'prompt'` 绝不静默打断解谜，SW `needRefresh` 与 `version.json` 双信号合一提示「发现新版本 · 点击更新」，更新重载后自动保留当前关卡并跳过封面，离线检查更新时优雅提示本地缓存状态。
 
 ## 本地开发与验证
 

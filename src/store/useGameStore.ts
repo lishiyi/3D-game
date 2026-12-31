@@ -33,15 +33,25 @@ import {
   type StarRating,
 } from '../core/types';
 import {
+  cycleAudioMode as cycleClientAudioMode,
+  isBgmEnabled as isClientBgmEnabled,
+  isSfxEnabled as isClientSfxEnabled,
   playBridgeChange,
+  playFinaleWin,
   playLiftMove,
   playPushBlock,
   playReject,
   playRotatePrism,
   playRotateSplitter,
   playWin,
-  playFinaleWin,
   setAudioTestMode,
+  setBgmEnabled as setClientBgmEnabled,
+  setSfxEnabled as setClientSfxEnabled,
+  subscribeAudioState,
+  syncBgmContext,
+  syncBgmTheme,
+  unlockAudio,
+  type AudioMode,
 } from '../audio/client';
 import { getLevelById } from '../levels';
 import { applyThemeToDocument, getNextThemeId, type ThemeId } from '../scene/themes';
@@ -206,6 +216,8 @@ interface GameStore {
   sceneMounted: boolean;
   deterministicMode: boolean;
   theme: ThemeId;
+  bgmEnabled: boolean;
+  sfxEnabled: boolean;
   showCover: boolean;
   levelDrawerOpen: boolean;
   cameraPreset: DebugCameraPreset;
@@ -238,6 +250,9 @@ interface GameStore {
   setDeterministicMode: (enabled: boolean) => void;
   setTheme: (theme: ThemeId) => void;
   cycleTheme: () => ThemeId;
+  setBgmEnabled: (enabled: boolean) => void;
+  setSfxEnabled: (enabled: boolean) => void;
+  cycleAudioMode: () => AudioMode;
   setShowCover: (show: boolean) => void;
   enterFromCover: (openLevelDrawer?: boolean) => void;
   setLevelDrawerOpen: (open: boolean) => void;
@@ -743,6 +758,7 @@ const initialLevel = resolveInitialLevel();
 const initialBundle = makeLevelBundle(initialLevel);
 const initialTheme = readStoredTheme();
 applyThemeToDocument(initialTheme);
+syncBgmContext(initialLevel.id, initialTheme);
 
 export const useGameStore = create<GameStore>((set, get) => ({
   level: initialLevel,
@@ -754,6 +770,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
   sceneMounted: false,
   deterministicMode: isTestModeUrl(),
   theme: initialTheme,
+  bgmEnabled: isClientBgmEnabled(),
+  sfxEnabled: isClientSfxEnabled(),
   showCover: resolveInitialShowCover(),
   levelDrawerOpen: false,
   cameraPreset: initialLevel.initialCameraPreset ?? 'iso-se',
@@ -796,39 +814,75 @@ export const useGameStore = create<GameStore>((set, get) => ({
     setAudioTestMode(enabled ? true : null);
     if (enabled) {
       applyThemeToDocument('day');
+      syncBgmTheme('day');
       set({
         deterministicMode: true,
         theme: 'day',
+        bgmEnabled: isClientBgmEnabled(),
+        sfxEnabled: isClientSfxEnabled(),
         showCover: false,
         beamPreview: null,
       });
     } else {
-      set({ deterministicMode: false });
+      set({
+        deterministicMode: false,
+        bgmEnabled: isClientBgmEnabled(),
+        sfxEnabled: isClientSfxEnabled(),
+      });
     }
   },
 
   setTheme: (theme) => {
     if (get().deterministicMode || isTestModeUrl()) {
       applyThemeToDocument('day');
+      syncBgmTheme('day');
       set({ theme: 'day' });
       return;
     }
     writeStoredTheme(theme);
     applyThemeToDocument(theme);
+    syncBgmTheme(theme);
     set({ theme });
   },
 
   cycleTheme: () => {
     if (get().deterministicMode || isTestModeUrl()) {
       applyThemeToDocument('day');
+      syncBgmTheme('day');
       set({ theme: 'day' });
       return 'day';
     }
     const next = getNextThemeId(get().theme);
     writeStoredTheme(next);
     applyThemeToDocument(next);
+    syncBgmTheme(next);
     set({ theme: next });
     return next;
+  },
+
+  setBgmEnabled: (enabled) => {
+    setClientBgmEnabled(enabled);
+    set({
+      bgmEnabled: isClientBgmEnabled(),
+      sfxEnabled: isClientSfxEnabled(),
+    });
+  },
+
+  setSfxEnabled: (enabled) => {
+    setClientSfxEnabled(enabled);
+    set({
+      bgmEnabled: isClientBgmEnabled(),
+      sfxEnabled: isClientSfxEnabled(),
+    });
+  },
+
+  cycleAudioMode: () => {
+    const mode = cycleClientAudioMode();
+    set({
+      bgmEnabled: isClientBgmEnabled(),
+      sfxEnabled: isClientSfxEnabled(),
+    });
+    return mode;
   },
 
   setShowCover: (show) => {
@@ -839,7 +893,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   enterFromCover: (openLevelDrawer = false) => {
-    const { level } = get();
+    const { level, theme } = get();
+    syncBgmContext(level.id, theme);
+    unlockAudio();
     const preset: DebugCameraPreset = level.initialCameraPreset ?? 'iso-se';
     set({
       showCover: false,
@@ -962,6 +1018,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const found = getLevelById(levelId);
     if (!found) return;
     writeStoredLevelId(found.id);
+    syncBgmContext(found.id, get().theme);
     const bundle = makeLevelBundle(found);
     invalidateSolverRequests(found, bundle.state);
     const preset: DebugCameraPreset = found.initialCameraPreset ?? 'iso-se';
@@ -997,6 +1054,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   loadCustomLevel: (level) => {
+    syncBgmContext(level.id, get().theme);
     const bundle = makeLevelBundle(level);
     invalidateSolverRequests(level, bundle.state);
     const preset: DebugCameraPreset = level.initialCameraPreset ?? 'iso-se';
@@ -1505,3 +1563,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
     set({ rejectToast: null });
   },
 }));
+
+subscribeAudioState(() => {
+  const nextBgm = isClientBgmEnabled();
+  const nextSfx = isClientSfxEnabled();
+  const cur = useGameStore.getState();
+  if (cur.bgmEnabled !== nextBgm || cur.sfxEnabled !== nextSfx) {
+    useGameStore.setState({ bgmEnabled: nextBgm, sfxEnabled: nextSfx });
+  }
+});

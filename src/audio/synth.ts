@@ -3,27 +3,28 @@
  * Zero external audio assets; safe no-op in headless/unsupported environments and ?testMode=1.
  */
 
+import {
+  createSharedAudioContextManager,
+  defaultIsAudioTestMode,
+  sharedAudioContext,
+  type SharedAudioContextManager,
+} from './context';
+
+export { sharedAudioContext, createSharedAudioContextManager };
+export const getSharedAudioContext = () => sharedAudioContext.getContext();
+export const ensureSharedAudioContext = () => sharedAudioContext.ensureContext();
+export const unlockSharedAudioContext = () => sharedAudioContext.unlock();
+
 export const MUTE_STORAGE_KEY = 'helio-terrarium:muted';
 
 // C major pentatonic scale (C5, D5, E5, G5, A5, C6)
 const PENTATONIC_HZ = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5] as const;
 
-type WebkitWindow = Window & {
-  webkitAudioContext?: typeof AudioContext;
-};
-
 interface SynthEnvironment {
   getWindow?: () => (Window & typeof globalThis) | undefined;
   isTestMode?: () => boolean;
-}
-
-function defaultIsTestMode(win: (Window & typeof globalThis) | undefined): boolean {
-  if (!win) return false;
-  try {
-    return new URLSearchParams(win.location.search).get('testMode') === '1';
-  } catch {
-    return false;
-  }
+  sharedContext?: SharedAudioContextManager;
+  persistMute?: boolean;
 }
 
 function readStoredMute(
@@ -32,7 +33,8 @@ function readStoredMute(
 ): boolean {
   if (testMode || !win) return false;
   try {
-    return win.localStorage?.getItem(MUTE_STORAGE_KEY) === 'true';
+    const raw = win.localStorage?.getItem(MUTE_STORAGE_KEY);
+    return raw === 'true' || raw === '1';
   } catch {
     return false;
   }
@@ -74,19 +76,26 @@ export interface PentatonicSynth {
 export function createPentatonicSynth(env: SynthEnvironment = {}): PentatonicSynth {
   const getWin = () =>
     env.getWindow ? env.getWindow() : typeof window !== 'undefined' ? window : undefined;
+  const persistMute = env.persistMute ?? true;
 
   let testModeOverride: boolean | null = null;
   const checkTestMode = (): boolean => {
     if (testModeOverride !== null) return testModeOverride;
     if (env.isTestMode) return env.isTestMode();
-    return defaultIsTestMode(getWin());
+    return defaultIsAudioTestMode(getWin());
   };
 
-  let muted = readStoredMute(getWin(), checkTestMode());
-  let audioCtx: AudioContext | null = null;
+  const ctxMgr =
+    env.sharedContext ??
+    createSharedAudioContextManager({
+      getWindow: env.getWindow,
+      isTestMode: checkTestMode,
+    });
+
+  let muted = persistMute ? readStoredMute(getWin(), checkTestMode()) : false;
+  let boundCtx: AudioContext | null = null;
   let masterOut: AudioNode | null = null;
   let noiseBuffer: AudioBuffer | null = null;
-  let didSilentPrime = false;
   const listeners = new Set<() => void>();
 
   const notify = () => {
@@ -101,51 +110,39 @@ export function createPentatonicSynth(env: SynthEnvironment = {}): PentatonicSyn
 
   const isEffectivelyMuted = (): boolean => checkTestMode() || muted;
 
-  const getAudioContextCtor = (): typeof AudioContext | null => {
-    const win = getWin();
-    if (!win) return null;
-    const ctor = win.AudioContext ?? (win as WebkitWindow).webkitAudioContext;
-    return typeof ctor === 'function' ? ctor : null;
-  };
-
   const ensureContext = (): { ctx: AudioContext; out: AudioNode } | null => {
     if (isEffectivelyMuted()) return null;
     try {
-      if (!audioCtx) {
-        const Ctor = getAudioContextCtor();
-        if (!Ctor) return null;
-        audioCtx = new Ctor();
-        const masterGain = audioCtx.createGain();
+      const ctx = ctxMgr.ensureContext();
+      if (!ctx) return null;
+
+      if (boundCtx !== ctx || !masterOut) {
+        const masterGain = ctx.createGain();
         masterGain.gain.value = 0.36;
 
-        if (typeof audioCtx.createDynamicsCompressor === 'function') {
+        if (typeof ctx.createDynamicsCompressor === 'function') {
           try {
-            const limiter = audioCtx.createDynamicsCompressor();
+            const limiter = ctx.createDynamicsCompressor();
             limiter.threshold.value = -14;
             limiter.knee.value = 18;
             limiter.ratio.value = 6;
             limiter.attack.value = 0.004;
             limiter.release.value = 0.12;
             masterGain.connect(limiter);
-            limiter.connect(audioCtx.destination);
+            limiter.connect(ctx.destination);
           } catch {
-            masterGain.connect(audioCtx.destination);
+            masterGain.connect(ctx.destination);
           }
         } else {
-          masterGain.connect(audioCtx.destination);
+          masterGain.connect(ctx.destination);
         }
+        boundCtx = ctx;
         masterOut = masterGain;
-      }
-
-      if (audioCtx.state === 'suspended') {
-        const resumeResult = audioCtx.resume();
-        if (resumeResult && typeof resumeResult.catch === 'function') {
-          resumeResult.catch(() => {});
-        }
+        noiseBuffer = null;
       }
 
       if (!masterOut) return null;
-      return { ctx: audioCtx, out: masterOut };
+      return { ctx, out: masterOut };
     } catch {
       return null;
     }
@@ -173,17 +170,9 @@ export function createPentatonicSynth(env: SynthEnvironment = {}): PentatonicSyn
   const unlockAudio = (): boolean => {
     if (isEffectivelyMuted()) return false;
     try {
-      const pair = ensureContext();
-      if (!pair) return false;
-      const { ctx } = pair;
-      if (!didSilentPrime && typeof ctx.createBuffer === 'function') {
-        didSilentPrime = true;
-        const silent = ctx.createBuffer(1, 1, ctx.sampleRate || 22050);
-        const src = ctx.createBufferSource();
-        src.buffer = silent;
-        src.connect(ctx.destination);
-        src.start(0);
-      }
+      const unlocked = ctxMgr.unlock();
+      if (!unlocked) return false;
+      ensureContext();
       return true;
     } catch {
       return false;
@@ -763,7 +752,9 @@ export function createPentatonicSynth(env: SynthEnvironment = {}): PentatonicSyn
     }
     if (muted === nextMuted) return;
     muted = nextMuted;
-    writeStoredMute(getWin(), false, muted);
+    if (persistMute) {
+      writeStoredMute(getWin(), false, muted);
+    }
     if (!muted) {
       unlockAudio();
     }
@@ -778,6 +769,7 @@ export function createPentatonicSynth(env: SynthEnvironment = {}): PentatonicSyn
 
   const setTestModeOverride = (enabled: boolean | null) => {
     testModeOverride = enabled;
+    ctxMgr.setTestModeOverride(enabled);
     notify();
   };
 
@@ -828,7 +820,10 @@ export function createPentatonicSynth(env: SynthEnvironment = {}): PentatonicSyn
   };
 }
 
-export const audioSynth = createPentatonicSynth();
+export const audioSynth = createPentatonicSynth({
+  sharedContext: sharedAudioContext,
+  persistMute: false,
+});
 
 export const isAudioMuted = () => audioSynth.isMuted();
 export const setAudioMuted = (muted: boolean) => audioSynth.setMuted(muted);

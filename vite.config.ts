@@ -70,6 +70,20 @@ export default defineConfig({
             urlPattern: /\/version\.json(?:\?.*)?$/i,
             handler: 'NetworkOnly',
           },
+          {
+            urlPattern: /\/audio\/[^/?#]+\.m4a(?:\?.*)?$/i,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'helio-terrarium-audio',
+              expiration: {
+                maxEntries: 6,
+                maxAgeSeconds: 60 * 60 * 24 * 90,
+              },
+              cacheableResponse: {
+                statuses: [0, 200],
+              },
+            },
+          },
         ],
       },
     }),

@@ -174,11 +174,17 @@ async function runDeterministicLevelSweep(
   levels: readonly SweepLevelSpec[],
 ): Promise<void> {
   const errors: string[] = [];
+  const audioRequests: string[] = [];
   page.on('console', (msg) => {
     if (msg.type() === 'error') errors.push(`console.error: ${msg.text()}`);
   });
   page.on('pageerror', (err) => {
     errors.push(`pageerror: ${err.message}`);
+  });
+  page.on('request', (req) => {
+    if (req.url().includes('/audio/')) {
+      audioRequests.push(req.url());
+    }
   });
 
   await page.goto('/?testMode=1', { waitUntil: 'networkidle' });
@@ -299,6 +305,7 @@ async function runDeterministicLevelSweep(
     });
   }
 
+  expect(audioRequests).toEqual([]);
   expect(errors).toEqual([]);
 }
 
@@ -686,7 +693,7 @@ test('Case 5: 26-level 7-chapter drawer shows /78 stars, Chapter 6, independent 
   expect(errors).toEqual([]);
 });
 
-test('Case 6: top safe-area mute toggle persists state on 390x844 and stays isolated in ?testMode=1', async ({
+test('Case 6: top 3-state audio toggle & drawer BGM/SFX switches persist on 390x844 and stay isolated in ?testMode=1', async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -699,49 +706,95 @@ test('Case 6: top safe-area mute toggle persists state on 390x844 and stays isol
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/', { waitUntil: 'networkidle' });
+  await expect(page.getByTestId('cover-mute-toggle')).toHaveAttribute('data-audio-mode', 'all');
   await dismissCoverIfVisible(page);
 
-  const muteBtn = page.getByTestId('hud-mute-toggle');
-  await expect(muteBtn).toBeVisible();
-  await expect(muteBtn).toHaveAttribute('aria-pressed', 'false');
+  const audioBtn = page.getByTestId('hud-mute-toggle');
+  await expect(audioBtn).toBeVisible();
+  await expect(audioBtn).toHaveAttribute('data-audio-mode', 'all');
+  await expect(audioBtn).toHaveAttribute('aria-pressed', 'false');
 
   // Ensure button stays inside top 390px viewport without crowding bottom thumb bar
-  const box = await muteBtn.boundingBox();
+  const box = await audioBtn.boundingBox();
   expect(box).not.toBeNull();
   expect(box!.x + box!.width).toBeLessThanOrEqual(390);
   expect(box!.y).toBeLessThan(120);
 
-  // Toggle mute ON and verify localStorage persistence across reload
-  await muteBtn.click();
-  await expect(muteBtn).toHaveAttribute('aria-pressed', 'true');
-  const storedMuted = await page.evaluate(() =>
-    window.localStorage.getItem('helio-terrarium:muted'),
-  );
-  expect(storedMuted).toBe('true');
+  // 1st click: all -> sfx-only (BGM off, SFX on)
+  await audioBtn.click();
+  await expect(audioBtn).toHaveAttribute('data-audio-mode', 'sfx-only');
+  await expect(audioBtn).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByTestId('audio-toast')).toContainText('仅音效');
+  const storedSfxOnly = await page.evaluate(() => ({
+    bgm: window.localStorage.getItem('helio-terrarium:bgm-enabled'),
+    sfx: window.localStorage.getItem('helio-terrarium:sfx-enabled'),
+  }));
+  expect(storedSfxOnly).toEqual({ bgm: 'false', sfx: 'true' });
 
+  // 2nd click: sfx-only -> muted (BGM off, SFX off)
+  await audioBtn.click();
+  await expect(audioBtn).toHaveAttribute('data-audio-mode', 'muted');
+  await expect(audioBtn).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('audio-toast')).toContainText('静音');
+  const storedMuted = await page.evaluate(() => ({
+    bgm: window.localStorage.getItem('helio-terrarium:bgm-enabled'),
+    sfx: window.localStorage.getItem('helio-terrarium:sfx-enabled'),
+  }));
+  expect(storedMuted).toEqual({ bgm: 'false', sfx: 'false' });
+
+  // Reload and verify muted persists on both ZenCover and HUD
   await page.reload({ waitUntil: 'networkidle' });
+  await expect(page.getByTestId('cover-mute-toggle')).toHaveAttribute('data-audio-mode', 'muted');
   await dismissCoverIfVisible(page);
+  await expect(page.getByTestId('hud-mute-toggle')).toHaveAttribute('data-audio-mode', 'muted');
   await expect(page.getByTestId('hud-mute-toggle')).toHaveAttribute('aria-pressed', 'true');
 
-  // Toggle mute OFF and verify persistence
+  // 3rd click: muted -> all (BGM on, SFX on)
   await page.getByTestId('hud-mute-toggle').click();
+  await expect(page.getByTestId('hud-mute-toggle')).toHaveAttribute('data-audio-mode', 'all');
   await expect(page.getByTestId('hud-mute-toggle')).toHaveAttribute('aria-pressed', 'false');
-  const storedUnmuted = await page.evaluate(() =>
-    window.localStorage.getItem('helio-terrarium:muted'),
-  );
-  expect(storedUnmuted).toBe('false');
 
-  // In ?testMode=1, mute button stays forced muted and does not mutate localStorage
+  // Drawer independent BGM & SFX switches: disable BGM only and verify persistence across reload
+  await page.getByRole('button', { name: '选关' }).click();
+  const levelDialog = page.getByRole('dialog', { name: '选择关卡' });
+  await expect(levelDialog).toBeVisible();
+  const bgmSwitch = levelDialog.getByTestId('drawer-bgm-toggle');
+  const sfxSwitch = levelDialog.getByTestId('drawer-sfx-toggle');
+  await expect(bgmSwitch).toHaveAttribute('aria-checked', 'true');
+  await expect(sfxSwitch).toHaveAttribute('aria-checked', 'true');
+
+  await bgmSwitch.click();
+  await expect(bgmSwitch).toHaveAttribute('aria-checked', 'false');
+  await expect(sfxSwitch).toHaveAttribute('aria-checked', 'true');
+  await levelDialog.getByRole('button', { name: '关闭' }).click();
+  await expect(page.getByTestId('hud-mute-toggle')).toHaveAttribute('data-audio-mode', 'sfx-only');
+
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect(page.getByTestId('cover-mute-toggle')).toHaveAttribute('data-audio-mode', 'sfx-only');
+  await dismissCoverIfVisible(page);
+  await expect(page.getByTestId('hud-mute-toggle')).toHaveAttribute('data-audio-mode', 'sfx-only');
+
+  // In ?testMode=1, zero /audio/ requests occur, toggle stays forced muted, and localStorage is untouched
+  const testModeAudioRequests: string[] = [];
+  const onReq = (req: { url: () => string }) => {
+    if (req.url().includes('/audio/')) testModeAudioRequests.push(req.url());
+  };
+  page.on('request', onReq);
   await page.goto('/?testMode=1', { waitUntil: 'networkidle' });
   await waitForBridgeReady(page);
-  const testModeMuteBtn = page.getByTestId('hud-mute-toggle');
-  await expect(testModeMuteBtn).toHaveAttribute('aria-pressed', 'true');
-  await testModeMuteBtn.click();
-  await expect(testModeMuteBtn).toHaveAttribute('aria-pressed', 'true');
-  const untouchedMute = await page.evaluate(() =>
-    window.localStorage.getItem('helio-terrarium:muted'),
-  );
-  expect(untouchedMute).toBe('false');
+  const testModeAudioBtn = page.getByTestId('hud-mute-toggle');
+  await expect(testModeAudioBtn).toHaveAttribute('data-audio-mode', 'muted');
+  await expect(testModeAudioBtn).toHaveAttribute('aria-pressed', 'true');
+  await testModeAudioBtn.click();
+  await expect(testModeAudioBtn).toHaveAttribute('data-audio-mode', 'muted');
+  expect(testModeAudioRequests).toEqual([]);
+  page.off('request', onReq);
+
+  const untouchedPrefs = await page.evaluate(() => ({
+    bgm: window.localStorage.getItem('helio-terrarium:bgm-enabled'),
+    sfx: window.localStorage.getItem('helio-terrarium:sfx-enabled'),
+  }));
+  expect(untouchedPrefs).toEqual({ bgm: 'false', sfx: 'true' });
 
   // Verify iOS standalone PWA top-edge sentinel satisfies WebKit fixedContainerEdges rules
   const sentinelAudit = await page.evaluate(() => {

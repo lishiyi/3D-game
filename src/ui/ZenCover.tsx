@@ -1,13 +1,9 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
-import {
-  isAudioMuted,
-  subscribeAudioMute,
-  toggleAudioMuted,
-  unlockAudio,
-} from '../audio/client';
+import { useEffect, useState } from 'react';
+import { AUDIO_MODE_META, getAudioMode, unlockAudio } from '../audio/client';
 import { LEVELS } from '../levels';
 import { getSceneTheme } from '../scene/themes';
 import { useGameStore } from '../store/useGameStore';
+import { AudioIcon } from './AudioIcon';
 import { ThemeIcon } from './ThemeIcon';
 
 const FADE_OUT_MS = 240;
@@ -16,12 +12,16 @@ export function ZenCover() {
   const showCover = useGameStore((s) => s.showCover);
   const level = useGameStore((s) => s.level);
   const themeId = useGameStore((s) => s.theme);
+  const bgmEnabled = useGameStore((s) => s.bgmEnabled);
+  const sfxEnabled = useGameStore((s) => s.sfxEnabled);
   const completedStars = useGameStore((s) => s.completedStars);
   const bestMoves = useGameStore((s) => s.bestMoves);
   const enterFromCover = useGameStore((s) => s.enterFromCover);
   const cycleTheme = useGameStore((s) => s.cycleTheme);
+  const cycleAudioMode = useGameStore((s) => s.cycleAudioMode);
 
-  const isMuted = useSyncExternalStore(subscribeAudioMute, isAudioMuted, () => true);
+  const audioMode = getAudioMode(bgmEnabled, sfxEnabled);
+  const audioMeta = AUDIO_MODE_META[audioMode];
   const [rendered, setRendered] = useState(showCover);
 
   useEffect(() => {
@@ -141,7 +141,7 @@ export function ZenCover() {
               type="button"
               data-testid="cover-level-select-btn"
               onClick={() => handleEnter(true)}
-              className={`flex-1 cursor-pointer touch-manipulation rounded-2xl border px-4 py-2 text-xs font-medium tracking-wider shadow-xs backdrop-blur-md transition active:scale-[0.98] ${theme.ui.surface} ${theme.ui.textPrimary}`}
+              className={`flex-1 cursor-pointer touch-manipulation rounded-2xl border px-3.5 py-2 text-xs font-medium tracking-wider shadow-xs backdrop-blur-md transition active:scale-[0.98] ${theme.ui.surface} ${theme.ui.textPrimary}`}
             >
               选择关卡
             </button>
@@ -160,42 +160,24 @@ export function ZenCover() {
             <button
               type="button"
               data-testid="cover-mute-toggle"
-              onClick={() => toggleAudioMuted()}
-              aria-pressed={isMuted}
-              aria-label={isMuted ? '开启音效' : '静音'}
+              data-audio-mode={audioMode}
+              onClick={() => cycleAudioMode()}
+              aria-pressed={audioMode === 'muted'}
+              aria-label={audioMeta.ariaLabel}
+              title={audioMeta.title}
               className={`flex cursor-pointer touch-manipulation items-center gap-1.5 rounded-2xl border px-3 py-2 text-xs font-medium shadow-xs backdrop-blur-md transition active:scale-95 ${theme.ui.surface} ${theme.ui.textPrimary}`}
             >
-              {isMuted ? (
-                <svg
-                  viewBox="0 0 24 24"
-                  className={`h-3.5 w-3.5 ${theme.ui.textSecondary}`}
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M11 5 6 9H3v6h3l5 4V5Z" />
-                  <path d="m22 9-6 6" />
-                  <path d="m16 9 6 6" />
-                </svg>
-              ) : (
-                <svg
-                  viewBox="0 0 24 24"
-                  className={`h-3.5 w-3.5 ${theme.ui.accent}`}
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M11 5 6 9H3v6h3l5 4V5Z" />
-                  <path d="M15.5 8.5a5 5 0 0 1 0 7" />
-                </svg>
-              )}
-              <span>{isMuted ? '静音' : '音效'}</span>
+              <AudioIcon
+                mode={audioMode}
+                className={`h-3.5 w-3.5 ${
+                  audioMode === 'muted'
+                    ? theme.ui.textSecondary
+                    : audioMode === 'sfx-only'
+                      ? theme.ui.textPrimary
+                      : theme.ui.accent
+                }`}
+              />
+              <span>{audioMeta.shortLabel}</span>
             </button>
           </div>
         </div>

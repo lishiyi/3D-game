@@ -113,11 +113,18 @@ test('Case 9: mobile power-saving pipeline (preserveDrawingBuffer gating, on-dem
   });
   // Wait for lazy Chapter-4 chunks to finish downloading, mounting via Suspense, and baking shadows
   await page.waitForLoadState('networkidle');
-  await page.waitForTimeout(800);
   await page.waitForFunction(
     () => {
       const d = window.__GAME_DEBUG__?.getRenderDiagnostics();
-      return Boolean(d && d.pendingShadowFrames === 0 && d.shadowUpdates > 0);
+      if (!d || d.pendingShadowFrames !== 0 || d.shadowUpdates === 0) return false;
+      const win = window as unknown as { __lastShadowCount?: number; __shadowStableSince?: number };
+      const now = performance.now();
+      if (win.__lastShadowCount !== d.shadowUpdates) {
+        win.__lastShadowCount = d.shadowUpdates;
+        win.__shadowStableSince = now;
+        return false;
+      }
+      return now - (win.__shadowStableSince ?? now) >= 350;
     },
     undefined,
     { timeout: 10_000 },

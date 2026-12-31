@@ -127,6 +127,11 @@ if (winModalLazy) {
   console.error(`\nFAIL: WinModal must be directly bundled, not lazy-loaded (${winModalLazy}).`);
   process.exit(1);
 }
+const zenCoverLazy = lazyRelPaths.find((rel) => /ZenCover/i.test(path.basename(rel)));
+if (zenCoverLazy) {
+  console.error(`\nFAIL: ZenCover must be directly bundled, not lazy-loaded (${zenCoverLazy}).`);
+  process.exit(1);
+}
 
 const firstLoadGzipKb = firstLoadGzip / 1024;
 const headroomKb = BUDGET_KB - firstLoadGzipKb;
@@ -146,7 +151,26 @@ if (firstLoadGzipKb > BUDGET_KB) {
   process.exit(1);
 }
 
-console.log('\n=== PWA Artifact Audit (dist/sw.js & dist/version.json) ===');
+console.log('\n=== Audio & PWA Artifact Audit (dist/audio, dist/sw.js & dist/version.json) ===');
+const REQUIRED_BGM_FILES = [
+  'audio/bgm-guqin.m4a',
+  'audio/bgm-shakuhachi.m4a',
+  'audio/bgm-finale.m4a',
+];
+for (const relAudio of REQUIRED_BGM_FILES) {
+  const absAudio = path.join(DIST_DIR, relAudio);
+  if (!fs.existsSync(absAudio)) {
+    console.error(`FAIL: Missing required BGM artifact: dist/${relAudio}`);
+    process.exit(1);
+  }
+  const size = fs.statSync(absAudio).size;
+  if (size <= 0) {
+    console.error(`FAIL: Empty BGM artifact: dist/${relAudio}`);
+    process.exit(1);
+  }
+  console.log(`  dist/${relAudio}: ${(size / (1024 * 1024)).toFixed(2)} MB`);
+}
+
 const VERSION_JSON = path.join(DIST_DIR, 'version.json');
 const SW_JS = path.join(DIST_DIR, 'sw.js');
 
@@ -202,8 +226,20 @@ const pwaChecks = [
     message: 'dist/sw.js must NOT precache version.json.',
   },
   {
+    ok: !/\.(?:m4a|mp3)/i.test(precacheBlock),
+    message: 'dist/sw.js must NOT precache .m4a or .mp3 audio files.',
+  },
+  {
     ok: /version\\\.json[\s\S]{0,80}NetworkOnly/.test(swContent),
     message: 'dist/sw.js must route version.json through NetworkOnly.',
+  },
+  {
+    ok:
+      swContent.includes('helio-terrarium-audio') &&
+      /CacheFirst[\s\S]{0,160}helio-terrarium-audio|helio-terrarium-audio[\s\S]{0,160}CacheFirst/.test(
+        swContent,
+      ),
+    message: 'dist/sw.js must configure CacheFirst runtime cache "helio-terrarium-audio" for /audio/*.m4a.',
   },
   {
     ok: /createHandlerBoundToURL\(["']index\.html["']\)/.test(swContent),
@@ -219,6 +255,6 @@ for (const check of pwaChecks) {
 }
 
 console.log(
-  `  version.json: v${versionManifest.version} | sw.js: ${(fs.statSync(SW_JS).size / 1024).toFixed(2)} KB (cacheId=helio-terrarium, prompt mode, version.json=NetworkOnly)`,
+  `  version.json: v${versionManifest.version} | sw.js: ${(fs.statSync(SW_JS).size / 1024).toFixed(2)} KB (cacheId=helio-terrarium, prompt mode, version.json=NetworkOnly, audio=CacheFirst)`,
 );
-console.log('\nPASS: First-load JS gzip and PWA offline artifacts passed all checks.');
+console.log('\nPASS: First-load JS gzip, BGM audio assets, and PWA offline artifacts passed all checks.');

@@ -50,10 +50,14 @@ export function LevelDrawerModal({
 }: LevelDrawerModalProps) {
   const level = useGameStore((s) => s.level);
   const themeId = useGameStore((s) => s.theme);
+  const bgmEnabled = useGameStore((s) => s.bgmEnabled);
+  const sfxEnabled = useGameStore((s) => s.sfxEnabled);
   const completedStars = useGameStore((s) => s.completedStars);
   const bestMoves = useGameStore((s) => s.bestMoves);
   const loadLevel = useGameStore((s) => s.loadLevel);
   const setTheme = useGameStore((s) => s.setTheme);
+  const setBgmEnabled = useGameStore((s) => s.setBgmEnabled);
+  const setSfxEnabled = useGameStore((s) => s.setSfxEnabled);
 
   const activeLevelBtnRef = useRef<HTMLButtonElement | null>(null);
   const theme = getSceneTheme(themeId);
@@ -241,6 +245,55 @@ export function LevelDrawerModal({
                   </button>
                 );
               })}
+            </div>
+          </div>
+
+          {/* Independent BGM & SFX Japanese-style toggle capsules */}
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-medium">庭院声景</span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={bgmEnabled}
+                aria-label="背景音乐"
+                data-testid="drawer-bgm-toggle"
+                onClick={() => setBgmEnabled(!bgmEnabled)}
+                className={`flex cursor-pointer touch-manipulation items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-medium transition active:scale-95 ${
+                  bgmEnabled
+                    ? `${theme.ui.primaryBtn} border-transparent shadow-xs`
+                    : `${theme.ui.cardIdle} ${theme.ui.textSecondary}`
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    bgmEnabled ? 'bg-white' : 'bg-current opacity-40'
+                  }`}
+                />
+                <span>背景音乐</span>
+              </button>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={sfxEnabled}
+                aria-label="交互音效"
+                data-testid="drawer-sfx-toggle"
+                onClick={() => setSfxEnabled(!sfxEnabled)}
+                className={`flex cursor-pointer touch-manipulation items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-medium transition active:scale-95 ${
+                  sfxEnabled
+                    ? `${theme.ui.primaryBtn} border-transparent shadow-xs`
+                    : `${theme.ui.cardIdle} ${theme.ui.textSecondary}`
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    sfxEnabled ? 'bg-white' : 'bg-current opacity-40'
+                  }`}
+                />
+                <span>交互音效</span>
+              </button>
             </div>
           </div>
 
