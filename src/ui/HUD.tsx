@@ -19,6 +19,9 @@ const LazyMechanicTipCard = lazy(() =>
 const LazyOnboardingGuideBubble = lazy(() =>
   import('./MechanicTipCard').then((mod) => ({ default: mod.OnboardingGuideBubble })),
 );
+const LazyFinaleShowcaseOverlay = lazy(() =>
+  import('./FinaleShowcaseOverlay').then((mod) => ({ default: mod.FinaleShowcaseOverlay })),
+);
 
 const DIR_LABELS: Record<string, string> = {
   N: '北',
@@ -43,6 +46,7 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
   const isIdle = useGameStore((s) => s.isIdle);
   const deterministicMode = useGameStore((s) => s.deterministicMode);
   const showCover = useGameStore((s) => s.showCover);
+  const finalePhase = useGameStore((s) => s.finalePhase);
   const themeId = useGameStore((s) => s.theme);
   const bgmEnabled = useGameStore((s) => s.bgmEnabled);
   const sfxEnabled = useGameStore((s) => s.sfxEnabled);
@@ -139,6 +143,12 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (showCover) return;
+      if (finalePhase !== 'idle') {
+        if (e.key === 'Escape' && finalePhase === 'hidden') {
+          useGameStore.getState().toggleFinaleUiHidden();
+        }
+        return;
+      }
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
         return;
       }
@@ -159,7 +169,7 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showCover, undo, resetLevel, rotateCameraStep]);
+  }, [showCover, finalePhase, undo, resetLevel, rotateCameraStep]);
 
   const currentIdx = LEVELS.findIndex((l) => l.id === level.id);
   const hasNextLevel = currentIdx >= 0 && currentIdx < LEVELS.length - 1;
@@ -249,7 +259,7 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
   return (
     <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between select-none">
       {/* Top Safe-Area Minimal Info Bar & Contextual Capsules */}
-      {!showCover && (
+      {!showCover && finalePhase === 'idle' && (
         <div className="safe-top flex flex-col gap-2 px-3.5">
           <header className="flex items-start justify-between gap-1.5">
             <div
@@ -405,7 +415,7 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
       )}
 
       {/* Center-Bottom Contextual Banners & Floating Thumb Bar (hidden once won so celebration & drawer breathe) */}
-      {!showCover && !state.isWon && (
+      {!showCover && !state.isWon && finalePhase === 'idle' && (
         <div className="safe-bottom flex flex-col items-center gap-2 px-3">
           {/* Dead-end warning ONLY when solverStatus === 'unsolvable' */}
           {isUnsolvable && (
@@ -590,8 +600,20 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
         </Suspense>
       )}
 
-      {/* Directly bundled delayed bottom-drawer WinModal (never lazy-loaded) */}
-      {!showCover && state.isWon && isIdle && (
+      {/* Grand Finale 4-beat skip / unobstructed showcase bar / hidden wallpaper overlay */}
+      {!showCover && finalePhase !== 'idle' && (
+        <Suspense fallback={null}>
+          <LazyFinaleShowcaseOverlay
+            finalePhase={finalePhase}
+            totalEarnedStars={totalEarnedStars}
+            clearedCount={clearedCount}
+            onOpenLevelSelect={() => setLevelDrawerOpen(true)}
+          />
+        </Suspense>
+      )}
+
+      {/* Directly bundled delayed bottom-drawer WinModal (strictly mutually exclusive with FinalePhase) */}
+      {!showCover && state.isWon && isIdle && finalePhase === 'idle' && (
         <WinModal
           level={level}
           moves={state.moves}

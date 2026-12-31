@@ -276,38 +276,38 @@ async function runDeterministicLevelSweep(
     expect(finalState.isIdle).toBe(true);
     expect(finalState.moves).toBe(lvl.expectedMoves);
 
-    // ?testMode=1 skips the 1200ms victory drawer delay so WinModal is immediately visible
+    // ?testMode=1 skips the 1200ms victory drawer delay (or enters Finale showcase immediately for Act 3)
     const winDialog = page.getByRole('dialog', { name: '通关结算' });
-    await expect(winDialog).toBeVisible({ timeout: 500 });
-
-    if (lvl.id === 'level25') {
-      await expect(winDialog.getByRole('button', { name: '开启终章 · 破镜开基' })).toBeVisible();
-    }
-
-    if (lvl.finaleAct === 1) {
-      const actBanner = winDialog.getByTestId('win-finale-act-banner');
-      await expect(actBanner).toBeVisible();
-      await expect(actBanner).toContainText('禅塔底层已点亮');
-      await expect(winDialog.getByTestId('win-finale-epilogue')).toHaveCount(0);
-      await expect(winDialog.getByRole('button', { name: '步入终章·二 · 垂光接霄' })).toBeVisible();
-    }
-
-    if (lvl.finaleAct === 2) {
-      const actBanner = winDialog.getByTestId('win-finale-act-banner');
-      await expect(actBanner).toBeVisible();
-      await expect(actBanner).toContainText('禅塔中层已点亮');
-      await expect(winDialog.getByTestId('win-finale-epilogue')).toHaveCount(0);
-      await expect(winDialog.getByRole('button', { name: '登顶终章·三 · 万象归禅' })).toBeVisible();
-    }
-
     if (lvl.finaleAct === 3) {
-      await expect(winDialog).toContainText('全 28 关已通关');
-      const epilogue = winDialog.getByTestId('win-finale-epilogue');
-      await expect(epilogue).toBeVisible();
-      await expect(epilogue).toContainText('/ 28');
-      await expect(epilogue).toContainText('/ 84');
-      await expect(winDialog.getByRole('button', { name: '返回选关' })).toBeVisible();
-      await expect(winDialog.getByRole('button', { name: '下一关' })).toHaveCount(0);
+      // Phase B: FinalePhase strictly hides ordinary WinModal and displays unobstructed showcase bar
+      expect(finalState.finalePhase).toBe('showcase');
+      await expect(winDialog).toHaveCount(0);
+      const showcaseBar = page.getByTestId('finale-showcase-bar');
+      await expect(showcaseBar).toBeVisible({ timeout: 2000 });
+      await expect(showcaseBar.getByTestId('finale-cleared-summary')).toContainText('/ 28');
+      await expect(showcaseBar.getByTestId('finale-stars-summary')).toContainText('/ 84');
+    } else {
+      await expect(winDialog).toBeVisible({ timeout: 500 });
+
+      if (lvl.id === 'level25') {
+        await expect(winDialog.getByRole('button', { name: '开启终章 · 破镜开基' })).toBeVisible();
+      }
+
+      if (lvl.finaleAct === 1) {
+        const actBanner = winDialog.getByTestId('win-finale-act-banner');
+        await expect(actBanner).toBeVisible();
+        await expect(actBanner).toContainText('禅塔底层已点亮');
+        await expect(winDialog.getByTestId('win-finale-epilogue')).toHaveCount(0);
+        await expect(winDialog.getByRole('button', { name: '步入终章·二 · 垂光接霄' })).toBeVisible();
+      }
+
+      if (lvl.finaleAct === 2) {
+        const actBanner = winDialog.getByTestId('win-finale-act-banner');
+        await expect(actBanner).toBeVisible();
+        await expect(actBanner).toContainText('禅塔中层已点亮');
+        await expect(winDialog.getByTestId('win-finale-epilogue')).toHaveCount(0);
+        await expect(winDialog.getByRole('button', { name: '登顶终章·三 · 万象归禅' })).toBeVisible();
+      }
     }
 
     const wonAudit = await auditCanvasPixels(page);
@@ -933,5 +933,141 @@ test('Case 7: day/dusk/night theme cycling syncs theme-color meta, persists acro
   );
   expect(untouchedTheme).toBe('night');
 
+  expect(errors).toEqual([]);
+});
+
+test('Case 8: Phase B Grand Finale dual freeze-frames (35° pagoda & 90° lotus), WinModal mutex, hide-UI/restore, and Rewatch Lotus CTA', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  const audioRequests: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(`console.error: ${msg.text()}`);
+  });
+  page.on('pageerror', (err) => {
+    errors.push(`pageerror: ${err.message}`);
+  });
+  page.on('request', (req) => {
+    if (req.url().includes('/audio/')) audioRequests.push(req.url());
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/?testMode=1', { waitUntil: 'networkidle' });
+  await waitForBridgeReady(page);
+
+  // Load and solve level26 deterministically -> auto-enters 'showcase' with WinModal strictly hidden
+  await page.evaluate(async () => {
+    const dbg = window.__GAME_DEBUG__!;
+    dbg.setDeterministicMode(true);
+    dbg.loadLevel('level26');
+    await dbg.waitForIdle(5000);
+    for (let i = 0; i < 16; i += 1) {
+      if (dbg.getState().isWon) break;
+      dbg.applyDebugSolutionStep();
+      await dbg.waitForIdle(5000);
+    }
+  });
+
+  await expect(page.getByRole('dialog', { name: '通关结算' })).toHaveCount(0);
+  const showcaseBar = page.getByTestId('finale-showcase-bar');
+  await expect(showcaseBar).toBeVisible({ timeout: 3000 });
+  await expect(showcaseBar.getByTestId('finale-cleared-summary')).toContainText('/ 28');
+  await expect(showcaseBar.getByTestId('finale-stars-summary')).toContainText('/ 84');
+
+  // Wait briefly for lazy FinaleLotusScene chunk to mount and settle two frames
+  await page.waitForTimeout(350);
+  await page.evaluate(() => window.__GAME_DEBUG__!.waitForIdle(5000));
+
+  // Verify locked B0 90-degree top-down parameters (polar=0.02, brickOpacity=0.04, bloom=1)
+  const lotusVisual = await page.evaluate(() => window.__GAME_DEBUG__!.getFinaleVisualState());
+  expect(lotusVisual.active).toBe(true);
+  expect(lotusVisual.phase).toBe('showcase');
+  expect(lotusVisual.polar).toBeCloseTo(0.02, 4);
+  expect(lotusVisual.brickOpacity).toBeCloseTo(0.04, 3);
+  expect(lotusVisual.bloomProgress).toBeCloseTo(1, 3);
+
+  const lotusAudit = await auditCanvasPixels(page);
+  expect(lotusAudit.isAllBlack).toBe(false);
+  expect(lotusAudit.isAllWhite).toBe(false);
+  expect(lotusAudit.nonBackgroundRatio).toBeGreaterThan(0.1);
+  expect(lotusAudit.distinctBuckets).toBeGreaterThan(8);
+
+  await page.screenshot({
+    path: path.join(SCREENSHOT_DIR, 'level26-finale-lotus-90.png'),
+    animations: 'disabled',
+  });
+
+  // Jump deterministically to 35-degree 3-tier merged pagoda freeze-frame ('tower')
+  await page.evaluate(async () => {
+    const dbg = window.__GAME_DEBUG__!;
+    dbg.setFinalePhase('tower');
+    await dbg.waitForIdle(5000);
+  });
+  await page.waitForTimeout(150);
+
+  await expect(page.getByRole('dialog', { name: '通关结算' })).toHaveCount(0);
+  await expect(page.getByTestId('finale-skip-btn')).toBeVisible();
+  const towerVisual = await page.evaluate(() => window.__GAME_DEBUG__!.getFinaleVisualState());
+  expect(towerVisual.active).toBe(true);
+  expect(towerVisual.phase).toBe('tower');
+  expect(towerVisual.topFactor).toBeCloseTo(0, 3);
+  expect(towerVisual.brickOpacity).toBeCloseTo(1, 3);
+  expect(towerVisual.bloomProgress).toBe(0);
+
+  const towerAudit = await auditCanvasPixels(page);
+  expect(towerAudit.isAllBlack).toBe(false);
+  expect(towerAudit.isAllWhite).toBe(false);
+  expect(towerAudit.nonBackgroundRatio).toBeGreaterThan(0.1);
+
+  await page.screenshot({
+    path: path.join(SCREENSHOT_DIR, 'level26-finale-tower-35.png'),
+    animations: 'disabled',
+  });
+
+  // Click Skip button -> returns directly to 'showcase'
+  await page.getByTestId('finale-skip-btn').click();
+  await expect(showcaseBar).toBeVisible();
+
+  // Click Hide UI -> enters 'hidden' wallpaper mode (bar hidden, low-opacity restore icon visible)
+  await page.getByTestId('finale-hide-ui-btn').click();
+  await expect(showcaseBar).toHaveCount(0);
+  const restoreBtn = page.getByTestId('finale-restore-ui-btn');
+  await expect(restoreBtn).toBeVisible();
+
+  // Short tap blank canvas restores 'showcase'
+  await page.mouse.click(195, 340);
+  await expect(showcaseBar).toBeVisible();
+
+  // Hide UI again and verify corner restore icon button restores 'showcase'
+  await page.getByTestId('finale-hide-ui-btn').click();
+  await expect(showcaseBar).toHaveCount(0);
+  await restoreBtn.click();
+  await expect(showcaseBar).toBeVisible();
+
+  // Open level drawer -> verify unlocked "重赏莲华" button is visible and works even from level01
+  await page.getByTestId('finale-open-drawer-btn').click();
+  const levelDialog = page.getByRole('dialog', { name: '选择关卡' });
+  await expect(levelDialog).toBeVisible();
+  const rewatchBtn = levelDialog.getByTestId('drawer-rewatch-lotus-btn');
+  await rewatchBtn.scrollIntoViewIfNeeded();
+  await expect(rewatchBtn).toBeVisible();
+  await expect(rewatchBtn).toContainText('重赏莲华');
+
+  // Load level01, reopen drawer, launch "重赏莲华"
+  const l01Option = levelDialog.getByTestId('level-option-level01');
+  await l01Option.scrollIntoViewIfNeeded();
+  await l01Option.click();
+  await expect(levelDialog).toBeHidden();
+  await expect(page.getByRole('heading', { name: '初光' })).toBeVisible();
+
+  await page.getByRole('button', { name: '选关' }).click();
+  await expect(levelDialog).toBeVisible();
+  await rewatchBtn.scrollIntoViewIfNeeded();
+  await rewatchBtn.click();
+  await expect(levelDialog).toBeHidden();
+  await expect(showcaseBar).toBeVisible();
+  await expect(page.getByRole('dialog', { name: '通关结算' })).toHaveCount(0);
+
+  expect(audioRequests).toEqual([]);
   expect(errors).toEqual([]);
 });

@@ -55,6 +55,7 @@ export function LevelDrawerModal({
   const completedStars = useGameStore((s) => s.completedStars);
   const bestMoves = useGameStore((s) => s.bestMoves);
   const loadLevel = useGameStore((s) => s.loadLevel);
+  const enterFinaleShowcase = useGameStore((s) => s.enterFinaleShowcase);
   const setTheme = useGameStore((s) => s.setTheme);
   const setBgmEnabled = useGameStore((s) => s.setBgmEnabled);
   const setSfxEnabled = useGameStore((s) => s.setSfxEnabled);
@@ -67,6 +68,8 @@ export function LevelDrawerModal({
   const clearedCount = LEVELS.filter(
     (lvl) => (completedStars[lvl.id] ?? 0) > 0 || bestMoves[lvl.id] !== undefined,
   ).length;
+  const canRewatchLotus =
+    (completedStars.level26 ?? 0) > 0 || bestMoves.level26 !== undefined;
 
   useEffect(() => {
     activeLevelBtnRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -252,6 +255,29 @@ export function LevelDrawerModal({
                       </button>
                     );
                   })}
+                  {chapter.isFinaleChapter && canRewatchLotus && (
+                    <button
+                      type="button"
+                      data-testid="drawer-rewatch-lotus-btn"
+                      onClick={() => {
+                        enterFinaleShowcase({ replay: true });
+                        onClose();
+                      }}
+                      className="flex w-full cursor-pointer touch-manipulation items-center justify-between gap-2 rounded-xl border border-[#D9A74A]/80 bg-gradient-to-r from-[#C8842B]/20 via-[#E6A938]/25 to-[#C8842B]/20 px-3.5 py-2.5 text-left transition hover:from-[#C8842B]/30 hover:to-[#C8842B]/30 active:scale-[0.98]"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 text-sm font-semibold text-[#C9912E]">
+                          <span>✦ 重赏莲华</span>
+                        </div>
+                        <div className={`text-[11px] ${theme.ui.textSecondary}`}>
+                          重温三层合塔 · 90° 三色光路万花筒莲华
+                        </div>
+                      </div>
+                      <span className="shrink-0 rounded-full bg-[#D9A74A]/25 px-2.5 py-1 text-[11px] font-semibold text-[#B87D1E]">
+                        启幕
+                      </span>
+                    </button>
+                  )}
                 </div>
               </section>
             );

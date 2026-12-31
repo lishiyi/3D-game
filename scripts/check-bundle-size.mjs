@@ -132,6 +132,18 @@ if (zenCoverLazy) {
   console.error(`\nFAIL: ZenCover must be directly bundled, not lazy-loaded (${zenCoverLazy}).`);
   process.exit(1);
 }
+const finaleLotusFirstLoad = firstLoadRelPaths.find((rel) => /FinaleLotusScene/i.test(path.basename(rel)));
+if (finaleLotusFirstLoad) {
+  console.error(
+    `\nFAIL: FinaleLotusScene must be lazy-loaded and excluded from first-load modulepreload (${finaleLotusFirstLoad}).`,
+  );
+  process.exit(1);
+}
+const finaleLotusLazy = lazyRelPaths.find((rel) => /FinaleLotusScene/i.test(path.basename(rel)));
+if (!finaleLotusLazy) {
+  console.error('\nFAIL: Missing lazy-loaded FinaleLotusScene chunk in dist/assets.');
+  process.exit(1);
+}
 
 const firstLoadGzipKb = firstLoadGzip / 1024;
 const headroomKb = BUDGET_KB - firstLoadGzipKb;
@@ -244,6 +256,10 @@ const pwaChecks = [
   {
     ok: /createHandlerBoundToURL\(["']index\.html["']\)/.test(swContent),
     message: 'dist/sw.js must configure relative navigateFallback "index.html".',
+  },
+  {
+    ok: precacheBlock.includes(path.basename(finaleLotusLazy)),
+    message: `dist/sw.js must precache lazy FinaleLotusScene chunk (${finaleLotusLazy}) for offline playback.`,
   },
 ];
 

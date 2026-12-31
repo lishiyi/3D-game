@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { solveFromState } from '../core/solver';
 import type { Coord3D, SolverResult } from '../core/types';
-import { useGameStore, type DebugCameraPreset } from '../store/useGameStore';
+import { useGameStore, type DebugCameraPreset, type FinalePhase } from '../store/useGameStore';
+import { finaleVisualState, type FinaleVisualSnapshot } from './finaleCamera';
 import {
   getRenderDiagnostics,
   requestRenderWake,
@@ -16,6 +17,7 @@ export interface GameDebugStateSnapshot {
   litCount: number;
   isWon: boolean;
   isIdle: boolean;
+  finalePhase: FinalePhase;
   solverStatus: 'solvable' | 'unsolvable' | 'unknown';
 }
 
@@ -36,6 +38,8 @@ export interface GameDebugBridge {
   loadLevel: (levelId: string) => void;
   setCameraPreset: (preset: DebugCameraPreset) => void;
   setDeterministicMode: (enabled: boolean) => void;
+  setFinalePhase: (phase: FinalePhase) => void;
+  getFinaleVisualState: () => FinaleVisualSnapshot;
   getState: () => GameDebugStateSnapshot;
   isIdle: () => boolean;
   waitForIdle: (timeoutMs?: number) => Promise<void>;
@@ -148,6 +152,14 @@ function createDebugBridge(): GameDebugBridge {
       useGameStore.getState().setDeterministicMode(enabled);
       requestRenderWake({ shadow: true, shadowFrames: 2 });
     },
+    setFinalePhase: (phase: FinalePhase) => {
+      if (phase !== 'idle') {
+        void import('./FinaleLotusScene');
+      }
+      useGameStore.getState().setFinalePhase(phase);
+      requestRenderWake({ shadow: true, shadowFrames: 2 });
+    },
+    getFinaleVisualState: () => ({ ...finaleVisualState }),
     getState: () => {
       const store = useGameStore.getState();
       return {
@@ -161,6 +173,7 @@ function createDebugBridge(): GameDebugBridge {
         litCount: store.world.litCoords.size,
         isWon: store.state.isWon,
         isIdle: store.isIdle,
+        finalePhase: store.finalePhase,
         solverStatus: store.solverResult.status,
       };
     },
@@ -212,6 +225,7 @@ function createDebugBridge(): GameDebugBridge {
 
 export function installDebugBridge(): () => void {
   if (typeof window === 'undefined' || !isDebugBridgeEnabled()) return () => {};
+  void import('./CameraRig');
   void import('./InteractiveLayer');
   void import('./BeamRenderer');
   void import('./GoalTorii');

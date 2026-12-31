@@ -55,6 +55,11 @@ import {
   type AudioMode,
 } from '../audio/client';
 import { getLevelById } from '../levels';
+import {
+  prefersReducedMotion,
+  resetFinaleVisualState,
+  type FinalePhase,
+} from '../scene/finaleVisualState';
 import { applyThemeToDocument, getNextThemeId, type ThemeId } from '../scene/themes';
 import { invalidateSolverRequests, scheduleSolverCheck } from '../workers/solverClient';
 import {
@@ -77,6 +82,7 @@ import {
 } from './persistence';
 
 export { CURRENT_LEVEL_STORAGE_KEY, readStoredLevelId, writeStoredLevelId, resolveInitialLevel };
+export type { FinalePhase };
 
 export type DebugCameraPreset = CameraPreset | 'top';
 
@@ -246,6 +252,9 @@ interface GameStore {
   completedStars: Record<string, StarRating>;
   bestMoves: Record<string, number>;
   lastWinSummary: WinRecordSummary | null;
+  finalePhase: FinalePhase;
+  finaleReplayMode: boolean;
+  finaleEnteredAtMs: number;
 
   setSceneMounted: (mounted: boolean) => void;
   setDeterministicMode: (enabled: boolean) => void;
@@ -257,6 +266,14 @@ interface GameStore {
   setShowCover: (show: boolean) => void;
   enterFromCover: (openLevelDrawer?: boolean) => void;
   setLevelDrawerOpen: (open: boolean) => void;
+  setFinalePhase: (phase: FinalePhase) => void;
+  enterFinaleShowcase: (opts?: {
+    replay?: boolean;
+    targetPhase?: Exclude<FinalePhase, 'idle'>;
+  }) => void;
+  skipFinaleSequence: () => void;
+  toggleFinaleUiHidden: () => void;
+  exitFinaleSequence: () => void;
   markTipSeen: (tipId: string) => void;
   dismissOnboarding: (levelId: string) => void;
   setBeamPreview: (target: RotationPreviewTarget) => void;
@@ -725,6 +742,7 @@ function runRotatableInteraction(
     if (anim.activeAnimation) lastActionSfxAnimId = anim.activeAnimation.id;
     triggerActionSfx(level, world, res.world, animKind, liftAnims, blockAnims);
   }
+  const enterGrandFinaleNow = newlyWon && !anim.activeAnimation && isGrandFinale(level);
   if (newlyWon && !anim.activeAnimation) {
     if (isGrandFinale(level)) playFinaleWin();
     else playWin();
@@ -751,8 +769,19 @@ function runRotatableInteraction(
     completedStars: winRecords.completedStars,
     bestMoves: winRecords.bestMoves,
     lastWinSummary: winRecords.lastWinSummary,
+    ...(enterGrandFinaleNow
+      ? {
+          finalePhase: resolveGrandFinaleEntryPhase(deterministicMode),
+          finaleReplayMode: false,
+          finaleEnteredAtMs: Date.now(),
+        }
+      : {}),
   });
   return true;
+}
+
+function resolveGrandFinaleEntryPhase(deterministicMode: boolean): FinalePhase {
+  return deterministicMode || prefersReducedMotion() ? 'showcase' : 'tower';
 }
 
 const initialLevel = resolveInitialLevel();
@@ -800,6 +829,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
   completedStars: readStoredStars(),
   bestMoves: readStoredBestMoves(),
   lastWinSummary: null,
+  finalePhase: 'idle',
+  finaleReplayMode: false,
+  finaleEnteredAtMs: 0,
 
   setSceneMounted: (mounted) => {
     set((prev) => ({
@@ -915,6 +947,73 @@ export const useGameStore = create<GameStore>((set, get) => ({
     });
   },
 
+  setFinalePhase: (phase) => {
+    if (phase === 'idle') {
+      resetFinaleVisualState();
+      set({ finalePhase: 'idle', finaleReplayMode: false, finaleEnteredAtMs: 0 });
+      return;
+    }
+    set((prev) => ({
+      finalePhase: phase,
+      finaleEnteredAtMs: phase === 'tower' ? Date.now() : prev.finaleEnteredAtMs || Date.now(),
+      showCover: false,
+      levelDrawerOpen: false,
+      beamPreview: null,
+    }));
+  },
+
+  enterFinaleShowcase: (opts) => {
+    const { deterministicMode, theme } = get();
+    const replay = Boolean(opts?.replay);
+    const nextPhase: FinalePhase =
+      opts?.targetPhase ?? resolveGrandFinaleEntryPhase(deterministicMode);
+    syncBgmContext('level26', theme);
+    set({
+      finalePhase: nextPhase,
+      finaleReplayMode: replay,
+      finaleEnteredAtMs: Date.now(),
+      showCover: false,
+      levelDrawerOpen: false,
+      beamPreview: null,
+      pendingPrismSelection: null,
+      pendingSplitterSelection: null,
+      pendingVerticalPrismSelection: null,
+      pendingBlockPush: null,
+      rejectToast: null,
+    });
+  },
+
+  skipFinaleSequence: () => {
+    const { finalePhase } = get();
+    if (finalePhase === 'tower' || finalePhase === 'rising' || finalePhase === 'bloom') {
+      set({ finalePhase: 'showcase' });
+    }
+  },
+
+  toggleFinaleUiHidden: () => {
+    const { finalePhase } = get();
+    if (finalePhase === 'showcase') {
+      set({ finalePhase: 'hidden' });
+    } else if (finalePhase === 'hidden') {
+      set({ finalePhase: 'showcase' });
+    }
+  },
+
+  exitFinaleSequence: () => {
+    const { level, theme } = get();
+    resetFinaleVisualState();
+    syncBgmContext(level.id, theme);
+    const preset: DebugCameraPreset = level.initialCameraPreset ?? 'iso-se';
+    set({
+      finalePhase: 'idle',
+      finaleReplayMode: false,
+      finaleEnteredAtMs: 0,
+      cameraPreset: preset,
+      cameraCommandSeq: ++cameraSeq,
+      cameraCommand: { type: 'preset', preset },
+    });
+  },
+
   markTipSeen: (tipId) => {
     const { seenTips, deterministicMode } = get();
     if (seenTips[tipId]) return;
@@ -992,13 +1091,25 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   completeAnimation: (animId) => {
-    const { activeAnimation, level } = get();
+    const { activeAnimation, level, deterministicMode } = get();
     if (!activeAnimation || activeAnimation.id !== animId) return;
+    const enterGrandFinaleNow = Boolean(activeAnimation.pendingWinSfx && isGrandFinale(level));
     if (activeAnimation.pendingWinSfx) {
       if (isGrandFinale(level)) playFinaleWin();
       else playWin();
     }
-    set({ activeAnimation: null, visualPhase: 'idle', isIdle: true });
+    set({
+      activeAnimation: null,
+      visualPhase: 'idle',
+      isIdle: true,
+      ...(enterGrandFinaleNow
+        ? {
+            finalePhase: resolveGrandFinaleEntryPhase(deterministicMode),
+            finaleReplayMode: false,
+            finaleEnteredAtMs: Date.now(),
+          }
+        : {}),
+    });
   },
 
   snapAnimationToIdle: () => {
@@ -1018,6 +1129,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   loadLevel: (levelId) => {
     const found = getLevelById(levelId);
     if (!found) return;
+    resetFinaleVisualState();
     writeStoredLevelId(found.id);
     syncBgmContext(found.id, get().theme);
     const bundle = makeLevelBundle(found);
@@ -1051,10 +1163,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
       pendingVerticalPrismSelection: null,
       pendingBlockPush: null,
       lastWinSummary: null,
+      finalePhase: 'idle',
+      finaleReplayMode: false,
+      finaleEnteredAtMs: 0,
     });
   },
 
   loadCustomLevel: (level) => {
+    resetFinaleVisualState();
     syncBgmContext(level.id, get().theme);
     const bundle = makeLevelBundle(level);
     invalidateSolverRequests(level, bundle.state);
@@ -1087,6 +1203,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
       pendingVerticalPrismSelection: null,
       pendingBlockPush: null,
       lastWinSummary: null,
+      finalePhase: 'idle',
+      finaleReplayMode: false,
+      finaleEnteredAtMs: 0,
     });
   },
 
@@ -1185,6 +1304,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const anim = createAnimationPayload(sceneMounted, deterministicMode, 'move', path, world, {
       pendingWinSfx: newlyWon,
     });
+    const enterGrandFinaleNow = newlyWon && !anim.activeAnimation && isGrandFinale(level);
     if (newlyWon && !anim.activeAnimation) {
       if (isGrandFinale(level)) playFinaleWin();
       else playWin();
@@ -1209,6 +1329,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
       completedStars: winRecords.completedStars,
       bestMoves: winRecords.bestMoves,
       lastWinSummary: winRecords.lastWinSummary,
+      ...(enterGrandFinaleNow
+        ? {
+            finalePhase: resolveGrandFinaleEntryPhase(deterministicMode),
+            finaleReplayMode: false,
+            finaleEnteredAtMs: Date.now(),
+          }
+        : {}),
     });
     return true;
   },
@@ -1364,6 +1491,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       if (anim.activeAnimation) lastActionSfxAnimId = anim.activeAnimation.id;
       triggerActionSfx(level, world, res.world, 'pushBlock', liftAnims, blockAnims);
     }
+    const enterGrandFinaleNow = newlyWon && !anim.activeAnimation && isGrandFinale(level);
     if (newlyWon && !anim.activeAnimation) {
       if (isGrandFinale(level)) playFinaleWin();
       else playWin();
@@ -1394,6 +1522,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
       completedStars: winRecords.completedStars,
       bestMoves: winRecords.bestMoves,
       lastWinSummary: winRecords.lastWinSummary,
+      ...(enterGrandFinaleNow
+        ? {
+            finalePhase: resolveGrandFinaleEntryPhase(deterministicMode),
+            finaleReplayMode: false,
+            finaleEnteredAtMs: Date.now(),
+          }
+        : {}),
     });
     return true;
   },
@@ -1438,6 +1573,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   undo: () => {
     const { level, undoStack } = get();
     if (undoStack.length === 0) return false;
+    resetFinaleVisualState();
     const prev = undoStack[undoStack.length - 1]!;
     const nextStack = undoStack.slice(0, -1);
     const restored = cloneGameState(prev);
@@ -1468,14 +1604,19 @@ export const useGameStore = create<GameStore>((set, get) => ({
       rejectShake: null,
       firstPushAnchor: null,
       lastWinSummary: null,
+      finalePhase: 'idle',
+      finaleReplayMode: false,
+      finaleEnteredAtMs: 0,
     });
     return true;
   },
 
   resetLevel: () => {
     const { level } = get();
+    resetFinaleVisualState();
     const bundle = makeLevelBundle(level);
     invalidateSolverRequests(level, bundle.state);
+    const preset: DebugCameraPreset = level.initialCameraPreset ?? 'iso-se';
     set({
       state: bundle.state,
       world: bundle.world,
@@ -1483,6 +1624,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
       isIdle: true,
       activeAnimation: null,
       visualPhase: 'idle',
+      cameraPreset: preset,
+      cameraCommandSeq: ++cameraSeq,
+      cameraCommand: { type: 'preset', preset },
       lastPath: [],
       rejectToast: null,
       rejectShake: null,
@@ -1499,6 +1643,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
       pendingVerticalPrismSelection: null,
       pendingBlockPush: null,
       lastWinSummary: null,
+      finalePhase: 'idle',
+      finaleReplayMode: false,
+      finaleEnteredAtMs: 0,
     });
   },
 

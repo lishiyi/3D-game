@@ -111,6 +111,7 @@ describe('Finale Trilogy: isFinale vs isGrandFinale split', () => {
     solveActiveLevelInStore('level26a');
     expect(mockPlayWin).toHaveBeenCalledTimes(1);
     expect(mockPlayFinaleWin).not.toHaveBeenCalled();
+    expect(useGameStore.getState().finalePhase).toBe('idle');
 
     mockPlayWin.mockClear();
     mockPlayFinaleWin.mockClear();
@@ -118,6 +119,7 @@ describe('Finale Trilogy: isFinale vs isGrandFinale split', () => {
     solveActiveLevelInStore('level26b');
     expect(mockPlayWin).toHaveBeenCalledTimes(1);
     expect(mockPlayFinaleWin).not.toHaveBeenCalled();
+    expect(useGameStore.getState().finalePhase).toBe('idle');
 
     mockPlayWin.mockClear();
     mockPlayFinaleWin.mockClear();
@@ -125,5 +127,41 @@ describe('Finale Trilogy: isFinale vs isGrandFinale split', () => {
     solveActiveLevelInStore('level26');
     expect(mockPlayFinaleWin).toHaveBeenCalledTimes(1);
     expect(mockPlayWin).not.toHaveBeenCalled();
+    // Deterministic mode skips 5.3s cinematic directly to showcase freeze frame
+    expect(useGameStore.getState().finalePhase).toBe('showcase');
+  });
+
+  it('manages FinalePhase FSM transitions (tower -> skip -> showcase <-> hidden -> exit/reset)', () => {
+    const store = useGameStore.getState();
+    store.setSceneMounted(false);
+    store.setDeterministicMode(false);
+    store.loadLevel('level01');
+    expect(useGameStore.getState().finalePhase).toBe('idle');
+
+    // Replay showcase from another level starts at 'tower' (when reduced motion is off)
+    store.enterFinaleShowcase({ replay: true, targetPhase: 'tower' });
+    expect(useGameStore.getState().finalePhase).toBe('tower');
+    expect(useGameStore.getState().finaleReplayMode).toBe(true);
+
+    // Skip jumps straight to 'showcase'
+    useGameStore.getState().skipFinaleSequence();
+    expect(useGameStore.getState().finalePhase).toBe('showcase');
+
+    // Toggle hide UI switches showcase <-> hidden cleanly
+    useGameStore.getState().toggleFinaleUiHidden();
+    expect(useGameStore.getState().finalePhase).toBe('hidden');
+    useGameStore.getState().toggleFinaleUiHidden();
+    expect(useGameStore.getState().finalePhase).toBe('showcase');
+
+    // Exit restores idle & clears replay flag
+    useGameStore.getState().exitFinaleSequence();
+    expect(useGameStore.getState().finalePhase).toBe('idle');
+    expect(useGameStore.getState().finaleReplayMode).toBe(false);
+
+    // Loading a level or resetting always returns to idle
+    useGameStore.getState().setFinalePhase('showcase');
+    expect(useGameStore.getState().finalePhase).toBe('showcase');
+    useGameStore.getState().resetLevel();
+    expect(useGameStore.getState().finalePhase).toBe('idle');
   });
 });

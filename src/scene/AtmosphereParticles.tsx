@@ -86,10 +86,12 @@ export function AtmosphereParticles() {
   const gridSize = useGameStore((s) => s.level.gridSize);
   const isGrandFinaleLevel = useGameStore((s) => isGrandFinale(s.level));
   const isWon = useGameStore((s) => s.state.isWon);
+  const finalePhase = useGameStore((s) => s.finalePhase);
   const deterministicMode = useGameStore((s) => s.deterministicMode);
   const themeId = useGameStore((s) => s.theme);
 
-  const finaleCelebration = isGrandFinaleLevel && isWon && !deterministicMode;
+  const finaleCelebration =
+    ((isGrandFinaleLevel && isWon) || finalePhase !== 'idle') && !deterministicMode;
   const [gx, gy, gz] = gridSize;
   const centerX = (gx - 1) / 2;
   const centerZ = (gz - 1) / 2;
@@ -121,7 +123,12 @@ export function AtmosphereParticles() {
     const mesh = meshRef.current;
     if (!mesh) return;
 
-    const t = deterministicMode ? 0 : clock.getElapsedTime();
+    const reducedMotion =
+      finalePhase !== 'idle' &&
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const t = deterministicMode || reducedMotion ? 0 : clock.getElapsedTime();
 
     for (let i = 0; i < PARTICLE_COUNT; i += 1) {
       const p = SEEDS[i]!;
