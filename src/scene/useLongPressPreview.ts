@@ -2,16 +2,21 @@ import { useCallback, useEffect, useRef } from 'react';
 import type { ThreeEvent } from '@react-three/fiber';
 import { playPreview } from '../audio/client';
 import { useGameStore } from '../store/useGameStore';
-import { pointerGesture } from './sceneUtils';
+import {
+  clearLongPressCharge,
+  startLongPressCharge,
+  triggerHaptic,
+} from './interactionFeedback';
+import { requestRenderWake } from './renderScheduler';
+import { getTapSlopForPointer, pointerGesture } from './sceneUtils';
 
 const LONG_PRESS_MS = 300;
-const MOVE_CANCEL_PX = 8;
 
 /**
  * Unified 3-state pointer gesture hook for L-prisms, T-splitters, and vertical prisms:
- * - Quick tap (< 300ms, < 8px): normal click rotation
- * - Drag (>= 8px) or multi-touch pinch: cancels timer & preview so orbit/zoom never blocks
- * - Stationary single-pointer hold (>= 300ms, < 8px): triggers optical preview + soft SFX,
+ * - Quick tap (< 300ms, < pointer slop): normal click rotation
+ * - Drag (>= pointer slop) or multi-touch pinch: cancels timer & preview so orbit/zoom never blocks
+ * - Stationary single-pointer hold (>= 300ms, < pointer slop): triggers optical preview + soft SFX,
  *   clears preview on release, and suppresses the trailing click rotation.
  */
 export function useLongPressPreview(kind: 'prism' | 'splitter' | 'verticalPrism', id: string) {
@@ -51,18 +56,33 @@ export function useLongPressPreview(kind: 'prism' | 'splitter' | 'verticalPrism'
       void import('./PreviewBeamOverlay');
 
       const pointerId = ne.pointerId;
+      const moveCancelPx = getTapSlopForPointer(ne.pointerType);
       const startX = ne.clientX;
       const startY = ne.clientY;
       let triggered = false;
       let timerId: number | null = null;
+      let chargeWakeTimerId: number | null = null;
       let finished = false;
+
+      if (!store.deterministicMode) {
+        startLongPressCharge(kind, id, LONG_PRESS_MS);
+        chargeWakeTimerId = window.setTimeout(() => {
+          chargeWakeTimerId = null;
+          if (!finished) requestRenderWake({ shadow: false, boostMs: 420 });
+        }, 90);
+      }
 
       const teardown = () => {
         if (finished) return;
         finished = true;
+        clearLongPressCharge(id);
         if (timerId !== null) {
           window.clearTimeout(timerId);
           timerId = null;
+        }
+        if (chargeWakeTimerId !== null) {
+          window.clearTimeout(chargeWakeTimerId);
+          chargeWakeTimerId = null;
         }
         window.removeEventListener('pointerdown', onWindowPointerDown, true);
         window.removeEventListener('pointermove', onWindowPointerMove, true);
@@ -97,7 +117,7 @@ export function useLongPressPreview(kind: 'prism' | 'splitter' | 'verticalPrism'
       const onWindowPointerMove = (ev: PointerEvent) => {
         if (ev.pointerId !== pointerId) return;
         const dist = Math.hypot(ev.clientX - startX, ev.clientY - startY);
-        if (dist >= MOVE_CANCEL_PX) {
+        if (dist >= moveCancelPx) {
           cancelPreview();
         }
       };
@@ -143,9 +163,11 @@ export function useLongPressPreview(kind: 'prism' | 'splitter' | 'verticalPrism'
           return;
         }
         triggered = true;
+        clearLongPressCharge(id);
         suppressClickRef.current = true;
         cur.setBeamPreview({ kind, id });
         playPreview();
+        triggerHaptic('tap', cur.deterministicMode);
       }, LONG_PRESS_MS);
     },
     [kind, id, clearSuppressResetTimer],

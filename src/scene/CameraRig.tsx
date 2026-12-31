@@ -24,16 +24,23 @@ import {
   type FinaleCameraController,
   type FinaleCameraPose,
 } from './finaleCamera';
+import { setCanvasCameraDragging } from './interactionFeedback';
 import { requestRenderWake } from './renderScheduler';
 import {
   computeInteractiveAdaptiveZoom,
+  computeNextQuarterTurnAzimuth,
+  getDragDeadzoneForPointer,
   getInteractiveBoardMetrics,
+  getTapSlopForPointer,
 } from './sceneUtils';
 
 const ISO_POLAR_ANGLE = Math.atan(Math.SQRT2); // ~54.7356° from +Y (35.264° elevation)
 const CAMERA_DISTANCE = 22;
 const WIN_ORBIT_RAD_PER_SEC = 0.16;
 const COVER_ORBIT_RAD_PER_SEC = 0.14;
+const MAX_INERTIA_AZ_RAD_PER_SEC = 3.2;
+const MAX_INERTIA_POL_RAD_PER_SEC = 1.1;
+const INERTIA_DECAY_RATE = 8.5;
 
 function needsDebugBridge(): boolean {
   if (import.meta.env.DEV) return true;
@@ -103,6 +110,8 @@ export function CameraRig({
   const targetAzimuthRef = useRef(Math.PI / 4);
   const targetPolarRef = useRef(ISO_POLAR_ANGLE);
   const targetZoomRef = useRef(54);
+  const velAzRef = useRef(0);
+  const velPolRef = useRef(0);
   const zoomBoundsRef = useRef({ min: 24, max: 180 });
   const polarBoundsRef = useRef({ min: NORMAL_MIN_POLAR, max: NORMAL_MAX_POLAR });
   const userInputEnabledRef = useRef(true);
@@ -125,6 +134,8 @@ export function CameraRig({
       setPose: (pose) => {
         const ortho = camera as THREE.OrthographicCamera;
         tweenRef.current = null;
+        velAzRef.current = 0;
+        velPolRef.current = 0;
         centerRef.current.set(pose.centerX, pose.centerY, pose.centerZ);
         curAzimuthRef.current = pose.azimuth;
         curPolarRef.current = pose.polar;
@@ -142,6 +153,8 @@ export function CameraRig({
           controllerRef.current!.setPose(pose);
           return;
         }
+        velAzRef.current = 0;
+        velPolRef.current = 0;
         tweenRef.current = {
           from: {
             azimuth: curAzimuthRef.current,
@@ -166,6 +179,8 @@ export function CameraRig({
         polarBoundsRef.current = { min: NORMAL_MIN_POLAR, max: NORMAL_MAX_POLAR };
         userInputEnabledRef.current = true;
         tweenRef.current = null;
+        velAzRef.current = 0;
+        velPolRef.current = 0;
       },
     };
   }
@@ -224,6 +239,8 @@ export function CameraRig({
     // Active FinalePhase: strictly disable legacy win orbit & expand zoom bounds for pagoda/lotus
     winOrbitActiveRef.current = false;
     winOrbitCancelledRef.current = true;
+    velAzRef.current = 0;
+    velPolRef.current = 0;
     const towerZoom = computeFinaleTowerZoom(size.width, size.height);
     const topZoom = computeFinaleTopZoom(size.width, size.height);
     zoomBoundsRef.current = {
@@ -333,8 +350,13 @@ export function CameraRig({
     const pointers = new Map<number, { x: number; y: number }>();
     let prevPinchDist: number | null = null;
     let singleDownPos: { x: number; y: number } | null = null;
+    let singlePointerType = 'mouse';
+    let dragUnlocked = false;
     let singleMaxDrag = 0;
     let gestureMaxPointers = 0;
+    let lastMoveMs = 0;
+    let smoothedVelAz = 0;
+    let smoothedVelPol = 0;
 
     const cancelWinOrbit = () => {
       if (winOrbitActiveRef.current) {
@@ -349,12 +371,21 @@ export function CameraRig({
       if (e.button !== 0 && e.pointerType === 'mouse') return;
       cancelWinOrbit();
       tweenRef.current = null;
+      velAzRef.current = 0;
+      velPolRef.current = 0;
+      smoothedVelAz = 0;
+      smoothedVelPol = 0;
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       gestureMaxPointers = Math.max(gestureMaxPointers, pointers.size);
       if (pointers.size === 1) {
         singleDownPos = { x: e.clientX, y: e.clientY };
+        singlePointerType = e.pointerType || 'mouse';
+        dragUnlocked = false;
         singleMaxDrag = 0;
+        lastMoveMs = performance.now();
       } else if (pointers.size === 2) {
+        dragUnlocked = false;
+        setCanvasCameraDragging(false);
         const pts = [...pointers.values()];
         prevPinchDist = Math.hypot(pts[0]!.x - pts[1]!.x, pts[0]!.y - pts[1]!.y);
       }
@@ -369,20 +400,46 @@ export function CameraRig({
       pointers.set(e.pointerId, next);
 
       if (pointers.size === 1) {
+        if (singleDownPos) {
+          const distFromDown = Math.hypot(next.x - singleDownPos.x, next.y - singleDownPos.y);
+          singleMaxDrag = Math.max(singleMaxDrag, distFromDown);
+          if (!dragUnlocked) {
+            const deadzone = getDragDeadzoneForPointer(singlePointerType);
+            if (distFromDown < deadzone) {
+              return;
+            }
+            dragUnlocked = true;
+            lastMoveMs = performance.now();
+            setCanvasCameraDragging(true);
+            return;
+          }
+        }
         const dx = next.x - prev.x;
         const dy = next.y - prev.y;
-        if (singleDownPos) {
-          singleMaxDrag = Math.max(
-            singleMaxDrag,
-            Math.hypot(next.x - singleDownPos.x, next.y - singleDownPos.y),
-          );
-        }
-        targetAzimuthRef.current -= dx * 0.0095;
+        const dAz = -dx * 0.0095;
+        const dPol = -dy * 0.0055;
+        targetAzimuthRef.current += dAz;
         targetPolarRef.current = THREE.MathUtils.clamp(
-          targetPolarRef.current - dy * 0.0055,
+          targetPolarRef.current + dPol,
           polarBoundsRef.current.min,
           polarBoundsRef.current.max,
         );
+
+        const nowMs = performance.now();
+        const dtSec = Math.max(0.006, Math.min(0.08, (nowMs - lastMoveMs) / 1000));
+        lastMoveMs = nowMs;
+        const instAz = THREE.MathUtils.clamp(
+          dAz / dtSec,
+          -MAX_INERTIA_AZ_RAD_PER_SEC,
+          MAX_INERTIA_AZ_RAD_PER_SEC,
+        );
+        const instPol = THREE.MathUtils.clamp(
+          dPol / dtSec,
+          -MAX_INERTIA_POL_RAD_PER_SEC,
+          MAX_INERTIA_POL_RAD_PER_SEC,
+        );
+        smoothedVelAz = smoothedVelAz * 0.45 + instAz * 0.55;
+        smoothedVelPol = smoothedVelPol * 0.45 + instPol * 0.55;
       } else if (pointers.size === 2) {
         const pts = [...pointers.values()];
         const dist = Math.hypot(pts[0]!.x - pts[1]!.x, pts[0]!.y - pts[1]!.y);
@@ -406,8 +463,10 @@ export function CameraRig({
         prevPinchDist = null;
       }
       if (hadPointer && pointers.size === 0) {
+        setCanvasCameraDragging(false);
         const store = useGameStore.getState();
-        const isCleanTap = gestureMaxPointers === 1 && singleMaxDrag < 8;
+        const tapSlop = getTapSlopForPointer(singlePointerType);
+        const isCleanTap = gestureMaxPointers === 1 && singleMaxDrag < tapSlop;
         if (store.finalePhase === 'hidden' && isCleanTap) {
           store.toggleFinaleUiHidden();
         } else if (
@@ -418,12 +477,29 @@ export function CameraRig({
           const snapPolar = computeOneWaySnapPolar(targetPolarRef.current);
           if (snapPolar !== null) {
             targetPolarRef.current = snapPolar;
+            smoothedVelPol = 0;
             cameraActiveRef.current = true;
           }
         }
+
+        const recentMove = performance.now() - lastMoveMs < 75;
+        if (dragUnlocked && !isCleanTap && recentMove && !store.deterministicMode) {
+          velAzRef.current = Math.abs(smoothedVelAz) > 0.12 ? smoothedVelAz * 0.65 : 0;
+          velPolRef.current = Math.abs(smoothedVelPol) > 0.08 ? smoothedVelPol * 0.45 : 0;
+          if (velAzRef.current !== 0 || velPolRef.current !== 0) {
+            cameraActiveRef.current = true;
+          }
+        } else {
+          velAzRef.current = 0;
+          velPolRef.current = 0;
+        }
+
         singleDownPos = null;
+        dragUnlocked = false;
         singleMaxDrag = 0;
         gestureMaxPointers = 0;
+        smoothedVelAz = 0;
+        smoothedVelPol = 0;
       }
       requestRenderWake({ shadow: false });
     };
@@ -432,7 +508,13 @@ export function CameraRig({
       if (useGameStore.getState().showCover || !userInputEnabledRef.current) return;
       e.preventDefault();
       cancelWinOrbit();
-      const factor = e.deltaY > 0 ? 0.92 : 1.08;
+      velAzRef.current = 0;
+      velPolRef.current = 0;
+      // Normalize pixel/line wheel deltas so trackpads feel smooth and mouse wheels stay crisp
+      const rawDelta =
+        e.deltaMode === 1 ? e.deltaY * 28 : e.deltaMode === 2 ? e.deltaY * 120 : e.deltaY;
+      const clampedDelta = THREE.MathUtils.clamp(rawDelta, -120, 120);
+      const factor = Math.exp(-clampedDelta * 0.0016);
       targetZoomRef.current = THREE.MathUtils.clamp(
         targetZoomRef.current * factor,
         zoomBoundsRef.current.min,
@@ -450,6 +532,7 @@ export function CameraRig({
 
     return () => {
       disposed = true;
+      setCanvasCameraDragging(false);
       clearProjection?.();
       dom.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
@@ -470,6 +553,8 @@ export function CameraRig({
     zoomBoundsRef.current = { min: fitZoom * 0.6, max: fitZoom * 2.85 };
     curZoomRef.current = fitZoom;
     targetZoomRef.current = fitZoom;
+    velAzRef.current = 0;
+    velPolRef.current = 0;
 
     if (lastLevelIdRef.current !== level.id) {
       lastLevelIdRef.current = level.id;
@@ -494,6 +579,8 @@ export function CameraRig({
   useEffect(() => {
     if (!cameraCommand || useGameStore.getState().finalePhase !== 'idle') return;
     const ortho = camera as THREE.OrthographicCamera;
+    velAzRef.current = 0;
+    velPolRef.current = 0;
 
     if (useGameStore.getState().state.isWon) {
       winOrbitActiveRef.current = false;
@@ -525,13 +612,22 @@ export function CameraRig({
     }
 
     if (cameraCommand.type === 'rotateStep') {
-      const nextAzimuth =
-        targetAzimuthRef.current + cameraCommand.deltaQuarterTurns * (Math.PI / 2);
+      const nextAzimuth = computeNextQuarterTurnAzimuth(
+        targetAzimuthRef.current,
+        cameraCommand.deltaQuarterTurns,
+      );
       targetAzimuthRef.current = nextAzimuth;
-      targetPolarRef.current = ISO_POLAR_ANGLE;
+      // Gently preserve comfortable user pitch; only restore ISO pitch if tilted near bounds
+      if (
+        targetPolarRef.current < NORMAL_MIN_POLAR + 0.08 ||
+        targetPolarRef.current > NORMAL_MAX_POLAR - 0.08
+      ) {
+        targetPolarRef.current = ISO_POLAR_ANGLE;
+      }
       if (deterministicMode) {
         curAzimuthRef.current = nextAzimuth;
         curPolarRef.current = ISO_POLAR_ANGLE;
+        targetPolarRef.current = ISO_POLAR_ANGLE;
         cameraAzimuthRef.current = nextAzimuth;
         setCameraFromSpherical(ortho, centerRef.current, nextAzimuth, ISO_POLAR_ANGLE);
         ortho.updateProjectionMatrix();
@@ -548,6 +644,31 @@ export function CameraRig({
     const clampedDelta = Math.min(delta, 0.05);
     const store = useGameStore.getState();
     const activeFinalePhase = store.finalePhase;
+
+    const applyInertia = () => {
+      if (deterministicMode) return false;
+      const hasVel = Math.abs(velAzRef.current) > 0.008 || Math.abs(velPolRef.current) > 0.008;
+      if (!hasVel) {
+        velAzRef.current = 0;
+        velPolRef.current = 0;
+        return false;
+      }
+      targetAzimuthRef.current += velAzRef.current * clampedDelta;
+      const nextPol = targetPolarRef.current + velPolRef.current * clampedDelta;
+      const clampedPol = THREE.MathUtils.clamp(
+        nextPol,
+        polarBoundsRef.current.min,
+        polarBoundsRef.current.max,
+      );
+      targetPolarRef.current = clampedPol;
+      if (clampedPol !== nextPol) {
+        velPolRef.current = 0;
+      }
+      const decay = Math.exp(-INERTIA_DECAY_RATE * clampedDelta);
+      velAzRef.current *= decay;
+      velPolRef.current *= decay;
+      return true;
+    };
 
     if (activeFinalePhase !== 'idle') {
       const step = evaluateFinaleDirectorStep({
@@ -571,11 +692,13 @@ export function CameraRig({
         controllerRef.current!.setPose(step.pose);
         cameraActiveRef.current = !deterministicMode;
       } else {
+        const coasting = applyInertia();
         const factor = deterministicMode ? 1 : 1 - Math.exp(-12 * clampedDelta);
         const dAz = targetAzimuthRef.current - curAzimuthRef.current;
         const dPol = targetPolarRef.current - curPolarRef.current;
         const dZoom = targetZoomRef.current - curZoomRef.current;
-        const moving = Math.abs(dAz) > 1e-4 || Math.abs(dPol) > 1e-4 || Math.abs(dZoom) > 1e-3;
+        const moving =
+          coasting || Math.abs(dAz) > 1e-4 || Math.abs(dPol) > 1e-4 || Math.abs(dZoom) > 1e-3;
         cameraActiveRef.current = moving;
         if (moving) {
           curAzimuthRef.current += dAz * factor;
@@ -595,6 +718,7 @@ export function CameraRig({
       return;
     }
 
+    const coasting = applyInertia();
     const orbiting = (coverOrbitActiveRef.current || winOrbitActiveRef.current) && !deterministicMode;
     if (coverOrbitActiveRef.current && !deterministicMode) {
       targetAzimuthRef.current += clampedDelta * COVER_ORBIT_RAD_PER_SEC;
@@ -606,7 +730,8 @@ export function CameraRig({
     const dAz = targetAzimuthRef.current - curAzimuthRef.current;
     const dPol = targetPolarRef.current - curPolarRef.current;
     const dZoom = targetZoomRef.current - curZoomRef.current;
-    const moving = Math.abs(dAz) > 1e-4 || Math.abs(dPol) > 1e-4 || Math.abs(dZoom) > 1e-3;
+    const moving =
+      coasting || Math.abs(dAz) > 1e-4 || Math.abs(dPol) > 1e-4 || Math.abs(dZoom) > 1e-3;
     cameraActiveRef.current = moving || orbiting;
 
     if (moving) {

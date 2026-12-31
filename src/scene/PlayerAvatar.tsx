@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { playStep } from '../audio/client';
 import { animationClock, useGameStore } from '../store/useGameStore';
+import { avatarLivePos } from './interactionFeedback';
 import { easeLift, getPlayerFootY, NOOP_RAYCAST } from './sceneUtils';
 import { getContactShadowTexture, SHARED_UNIT_PLANE_GEOM } from './proceduralMaterials';
 import { getSceneTheme } from './themes';
@@ -28,6 +29,11 @@ const SKIRT_PANELS: Array<{ pos: [number, number, number]; rot: [number, number,
   { pos: [0, 0.17, 0.145], rot: [0.28, 0, 0], front: true },
 ];
 
+function dampAngle(current: number, target: number, lambda: number, dt: number): number {
+  const diff = Math.atan2(Math.sin(target - current), Math.cos(target - current));
+  return current + diff * (1 - Math.exp(-lambda * dt));
+}
+
 /**
  * Origami Lantern Spirit avatar with folded conical kasa hat (deepened vermilion-gold piping & shaded underside),
  * layered Japanese haori skirt panels with vermilion hem trim, warm-gold rotating diamond wick core,
@@ -52,21 +58,26 @@ export function PlayerAvatar() {
   const floorGlowMatRef = useRef<THREE.MeshBasicMaterial>(null);
   const locatorGroupRef = useRef<THREE.Group>(null);
   const facingAngleRef = useRef(0);
+  const targetFacingRef = useRef(0);
   const shakeStartRef = useRef<{ id: number; time: number }>({ id: 0, time: 0 });
   const lastStepRef = useRef<{ animId: number; segIdx: number }>({ animId: 0, segIdx: -1 });
+  const blendOriginRef = useRef<{ animId: number; x: number; y: number; z: number } | null>(null);
 
-  useFrame(({ clock }) => {
+  useFrame(({ clock }, delta) => {
     const root = rootRef.current;
     const body = bodyRef.current;
     if (!root || !body) return;
 
     const now = clock.getElapsedTime();
+    const dt = Math.min(delta, 0.05);
 
     let worldX = playerPos[0];
     let worldY = getPlayerFootY(level, playerPos);
     let worldZ = playerPos[2];
     let hopOffset = 0;
     let forwardLean = 0;
+    let lungeX = 0;
+    let lungeZ = 0;
     let scaleY = 1;
     let scaleXZ = 1;
 
@@ -77,11 +88,42 @@ export function PlayerAvatar() {
         animationClock.elapsed < activeAnimation.walkDurationSec
       ) {
         const path = activeAnimation.playerPath;
-        const walkProgress = THREE.MathUtils.clamp(
+        if (
+          !deterministicMode &&
+          blendOriginRef.current?.animId !== activeAnimation.id
+        ) {
+          const startPos = path[0]!;
+          const startY = getPlayerFootY(level, startPos);
+          if (
+            avatarLivePos.valid &&
+            avatarLivePos.levelId === level.id &&
+            Math.hypot(avatarLivePos.x - startPos[0], avatarLivePos.z - startPos[2]) > 0.06
+          ) {
+            blendOriginRef.current = {
+              animId: activeAnimation.id,
+              x: avatarLivePos.x,
+              y: avatarLivePos.y,
+              z: avatarLivePos.z,
+            };
+          } else {
+            blendOriginRef.current = {
+              animId: activeAnimation.id,
+              x: startPos[0],
+              y: startY,
+              z: startPos[2],
+            };
+          }
+        }
+
+        const rawProgress = THREE.MathUtils.clamp(
           animationClock.elapsed / activeAnimation.walkDurationSec,
           0,
           1,
         );
+        // Subtle 22% smoothstep blend for clean start/stop acceleration without sluggishness
+        const smooth = rawProgress * rawProgress * (3 - 2 * rawProgress);
+        const walkProgress = deterministicMode ? rawProgress : rawProgress * 0.78 + smooth * 0.22;
+
         const segments = path.length - 1;
         const scaled = walkProgress * segments;
         const segIdx = Math.min(segments - 1, Math.floor(scaled));
@@ -104,6 +146,17 @@ export function PlayerAvatar() {
         worldY = THREE.MathUtils.lerp(fromY, toY, localT);
         worldZ = THREE.MathUtils.lerp(from[2], to[2], localT);
 
+        // Smoothly blend out any interrupted-walk offset during the first 80ms
+        if (!deterministicMode && blendOriginRef.current?.animId === activeAnimation.id) {
+          const blendT = THREE.MathUtils.clamp(animationClock.elapsed / 0.08, 0, 1);
+          if (blendT < 1) {
+            const k = 1 - Math.pow(1 - blendT, 2);
+            worldX = THREE.MathUtils.lerp(blendOriginRef.current.x, worldX, k);
+            worldY = THREE.MathUtils.lerp(blendOriginRef.current.y, worldY, k);
+            worldZ = THREE.MathUtils.lerp(blendOriginRef.current.z, worldZ, k);
+          }
+        }
+
         const arc = Math.sin(localT * Math.PI);
         hopOffset = arc * 0.095;
 
@@ -118,17 +171,52 @@ export function PlayerAvatar() {
         const dx = to[0] - from[0];
         const dz = to[2] - from[2];
         if (Math.abs(dx) > 0.001 || Math.abs(dz) > 0.001) {
-          facingAngleRef.current = Math.atan2(dx, dz);
+          targetFacingRef.current = Math.atan2(dx, dz);
         }
-      } else if (activeAnimation.playerLiftAnim && activeAnimation.actionDurationSec > 0) {
+      } else if (activeAnimation.actionDurationSec > 0) {
         const actionElapsed = Math.max(0, animationClock.elapsed - activeAnimation.walkDurationSec);
         const t = THREE.MathUtils.clamp(actionElapsed / activeAnimation.actionDurationSec, 0, 1);
-        const eased = easeLift(t);
-        const { from, to } = activeAnimation.playerLiftAnim;
-        worldX = THREE.MathUtils.lerp(from[0], to[0], eased);
-        worldY = THREE.MathUtils.lerp(getPlayerFootY(level, from), getPlayerFootY(level, to), eased);
-        worldZ = THREE.MathUtils.lerp(from[2], to[2], eased);
+
+        if (activeAnimation.playerLiftAnim) {
+          const eased = easeLift(t);
+          const { from, to } = activeAnimation.playerLiftAnim;
+          worldX = THREE.MathUtils.lerp(from[0], to[0], eased);
+          worldY = THREE.MathUtils.lerp(getPlayerFootY(level, from), getPlayerFootY(level, to), eased);
+          worldZ = THREE.MathUtils.lerp(from[2], to[2], eased);
+        }
+
+        // Tactile forward lunge / reach during pushBlock and rotate* action phase
+        if (!deterministicMode && activeAnimation.actionTargetPos) {
+          const [tx, , tz] = activeAnimation.actionTargetPos;
+          const adx = tx - worldX;
+          const adz = tz - worldZ;
+          const dist = Math.hypot(adx, adz);
+          if (dist > 0.01) {
+            targetFacingRef.current = Math.atan2(adx, adz);
+            const nx = adx / dist;
+            const nz = adz / dist;
+            const pulse = Math.sin(Math.pow(t, 0.72) * Math.PI);
+            if (activeAnimation.kind === 'pushBlock') {
+              lungeX = nx * pulse * 0.14;
+              lungeZ = nz * pulse * 0.14;
+              forwardLean = pulse * 0.28;
+              scaleY = 1 - pulse * 0.06;
+              scaleXZ = 1 + pulse * 0.045;
+            } else {
+              lungeX = nx * pulse * 0.055;
+              lungeZ = nz * pulse * 0.055;
+              forwardLean = pulse * 0.13;
+              hopOffset = pulse * 0.036;
+            }
+          }
+        }
       }
+    }
+
+    if (deterministicMode) {
+      facingAngleRef.current = targetFacingRef.current;
+    } else {
+      facingAngleRef.current = dampAngle(facingAngleRef.current, targetFacingRef.current, 19, dt);
     }
 
     let shakeX = 0;
@@ -136,16 +224,22 @@ export function PlayerAvatar() {
       if (shakeStartRef.current.id !== rejectShake.id) {
         shakeStartRef.current = { id: rejectShake.id, time: now };
       }
-      const dt = now - shakeStartRef.current.time;
-      if (dt < 0.28 && !deterministicMode) {
-        shakeX = Math.sin(dt * 48) * 0.075 * (1 - dt / 0.28);
+      const dtShake = now - shakeStartRef.current.time;
+      if (dtShake < 0.28 && !deterministicMode) {
+        shakeX = Math.sin(dtShake * 48) * 0.075 * (1 - dtShake / 0.28);
       }
     }
 
     const bob = deterministicMode ? 0 : Math.sin(now * 2.2) * 0.038;
     const liftHeight = hopOffset + bob;
 
-    root.position.set(worldX + shakeX, worldY, worldZ);
+    avatarLivePos.valid = true;
+    avatarLivePos.levelId = level.id;
+    avatarLivePos.x = worldX;
+    avatarLivePos.y = worldY;
+    avatarLivePos.z = worldZ;
+
+    root.position.set(worldX + lungeX + shakeX, worldY, worldZ + lungeZ);
     body.position.set(0, 0.042 + liftHeight, 0);
     body.rotation.set(deterministicMode ? 0 : forwardLean, facingAngleRef.current, 0);
     body.scale.set(

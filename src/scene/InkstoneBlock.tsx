@@ -1,9 +1,10 @@
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import { DIR_VECTORS, isMirrorBlockKind } from '../core/grid';
 import type { BlockState, Dir } from '../core/types';
 import { animationClock, useGameStore } from '../store/useGameStore';
+import { adjustCanvasInteractiveHover } from './interactionFeedback';
 import {
   buildPbrTriple,
   getContactShadowTexture,
@@ -101,6 +102,7 @@ export function InkstoneBlockMesh({
   const visualPhase = useGameStore((s) => s.visualPhase);
   const deterministicMode = useGameStore((s) => s.deterministicMode);
   const rejectShake = useGameStore((s) => s.rejectShake);
+  const [hovered, setHovered] = useState(false);
   const stoneTex = isMirror ? getJadeBlockTextureSet() : getInkstoneTextureSet();
   const shadowTex = getContactShadowTexture();
   const bronzeMat = getSharedBrassMaterial(isMirror ? '#9B7B42' : '#8C6F3E');
@@ -128,12 +130,22 @@ export function InkstoneBlockMesh({
   const rootRef = useRef<THREE.Group>(null);
   const shadowRef = useRef<THREE.Mesh>(null);
   const shadowMatRef = useRef<THREE.MeshBasicMaterial>(null);
+  const impactRingRef = useRef<THREE.Mesh>(null);
+  const impactMatRef = useRef<THREE.MeshBasicMaterial>(null);
   const shakeStartRef = useRef<{ id: number; time: number }>({ id: 0, time: 0 });
+  const impactRef = useRef<{ animId: number; startTime: number }>({ animId: 0, startTime: -1 });
+
+  useEffect(() => {
+    if (!hovered) return;
+    adjustCanvasInteractiveHover(1);
+    return () => adjustCanvasInteractiveHover(-1);
+  }, [hovered]);
 
   useFrame(({ clock }) => {
     const root = rootRef.current;
     if (!root) return;
 
+    const now = clock.getElapsedTime();
     let wx = block.pos[0];
     let wy = block.pos[1];
     let wz = block.pos[2];
@@ -171,6 +183,9 @@ export function InkstoneBlockMesh({
             wz = THREE.MathUtils.lerp(animEntry.mid[2], animEntry.to[2], dropEase);
             groundY = animEntry.to[1];
             altitude = Math.max(0, wy - groundY);
+            if (!deterministicMode && p >= 0.92 && impactRef.current.animId !== activeAnimation.id) {
+              impactRef.current = { animId: activeAnimation.id, startTime: now };
+            }
           }
         } else {
           const isVerticalDrop = !animEntry.isLiftCarry && animEntry.from[1] !== animEntry.to[1];
@@ -184,13 +199,21 @@ export function InkstoneBlockMesh({
           wz = THREE.MathUtils.lerp(animEntry.from[2], animEntry.to[2], eased);
           groundY = isVerticalDrop && animEntry.from[1] > animEntry.to[1] ? animEntry.to[1] : wy;
           altitude = Math.max(0, wy - groundY);
+          if (
+            !deterministicMode &&
+            isVerticalDrop &&
+            animEntry.from[1] > animEntry.to[1] &&
+            t >= 0.92 &&
+            impactRef.current.animId !== activeAnimation.id
+          ) {
+            impactRef.current = { animId: activeAnimation.id, startTime: now };
+          }
         }
       }
     }
 
     let shakeX = 0;
     if (rejectShake && rejectShake.targetType === 'block' && rejectShake.targetId === block.id) {
-      const now = clock.getElapsedTime();
       if (shakeStartRef.current.id !== rejectShake.id) {
         shakeStartRef.current = { id: rejectShake.id, time: now };
       }
@@ -200,7 +223,33 @@ export function InkstoneBlockMesh({
       }
     }
 
+    // Heavy stone landing squash-and-stretch + dust ring
+    let squashY = 1;
+    let squashXZ = 1;
+    if (!deterministicMode && impactRef.current.startTime >= 0) {
+      const impDt = now - impactRef.current.startTime;
+      const impDur = 0.24;
+      if (impDt >= 0 && impDt < impDur) {
+        const p = impDt / impDur;
+        const damped = Math.exp(-8.5 * p) * Math.sin(p * Math.PI * 1.6);
+        squashY = 1 - damped * 0.11;
+        squashXZ = 1 + damped * 0.065;
+        if (impactRingRef.current && impactMatRef.current) {
+          impactRingRef.current.visible = true;
+          const rScale = 0.8 + (1 - Math.pow(1 - p, 3)) * 0.65;
+          impactRingRef.current.scale.set(rScale, rScale, 1);
+          impactMatRef.current.opacity = (1 - p) * (1 - p) * 0.55;
+        }
+      } else {
+        impactRef.current.startTime = -1;
+        if (impactRingRef.current) impactRingRef.current.visible = false;
+      }
+    } else if (impactRingRef.current) {
+      impactRingRef.current.visible = false;
+    }
+
     root.position.set(wx + shakeX, wy, wz);
+    root.scale.set(squashXZ, squashY, squashXZ);
 
     if (shadowRef.current && shadowMatRef.current) {
       shadowRef.current.position.y = groundY - wy + 0.004;
@@ -219,7 +268,15 @@ export function InkstoneBlockMesh({
   };
 
   return (
-    <group ref={rootRef} position={[block.pos[0], block.pos[1], block.pos[2]]}>
+    <group
+      ref={rootRef}
+      position={[block.pos[0], block.pos[1], block.pos[2]]}
+      onPointerOver={(e) => {
+        e.stopPropagation();
+        setHovered(true);
+      }}
+      onPointerOut={() => setHovered(false)}
+    >
       <mesh
         ref={shadowRef}
         geometry={SHARED_UNIT_PLANE_GEOM}
@@ -238,6 +295,45 @@ export function InkstoneBlockMesh({
           depthWrite={false}
         />
       </mesh>
+
+      {/* Landing dust impact ring for vertical drops */}
+      <mesh
+        ref={impactRingRef}
+        visible={false}
+        position={[0, 0.025, 0]}
+        rotation={[-Math.PI / 2, 0, 0]}
+        raycast={NOOP_RAYCAST}
+        renderOrder={4}
+      >
+        <ringGeometry args={[0.42, 0.56, 20]} />
+        <meshBasicMaterial
+          ref={impactMatRef}
+          color={isMirror ? '#B8FAF2' : '#D9C8AE'}
+          transparent
+          opacity={0}
+          depthWrite={false}
+          side={THREE.DoubleSide}
+        />
+      </mesh>
+
+      {/* Subtle desktop hover base cue */}
+      {hovered && !deterministicMode && !pendingDirs && (
+        <mesh
+          position={[0, 0.032, 0]}
+          rotation={[-Math.PI / 2, 0, Math.PI / 4]}
+          raycast={NOOP_RAYCAST}
+          renderOrder={4}
+        >
+          <ringGeometry args={[0.56, 0.62, 4]} />
+          <meshBasicMaterial
+            color={isMirror ? '#5CE1E6' : '#E0A85B'}
+            transparent
+            opacity={0.78}
+            depthWrite={false}
+            side={THREE.DoubleSide}
+          />
+        </mesh>
+      )}
 
       {/* Main pushable stone cube (matte inkstone or pale warm-jade mirror stone) */}
       <mesh

@@ -44,6 +44,7 @@ import {
   playReject,
   playRotatePrism,
   playRotateSplitter,
+  playUndo,
   playWin,
   setAudioTestMode,
   setBgmEnabled as setClientBgmEnabled,
@@ -60,6 +61,7 @@ import {
   resetFinaleVisualState,
   type FinalePhase,
 } from '../scene/finaleVisualState';
+import { emitTapRipple, triggerHaptic } from '../scene/interactionFeedback';
 import { applyThemeToDocument, getNextThemeId, type ThemeId } from '../scene/themes';
 import { invalidateSolverRequests, scheduleSolverCheck } from '../workers/solverClient';
 import {
@@ -173,6 +175,7 @@ export interface ActiveAnimation {
   preWorld: DerivedWorld;
   walkDurationSec: number;
   actionDurationSec: number;
+  actionTargetPos?: Coord3D;
   prismAnim?: PrismAnim;
   splitterAnim?: SplitterAnim;
   verticalPrismAnim?: VerticalPrismAnim;
@@ -220,6 +223,8 @@ interface GameStore {
   world: DerivedWorld;
   undoStack: GameState[];
   isIdle: boolean;
+  hasBufferedInput: boolean;
+  resetRecoverableSeq: number;
   sceneMounted: boolean;
   deterministicMode: boolean;
   theme: ThemeId;
@@ -306,7 +311,25 @@ let animSeq = 0;
 let shakeSeq = 0;
 let anchorSeq = 0;
 let cameraSeq = 0;
+let resetRecoverSeq = 0;
 let lastActionSfxAnimId = 0;
+let bufferedInput: (() => void) | null = null;
+let resetRecoveryMeta: {
+  stackIndex: number;
+  prevUndoStack: GameState[];
+  prevUsedExplicitHint: boolean;
+  prevHasPushedInLevel: boolean;
+} | null = null;
+
+function clearBufferedInput(set?: (partial: Partial<GameStore>) => void): void {
+  bufferedInput = null;
+  set?.({ hasBufferedInput: false });
+}
+
+function getRipplePos(level: LevelDefinition, coord: Coord3D): [number, number, number] {
+  const isStair = level.tiles.some((t) => t.type === 'stair' && coordEquals(t.pos, coord));
+  return [coord[0], isStair ? coord[1] + 0.5 : coord[1], coord[2]];
+}
 
 function computeWinRecords(params: {
   level: LevelDefinition;
@@ -392,17 +415,21 @@ function triggerActionSfx(
   kind: ActiveAnimation['kind'],
   liftAnims: LiftAnim[],
   blockAnims: BlockAnim[],
+  deterministicMode = false,
 ): void {
   if (kind === 'rotatePrism' || kind === 'rotateVerticalPrism') {
     playRotatePrism();
+    triggerHaptic('rotate', deterministicMode);
   } else if (kind === 'rotateSplitter') {
     playRotateSplitter();
+    triggerHaptic('rotate', deterministicMode);
   } else if (kind === 'pushBlock') {
     const hasDrop = blockAnims.some(
       (b) => b.mid !== undefined || (!b.isLiftCarry && b.to[1] < b.from[1]),
     );
     const hasMirror = blockAnims.some((b) => Boolean(b.isMirror));
     playPushBlock(hasDrop, hasMirror);
+    triggerHaptic(hasDrop ? 'drop' : 'push', deterministicMode);
   }
 
   let lightOn = false;
@@ -432,6 +459,21 @@ function triggerActionSfx(
   const anyLiftLowered = liftAnims.some((l) => !l.toRaised);
   if (anyLiftRaised) playLiftMove(true);
   if (anyLiftLowered) playLiftMove(false);
+}
+
+function flushInterruptedAnimationSfx(store: GameStore): void {
+  const anim = store.activeAnimation;
+  if (!anim || anim.actionDurationSec <= 0 || lastActionSfxAnimId === anim.id) return;
+  lastActionSfxAnimId = anim.id;
+  triggerActionSfx(
+    store.level,
+    anim.preWorld,
+    store.world,
+    anim.kind,
+    anim.liftAnims,
+    anim.blockAnims,
+    store.deterministicMode,
+  );
 }
 
 function makeLevelBundle(level: LevelDefinition) {
@@ -521,6 +563,7 @@ function createAnimationPayload(
   playerPath: Coord3D[],
   preWorld: DerivedWorld,
   opts: {
+    actionTargetPos?: Coord3D;
     prismAnim?: PrismAnim;
     splitterAnim?: SplitterAnim;
     verticalPrismAnim?: VerticalPrismAnim;
@@ -566,6 +609,7 @@ function createAnimationPayload(
       preWorld,
       walkDurationSec,
       actionDurationSec,
+      actionTargetPos: opts.actionTargetPos,
       prismAnim: opts.prismAnim,
       splitterAnim: opts.splitterAnim,
       verticalPrismAnim: opts.verticalPrismAnim,
@@ -588,6 +632,7 @@ function runRotatableInteraction(
   targetId: string,
   explicitStandPos?: Coord3D,
 ): boolean {
+  const cur = get();
   const {
     level,
     state,
@@ -601,9 +646,25 @@ function runRotatableInteraction(
     sceneMounted,
     deterministicMode,
     isIdle,
-  } = get();
+    visualPhase,
+    activeAnimation,
+  } = cur;
+
+  // Buffer rapid follow-up taps during a short spin/push action so chains finish crisply
+  if (!isIdle && sceneMounted && !deterministicMode && visualPhase === 'action' && activeAnimation && !state.isWon) {
+    bufferedInput = () => {
+      if (kind === 'prism') get().interactPrism(targetId, explicitStandPos);
+      else if (kind === 'splitter') get().interactSplitter(targetId, explicitStandPos);
+      else get().interactVerticalPrism(targetId, explicitStandPos);
+    };
+    set({ hasBufferedInput: true });
+    return true;
+  }
+
   if (!isIdle) {
-    set({ activeAnimation: null, visualPhase: 'idle', isIdle: true });
+    clearBufferedInput();
+    flushInterruptedAnimationSfx(cur);
+    set({ activeAnimation: null, visualPhase: 'idle', isIdle: true, hasBufferedInput: false });
   }
 
   const target =
@@ -623,6 +684,7 @@ function runRotatableInteraction(
 
   const rejectWith = (reason: RejectReason) => {
     playReject();
+    triggerHaptic('reject', deterministicMode);
     set({
       beamPreview: null,
       pendingPrismSelection: null,
@@ -661,6 +723,7 @@ function runRotatableInteraction(
       }
 
       if (distinctCount > 1) {
+        triggerHaptic('tap', deterministicMode);
         set({
           beamPreview: null,
           pendingPrismSelection:
@@ -728,6 +791,7 @@ function runRotatableInteraction(
         ? 'rotateSplitter'
         : 'rotateVerticalPrism';
   const anim = createAnimationPayload(sceneMounted, deterministicMode, animKind, path, world, {
+    actionTargetPos: cloneCoord(target.pos),
     prismAnim: kind === 'prism' ? { prismId: targetId, fromFacing, toFacing } : undefined,
     splitterAnim: kind === 'splitter' ? { splitterId: targetId, fromFacing, toFacing } : undefined,
     verticalPrismAnim:
@@ -740,10 +804,11 @@ function runRotatableInteraction(
 
   if (!anim.activeAnimation || anim.visualPhase === 'action') {
     if (anim.activeAnimation) lastActionSfxAnimId = anim.activeAnimation.id;
-    triggerActionSfx(level, world, res.world, animKind, liftAnims, blockAnims);
+    triggerActionSfx(level, world, res.world, animKind, liftAnims, blockAnims, deterministicMode);
   }
   const enterGrandFinaleNow = newlyWon && !anim.activeAnimation && isGrandFinale(level);
   if (newlyWon && !anim.activeAnimation) {
+    triggerHaptic('win', deterministicMode);
     if (isGrandFinale(level)) playFinaleWin();
     else playWin();
   }
@@ -756,6 +821,7 @@ function runRotatableInteraction(
     activeAnimation: anim.activeAnimation,
     visualPhase: anim.visualPhase,
     isIdle: anim.isIdle,
+    hasBufferedInput: false,
     solverResult: scheduled.syncResult ?? { status: 'unknown', visitedStates: 0 },
     solverPending: scheduled.syncResult === null,
     hintStep: null,
@@ -797,6 +863,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
   world: initialBundle.world,
   undoStack: [],
   isIdle: true,
+  hasBufferedInput: false,
+  resetRecoverableSeq: 0,
   sceneMounted: false,
   deterministicMode: isTestModeUrl(),
   theme: initialTheme,
@@ -1074,7 +1142,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   setAnimationPhase: (animId, phase) => {
-    const { activeAnimation, visualPhase, level, world } = get();
+    const { activeAnimation, visualPhase, level, world, deterministicMode } = get();
     if (!activeAnimation || activeAnimation.id !== animId || visualPhase === phase) return;
     if (phase === 'action' && lastActionSfxAnimId !== animId) {
       lastActionSfxAnimId = animId;
@@ -1085,6 +1153,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         activeAnimation.kind,
         activeAnimation.liftAnims,
         activeAnimation.blockAnims,
+        deterministicMode,
       );
     }
     set({ visualPhase: phase });
@@ -1095,13 +1164,17 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (!activeAnimation || activeAnimation.id !== animId) return;
     const enterGrandFinaleNow = Boolean(activeAnimation.pendingWinSfx && isGrandFinale(level));
     if (activeAnimation.pendingWinSfx) {
+      triggerHaptic('win', deterministicMode);
       if (isGrandFinale(level)) playFinaleWin();
       else playWin();
     }
+    const pendingFn = activeAnimation.pendingWinSfx ? null : bufferedInput;
+    bufferedInput = null;
     set({
       activeAnimation: null,
       visualPhase: 'idle',
       isIdle: true,
+      hasBufferedInput: false,
       ...(enterGrandFinaleNow
         ? {
             finalePhase: resolveGrandFinaleEntryPhase(deterministicMode),
@@ -1110,12 +1183,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
           }
         : {}),
     });
+    if (pendingFn && !get().state.isWon && get().finalePhase === 'idle') {
+      pendingFn();
+    }
   },
 
   snapAnimationToIdle: () => {
     const { activeAnimation } = get();
     if (!activeAnimation) return;
-    set({ activeAnimation: null, visualPhase: 'idle', isIdle: true });
+    clearBufferedInput();
+    set({ activeAnimation: null, visualPhase: 'idle', isIdle: true, hasBufferedInput: false });
   },
 
   clearFirstPushAnchor: () => {
@@ -1129,6 +1206,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
   loadLevel: (levelId) => {
     const found = getLevelById(levelId);
     if (!found) return;
+    clearBufferedInput();
+    resetRecoveryMeta = null;
     resetFinaleVisualState();
     writeStoredLevelId(found.id);
     syncBgmContext(found.id, get().theme);
@@ -1142,6 +1221,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       world: bundle.world,
       undoStack: [],
       isIdle: true,
+      hasBufferedInput: false,
       activeAnimation: null,
       visualPhase: 'idle',
       cameraPreset: preset,
@@ -1170,6 +1250,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   loadCustomLevel: (level) => {
+    clearBufferedInput();
+    resetRecoveryMeta = null;
     resetFinaleVisualState();
     syncBgmContext(level.id, get().theme);
     const bundle = makeLevelBundle(level);
@@ -1182,6 +1264,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       world: bundle.world,
       undoStack: [],
       isIdle: true,
+      hasBufferedInput: false,
       activeAnimation: null,
       visualPhase: 'idle',
       cameraPreset: preset,
@@ -1210,6 +1293,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   moveTo: (target) => {
+    const cur = get();
     const {
       level,
       state,
@@ -1223,9 +1307,31 @@ export const useGameStore = create<GameStore>((set, get) => ({
       sceneMounted,
       deterministicMode,
       isIdle,
-    } = get();
+      visualPhase,
+      activeAnimation,
+    } = cur;
+
+    if (
+      !isIdle &&
+      !pendingBlockPush &&
+      sceneMounted &&
+      !deterministicMode &&
+      visualPhase === 'action' &&
+      activeAnimation &&
+      !state.isWon
+    ) {
+      const queuedTarget = cloneCoord(target);
+      bufferedInput = () => {
+        get().moveTo(queuedTarget);
+      };
+      set({ hasBufferedInput: true });
+      return true;
+    }
+
     if (!isIdle) {
-      set({ activeAnimation: null, visualPhase: 'idle', isIdle: true });
+      clearBufferedInput();
+      flushInterruptedAnimationSfx(cur);
+      set({ activeAnimation: null, visualPhase: 'idle', isIdle: true, hasBufferedInput: false });
     }
 
     if (pendingBlockPush) {
@@ -1256,6 +1362,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
 
     if (coordEquals(state.playerPos, target)) {
+      emitTapRipple(getRipplePos(level, target), 'move', deterministicMode);
       set({
         beamPreview: null,
         pendingPrismSelection: null,
@@ -1269,6 +1376,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const res = applyAction(level, state, { type: 'move', target });
     if (!res.ok) {
       playReject();
+      triggerHaptic('reject', deterministicMode);
+      emitTapRipple(getRipplePos(level, target), 'reject', deterministicMode);
       set({
         beamPreview: null,
         pendingPrismSelection: null,
@@ -1288,6 +1397,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
       return false;
     }
 
+    emitTapRipple(getRipplePos(level, target), 'move', deterministicMode);
+    triggerHaptic('tap', deterministicMode);
+
     const winRecords = computeWinRecords({
       level,
       nextState: res.state,
@@ -1306,6 +1418,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     });
     const enterGrandFinaleNow = newlyWon && !anim.activeAnimation && isGrandFinale(level);
     if (newlyWon && !anim.activeAnimation) {
+      triggerHaptic('win', deterministicMode);
       if (isGrandFinale(level)) playFinaleWin();
       else playWin();
     }
@@ -1318,6 +1431,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       activeAnimation: anim.activeAnimation,
       visualPhase: anim.visualPhase,
       isIdle: anim.isIdle,
+      hasBufferedInput: false,
       hintStep: null,
       hintTier: 0,
       beamPreview: null,
@@ -1353,6 +1467,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   interactBlock: (blockId, explicitDir) => {
+    const cur = get();
     const {
       level,
       state,
@@ -1367,9 +1482,22 @@ export const useGameStore = create<GameStore>((set, get) => ({
       deterministicMode,
       hasPushedInLevel,
       isIdle,
-    } = get();
+      visualPhase,
+      activeAnimation,
+    } = cur;
+
+    if (!isIdle && sceneMounted && !deterministicMode && visualPhase === 'action' && activeAnimation && !state.isWon) {
+      bufferedInput = () => {
+        get().interactBlock(blockId, explicitDir);
+      };
+      set({ hasBufferedInput: true });
+      return true;
+    }
+
     if (!isIdle) {
-      set({ activeAnimation: null, visualPhase: 'idle', isIdle: true });
+      clearBufferedInput();
+      flushInterruptedAnimationSfx(cur);
+      set({ activeAnimation: null, visualPhase: 'idle', isIdle: true, hasBufferedInput: false });
     }
 
     const block = state.blocks.find((b) => b.id === blockId);
@@ -1382,6 +1510,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       const reachableDirs = getReachableBlockPushDirs(bfs, block.pos);
       if (reachableDirs.length === 0) {
         playReject();
+        triggerHaptic('reject', deterministicMode);
         set({
           beamPreview: null,
           pendingPrismSelection: null,
@@ -1407,6 +1536,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
           (dir) => applyAction(level, state, { type: 'pushBlock', blockId, dir }).ok,
         );
         if (validDirs.length > 1) {
+          triggerHaptic('tap', deterministicMode);
           set({
             beamPreview: null,
             pendingBlockPush: { blockId, dirs: validDirs },
@@ -1438,6 +1568,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     if (!res.ok) {
       playReject();
+      triggerHaptic('reject', deterministicMode);
       set({
         beamPreview: null,
         pendingPrismSelection: null,
@@ -1481,6 +1612,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const playerLiftAnim = buildPlayerLiftAnim(path, res.state.playerPos);
     const blockAnims = buildBlockAnims(state, res.state, liftAnims, { blockId, dir: chosenDir! });
     const anim = createAnimationPayload(sceneMounted, deterministicMode, 'pushBlock', path, world, {
+      actionTargetPos: cloneCoord(block.pos),
       liftAnims,
       playerLiftAnim,
       blockAnims,
@@ -1489,10 +1621,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     if (!anim.activeAnimation || anim.visualPhase === 'action') {
       if (anim.activeAnimation) lastActionSfxAnimId = anim.activeAnimation.id;
-      triggerActionSfx(level, world, res.world, 'pushBlock', liftAnims, blockAnims);
+      triggerActionSfx(level, world, res.world, 'pushBlock', liftAnims, blockAnims, deterministicMode);
     }
     const enterGrandFinaleNow = newlyWon && !anim.activeAnimation && isGrandFinale(level);
     if (newlyWon && !anim.activeAnimation) {
+      triggerHaptic('win', deterministicMode);
       if (isGrandFinale(level)) playFinaleWin();
       else playWin();
     }
@@ -1505,6 +1638,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       activeAnimation: anim.activeAnimation,
       visualPhase: anim.visualPhase,
       isIdle: anim.isIdle,
+      hasBufferedInput: false,
       hasPushedInLevel: true,
       firstPushAnchor: hasPushedInLevel
         ? null
@@ -1571,23 +1705,35 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   undo: () => {
-    const { level, undoStack } = get();
+    const { level, undoStack, usedExplicitHint, deterministicMode } = get();
     if (undoStack.length === 0) return false;
+    clearBufferedInput();
     resetFinaleVisualState();
-    const prev = undoStack[undoStack.length - 1]!;
-    const nextStack = undoStack.slice(0, -1);
+    const poppedIndex = undoStack.length - 1;
+    const prev = undoStack[poppedIndex]!;
+    const recoveredReset =
+      resetRecoveryMeta && resetRecoveryMeta.stackIndex === poppedIndex
+        ? resetRecoveryMeta
+        : null;
+    if (recoveredReset) {
+      resetRecoveryMeta = null;
+    }
+    const nextStack = recoveredReset ? recoveredReset.prevUndoStack : undoStack.slice(0, -1);
     const restored = cloneGameState(prev);
     const world = deriveWorld(level, restored);
     invalidateSolverRequests(level, restored);
     const solverResult = solveFromState(level, restored);
+    playUndo();
+    triggerHaptic('undo', deterministicMode);
 
-    // Note: Undo intentionally preserves `usedExplicitHint` to prevent
-    // viewing a tier-2 answer, undoing, and reclaiming a 3-star rating.
+    // Note: Undo intentionally preserves `usedExplicitHint` (including across an undone Reset)
+    // to prevent viewing a tier-2 answer, undoing, and reclaiming a 3-star rating.
     set({
       state: restored,
       world,
       undoStack: nextStack,
       isIdle: true,
+      hasBufferedInput: false,
       activeAnimation: null,
       visualPhase: 'idle',
       lastPath: [],
@@ -1595,6 +1741,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
       solverPending: false,
       hintStep: null,
       hintTier: 0,
+      ...(recoveredReset
+        ? {
+            usedExplicitHint: usedExplicitHint || recoveredReset.prevUsedExplicitHint,
+            hasPushedInLevel: recoveredReset.prevHasPushedInLevel,
+          }
+        : {}),
       beamPreview: null,
       pendingPrismSelection: null,
       pendingSplitterSelection: null,
@@ -1612,16 +1764,32 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   resetLevel: () => {
-    const { level } = get();
+    const { level, state, undoStack, usedExplicitHint, hasPushedInLevel, deterministicMode } = get();
+    clearBufferedInput();
     resetFinaleVisualState();
+    const canRecover = !state.isWon && (state.moves > 0 || undoStack.length > 0);
+    if (canRecover) {
+      resetRecoveryMeta = {
+        stackIndex: 0,
+        prevUndoStack: undoStack.map(cloneGameState),
+        prevUsedExplicitHint: usedExplicitHint,
+        prevHasPushedInLevel: hasPushedInLevel,
+      };
+      playUndo();
+      triggerHaptic('undo', deterministicMode);
+    } else {
+      resetRecoveryMeta = null;
+    }
     const bundle = makeLevelBundle(level);
     invalidateSolverRequests(level, bundle.state);
     const preset: DebugCameraPreset = level.initialCameraPreset ?? 'iso-se';
     set({
       state: bundle.state,
       world: bundle.world,
-      undoStack: [],
+      undoStack: canRecover ? [cloneGameState(state)] : [],
+      ...(canRecover ? { resetRecoverableSeq: ++resetRecoverSeq } : {}),
       isIdle: true,
+      hasBufferedInput: false,
       activeAnimation: null,
       visualPhase: 'idle',
       cameraPreset: preset,
@@ -1698,7 +1866,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   clearSelections: () => {
+    clearBufferedInput();
     set({
+      hasBufferedInput: false,
       beamPreview: null,
       pendingPrismSelection: null,
       pendingSplitterSelection: null,

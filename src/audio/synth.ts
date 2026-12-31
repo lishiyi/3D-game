@@ -68,6 +68,7 @@ export interface PentatonicSynth {
   playBridgeChange: (kind: 'light' | 'shadow', active: boolean) => void;
   playLiftMove: (raised: boolean) => void;
   playPreview: () => void;
+  playUndo: () => void;
   playReject: () => void;
   playWin: () => void;
   playFinaleWin: () => void;
@@ -606,6 +607,30 @@ export function createPentatonicSynth(env: SynthEnvironment = {}): PentatonicSyn
     });
   };
 
+  const playUndo = () => {
+    withAudio((ctx, out, now) => {
+      // Crisp, gentle descending 2-note pentatonic rewind pluck (G5 -> D5)
+      scheduleTone(ctx, out, {
+        type: 'sine',
+        freqStart: PENTATONIC_HZ[3], // G5
+        startTime: now,
+        attack: 0.005,
+        decay: 0.095,
+        peakGain: 0.11,
+      });
+      scheduleTone(ctx, out, {
+        type: 'triangle',
+        freqStart: PENTATONIC_HZ[1], // D5
+        startTime: now + 0.052,
+        attack: 0.006,
+        decay: 0.135,
+        peakGain: 0.125,
+        filterType: 'lowpass',
+        filterFreq: 1200,
+      });
+    });
+  };
+
   const playReject = () => {
     withAudio((ctx, out, now) => {
       // Short low soft double-tone rollback cue
@@ -814,6 +839,7 @@ export function createPentatonicSynth(env: SynthEnvironment = {}): PentatonicSyn
     playBridgeChange,
     playLiftMove,
     playPreview,
+    playUndo,
     playReject,
     playWin,
     playFinaleWin,
@@ -841,6 +867,7 @@ export const playBridgeChange = (kind: 'light' | 'shadow', active: boolean) =>
   audioSynth.playBridgeChange(kind, active);
 export const playLiftMove = (raised: boolean) => audioSynth.playLiftMove(raised);
 export const playPreview = () => audioSynth.playPreview();
+export const playUndo = () => audioSynth.playUndo();
 export const playReject = () => audioSynth.playReject();
 export const playWin = () => audioSynth.playWin();
 export const playFinaleWin = () => audioSynth.playFinaleWin();

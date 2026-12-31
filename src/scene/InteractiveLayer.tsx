@@ -18,6 +18,10 @@ import {
   getSharedFresnelCrystalMaterial,
 } from './proceduralMaterials';
 import { getSceneTheme, type SceneTheme } from './themes';
+import {
+  adjustCanvasInteractiveHover,
+  getLongPressChargeProgress,
+} from './interactionFeedback';
 import { useLongPressPreview } from './useLongPressPreview';
 
 const LazyGoalTorii = lazy(() =>
@@ -401,7 +405,15 @@ function PrismMesh({
 
   const rotorRef = useRef<THREE.Group>(null);
   const rootRef = useRef<THREE.Group>(null);
+  const chargeRingRef = useRef<THREE.Mesh>(null);
+  const chargeMatRef = useRef<THREE.MeshBasicMaterial>(null);
   const shakeStartRef = useRef<{ id: number; time: number }>({ id: 0, time: 0 });
+
+  useEffect(() => {
+    if (!hovered) return;
+    adjustCanvasInteractiveHover(1);
+    return () => adjustCanvasInteractiveHover(-1);
+  }, [hovered]);
 
   useFrame(({ clock }) => {
     const rotor = rotorRef.current;
@@ -446,6 +458,18 @@ function PrismMesh({
       }
     }
     root.position.set(x + shakeX, y, z);
+
+    if (chargeRingRef.current && chargeMatRef.current) {
+      const progress = deterministicMode
+        ? 0
+        : getLongPressChargeProgress('prism', prism.id, performance.now());
+      chargeRingRef.current.visible = progress > 0;
+      if (progress > 0) {
+        const s = 0.72 + progress * 0.42;
+        chargeRingRef.current.scale.set(s, s, 1);
+        chargeMatRef.current.opacity = 0.28 + progress * 0.68;
+      }
+    }
   });
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
@@ -469,6 +493,31 @@ function PrismMesh({
       onPointerOut={() => setHovered(false)}
       onClick={handleClick}
     >
+      {/* Full-volume transparent hit target preventing mobile tap pass-through */}
+      <mesh position={[0, 0.45, 0]}>
+        <boxGeometry args={[0.88, 0.9, 0.88]} />
+        <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+      </mesh>
+      {/* Long-press optical preview charge ring */}
+      <mesh
+        ref={chargeRingRef}
+        visible={false}
+        position={[0, 0.055, 0]}
+        rotation={[-Math.PI / 2, 0, 0]}
+        raycast={NOOP_RAYCAST}
+        renderOrder={6}
+      >
+        <ringGeometry args={[0.42, 0.54, 24]} />
+        <meshBasicMaterial
+          ref={chargeMatRef}
+          color="#5CE1E6"
+          transparent
+          opacity={0}
+          depthWrite={false}
+          side={THREE.DoubleSide}
+          toneMapped={false}
+        />
+      </mesh>
       <ContactShadow theme={theme} size={1.06} />
 
       {/* Light elegant brass circular turntable base (#E0C27C) */}

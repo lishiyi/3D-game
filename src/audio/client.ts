@@ -455,6 +455,7 @@ export const playBridgeChange = (kind: 'light' | 'shadow', active: boolean): voi
   invokeSfx((s) => s.playBridgeChange(kind, active));
 export const playLiftMove = (raised: boolean): void => invokeSfx((s) => s.playLiftMove(raised));
 export const playPreview = (): void => invokeSfx((s) => s.playPreview());
+export const playUndo = (): void => invokeSfx((s) => s.playUndo());
 export const playReject = (): void => invokeSfx((s) => s.playReject());
 export const playWin = (): void => invokeSfx((s) => s.playWin());
 export const playFinaleWin = (): void => invokeSfx((s) => s.playFinaleWin());

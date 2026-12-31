@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { PrismFacing, VerticalPrismDef } from '../core/types';
@@ -10,6 +10,10 @@ import {
   getSharedFresnelCrystalMaterial,
 } from './proceduralMaterials';
 import { getWoodTextureSet } from './gardenAssets';
+import {
+  adjustCanvasInteractiveHover,
+  getLongPressChargeProgress,
+} from './interactionFeedback';
 import { NOOP_RAYCAST, pointerGesture } from './sceneUtils';
 import type { SceneTheme } from './themes';
 import { useLongPressPreview } from './useLongPressPreview';
@@ -54,7 +58,15 @@ export function VerticalPrismMesh({
 
   const rotorRef = useRef<THREE.Group>(null);
   const rootRef = useRef<THREE.Group>(null);
+  const chargeRingRef = useRef<THREE.Mesh>(null);
+  const chargeMatRef = useRef<THREE.MeshBasicMaterial>(null);
   const shakeStartRef = useRef<{ id: number; time: number }>({ id: 0, time: 0 });
+
+  useEffect(() => {
+    if (!hovered) return;
+    adjustCanvasInteractiveHover(1);
+    return () => adjustCanvasInteractiveHover(-1);
+  }, [hovered]);
 
   // Precompute 8 perimeter segments for the hollow octagonal bronze light-well ring (tilt === 'down')
   const octagonSegments = useMemo(() => {
@@ -119,6 +131,18 @@ export function VerticalPrismMesh({
       }
     }
     root.position.set(x + shakeX, y, z);
+
+    if (chargeRingRef.current && chargeMatRef.current) {
+      const progress = deterministicMode
+        ? 0
+        : getLongPressChargeProgress('verticalPrism', verticalPrism.id, performance.now());
+      chargeRingRef.current.visible = progress > 0;
+      if (progress > 0) {
+        const s = 0.72 + progress * 0.42;
+        chargeRingRef.current.scale.set(s, s, 1);
+        chargeMatRef.current.opacity = 0.28 + progress * 0.68;
+      }
+    }
   });
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
@@ -142,6 +166,31 @@ export function VerticalPrismMesh({
       onPointerOut={() => setHovered(false)}
       onClick={handleClick}
     >
+      {/* Full-volume transparent hit target preventing mobile tap pass-through */}
+      <mesh position={[0, 0.5, 0]}>
+        <boxGeometry args={[0.88, 0.96, 0.88]} />
+        <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+      </mesh>
+      {/* Long-press optical preview charge ring */}
+      <mesh
+        ref={chargeRingRef}
+        visible={false}
+        position={[0, isUp ? 0.055 : 0.155, 0]}
+        rotation={[-Math.PI / 2, 0, 0]}
+        raycast={NOOP_RAYCAST}
+        renderOrder={6}
+      >
+        <ringGeometry args={[0.42, 0.54, 24]} />
+        <meshBasicMaterial
+          ref={chargeMatRef}
+          color="#5CE1E6"
+          transparent
+          opacity={0}
+          depthWrite={false}
+          side={THREE.DoubleSide}
+          toneMapped={false}
+        />
+      </mesh>
       {isUp ? (
         <>
           <ContactShadow theme={theme} size={1.06} />

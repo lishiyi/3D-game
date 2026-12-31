@@ -3,9 +3,10 @@ import { Canvas, useFrame } from '@react-three/fiber';
 import { isGrandFinale } from '../core/types';
 import { isTestModeUrl } from '../store/persistence';
 import { animationClock, useGameStore } from '../store/useGameStore';
+import { registerCanvasCursorTarget } from './interactionFeedback';
 import { RenderLifecycleController, ShadowSync } from './RenderLifecycleController';
 import { requestRenderWake } from './renderScheduler';
-import { pointerGesture } from './sceneUtils';
+import { pointerGesture } from './pointerGesture';
 import { getSceneTheme } from './themes';
 
 const LazyCameraRig = lazy(() =>
@@ -60,7 +61,9 @@ function AnimationTick() {
       animationClock.elapsed = 0;
     }
 
-    const clampedDelta = Math.min(delta, 0.05);
+    const hasBuffered = useGameStore.getState().hasBufferedInput;
+    const speedBoost = hasBuffered ? 1.55 : 1;
+    const clampedDelta = Math.min(delta, 0.05) * speedBoost;
     animationClock.elapsed += clampedDelta;
 
     if (visualPhase === 'walk' && animationClock.elapsed >= activeAnimation.walkDurationSec) {
@@ -144,6 +147,7 @@ export function GameCanvas() {
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
+    registerCanvasCursorTarget(el);
 
     const opts: AddEventListenerOptions = { passive: true, capture: true };
     const onDown = (e: PointerEvent) => {
@@ -171,6 +175,7 @@ export function GameCanvas() {
     el.addEventListener('pointercancel', onCancel, opts);
 
     return () => {
+      registerCanvasCursorTarget(null);
       el.removeEventListener('pointerdown', onDown, opts);
       el.removeEventListener('pointermove', onMove, opts);
       el.removeEventListener('pointerup', onUp, opts);

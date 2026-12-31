@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import { coordKey } from '../core/grid';
@@ -17,6 +17,10 @@ import {
   type PbrTextureSet,
 } from './proceduralMaterials';
 import type { SceneTheme } from './themes';
+import {
+  adjustCanvasInteractiveHover,
+  getLongPressChargeProgress,
+} from './interactionFeedback';
 import { useLongPressPreview } from './useLongPressPreview';
 
 let cachedFlutedPillarTex: PbrTextureSet | null = null;
@@ -67,7 +71,15 @@ export function SplitterMesh({
 
   const rotorRef = useRef<THREE.Group>(null);
   const rootRef = useRef<THREE.Group>(null);
+  const chargeRingRef = useRef<THREE.Mesh>(null);
+  const chargeMatRef = useRef<THREE.MeshBasicMaterial>(null);
   const shakeStartRef = useRef<{ id: number; time: number }>({ id: 0, time: 0 });
+
+  useEffect(() => {
+    if (!hovered) return;
+    adjustCanvasInteractiveHover(1);
+    return () => adjustCanvasInteractiveHover(-1);
+  }, [hovered]);
 
   useFrame(({ clock }) => {
     const rotor = rotorRef.current;
@@ -111,6 +123,18 @@ export function SplitterMesh({
       }
     }
     root.position.set(x + shakeX, y, z);
+
+    if (chargeRingRef.current && chargeMatRef.current) {
+      const progress = deterministicMode
+        ? 0
+        : getLongPressChargeProgress('splitter', splitter.id, performance.now());
+      chargeRingRef.current.visible = progress > 0;
+      if (progress > 0) {
+        const s = 0.72 + progress * 0.42;
+        chargeRingRef.current.scale.set(s, s, 1);
+        chargeMatRef.current.opacity = 0.28 + progress * 0.68;
+      }
+    }
   });
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
@@ -134,6 +158,31 @@ export function SplitterMesh({
       onPointerOut={() => setHovered(false)}
       onClick={handleClick}
     >
+      {/* Full-volume transparent hit target preventing mobile tap pass-through */}
+      <mesh position={[0, 0.46, 0]}>
+        <boxGeometry args={[0.88, 0.92, 0.88]} />
+        <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+      </mesh>
+      {/* Long-press optical preview charge ring */}
+      <mesh
+        ref={chargeRingRef}
+        visible={false}
+        position={[0, 0.055, 0]}
+        rotation={[-Math.PI / 2, 0, 0]}
+        raycast={NOOP_RAYCAST}
+        renderOrder={6}
+      >
+        <ringGeometry args={[0.42, 0.54, 24]} />
+        <meshBasicMaterial
+          ref={chargeMatRef}
+          color="#5CE1E6"
+          transparent
+          opacity={0}
+          depthWrite={false}
+          side={THREE.DoubleSide}
+          toneMapped={false}
+        />
+      </mesh>
       <ContactShadow theme={theme} size={1.08} />
 
       {/* Brass hexagonal turntable base (#C5A059) — distinct silhouette from L-prism circular base */}

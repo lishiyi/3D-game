@@ -1,9 +1,10 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { Coord3D } from '../core/types';
 import { useGameStore } from '../store/useGameStore';
 import { ContactShadow } from './ContactShadow';
+import { adjustCanvasInteractiveHover } from './interactionFeedback';
 import {
   getContactShadowTexture,
   getSharedBrassMaterial,
@@ -42,20 +43,30 @@ export function GoalTorii({
   onSelectGoal: (target: Coord3D) => void;
 }) {
   const deterministicMode = useGameStore((s) => s.deterministicMode);
+  const [hovered, setHovered] = useState(false);
   const haloRef = useRef<THREE.Mesh>(null);
   const sealGroupRef = useRef<THREE.Group>(null);
   const lotusMatRef = useRef<THREE.MeshStandardMaterial>(null);
   const brassMat = getSharedBrassMaterial('#E5B95C');
   const glowTex = getContactShadowTexture();
 
+  useEffect(() => {
+    if (!hovered) return;
+    adjustCanvasInteractiveHover(1);
+    return () => adjustCanvasInteractiveHover(-1);
+  }, [hovered]);
+
   useFrame(({ clock }) => {
     const t = deterministicMode ? 0 : clock.getElapsedTime();
     const pulse = deterministicMode ? 0 : Math.sin(t * 2.2);
+    const hoverBoost = hovered && !deterministicMode ? 0.12 : 0;
     if (haloRef.current) {
-      const s = 1 + pulse * 0.08;
+      const s = 1 + pulse * 0.08 + hoverBoost;
       haloRef.current.scale.set(s, s, 1);
     }
-    if (lotusMatRef.current) lotusMatRef.current.emissiveIntensity = 0.85 + pulse * 0.25;
+    if (lotusMatRef.current) {
+      lotusMatRef.current.emissiveIntensity = 0.85 + pulse * 0.25 + (hovered ? 0.35 : 0);
+    }
     if (sealGroupRef.current) {
       sealGroupRef.current.rotation.y = deterministicMode ? Math.PI / 6 : t * 0.95;
       sealGroupRef.current.position.y = deterministicMode ? 0.43 : 0.43 + Math.sin(t * 2.1) * 0.032;
@@ -69,7 +80,15 @@ export function GoalTorii({
   };
 
   return (
-    <group position={[pos[0], pos[1], pos[2]]} onClick={handleClick}>
+    <group
+      position={[pos[0], pos[1], pos[2]]}
+      onPointerOver={(e) => {
+        e.stopPropagation();
+        setHovered(true);
+      }}
+      onPointerOut={() => setHovered(false)}
+      onClick={handleClick}
+    >
       <ContactShadow theme={theme} size={1.1} opacityScale={0.88} />
 
       {/* Full-volume transparent hit target covering Torii archway and lotus dais */}

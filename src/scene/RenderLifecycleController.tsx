@@ -9,7 +9,7 @@ import {
   subscribeRenderWake,
   updateRenderDiagnostics,
 } from './renderScheduler';
-import { pointerGesture } from './sceneUtils';
+import { pointerGesture } from './pointerGesture';
 
 /**
  * Drives frameloop="demand" with:

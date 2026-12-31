@@ -9,6 +9,7 @@ import { getOnboardingGuide, isMechanicTipLevel } from './onboarding';
 import { ThemeIcon } from './ThemeIcon';
 import { WinModal } from './WinModal';
 import { useAppUpdate } from './useAppUpdate';
+import { useGameHotkeys } from './useGameHotkeys';
 
 const LazyLevelDrawerModal = lazy(() =>
   import('./LevelDrawerModal').then((mod) => ({ default: mod.LevelDrawerModal })),
@@ -52,6 +53,7 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
   const sfxEnabled = useGameStore((s) => s.sfxEnabled);
   const levelDrawerOpen = useGameStore((s) => s.levelDrawerOpen);
   const undoStack = useGameStore((s) => s.undoStack);
+  const resetRecoverableSeq = useGameStore((s) => s.resetRecoverableSeq);
   const solverResult = useGameStore((s) => s.solverResult);
   const rejectToast = useGameStore((s) => s.rejectToast);
   const hasPushedInLevel = useGameStore((s) => s.hasPushedInLevel);
@@ -84,8 +86,11 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
 
   const [themeToast, setThemeToast] = useState<string | null>(null);
   const [audioToast, setAudioToast] = useState<string | null>(null);
+  const [resetToastVisible, setResetToastVisible] = useState(false);
   const themeToastTimerRef = useRef<number | null>(null);
   const audioToastTimerRef = useRef<number | null>(null);
+  const resetToastTimerRef = useRef<number | null>(null);
+  const lastSeenResetSeqRef = useRef(resetRecoverableSeq);
   const audioMode = getAudioMode(bgmEnabled, sfxEnabled);
   const audioMeta = AUDIO_MODE_META[audioMode];
   const { currentVersion, hasUpdate, manualStatus, checkNow, applyUpdate } = useAppUpdate();
@@ -93,6 +98,11 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
   const theme = getSceneTheme(themeId);
   const isTestMode = isTestModeUrl();
   const isDebugMode = isDebugModeUrl();
+
+  const currentIdx = LEVELS.findIndex((l) => l.id === level.id);
+  const hasNextLevel = currentIdx >= 0 && currentIdx < LEVELS.length - 1;
+  const nextLevel = hasNextLevel ? LEVELS[currentIdx + 1]! : null;
+  const nextLevelId = nextLevel?.id ?? null;
 
   const showThemeFeedback = (nextId: ThemeId) => {
     setAudioToast(null);
@@ -120,12 +130,35 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
   };
 
   useEffect(() => {
+    if (resetRecoverableSeq === lastSeenResetSeqRef.current) return;
+    lastSeenResetSeqRef.current = resetRecoverableSeq;
+    if (isTestMode || deterministicMode) return;
+    setResetToastVisible(true);
+    if (resetToastTimerRef.current !== null) {
+      window.clearTimeout(resetToastTimerRef.current);
+    }
+    resetToastTimerRef.current = window.setTimeout(() => {
+      setResetToastVisible(false);
+      resetToastTimerRef.current = null;
+    }, 2400);
+  }, [resetRecoverableSeq, isTestMode, deterministicMode]);
+
+  useEffect(() => {
+    if (state.moves > 0 || undoStack.length === 0) {
+      setResetToastVisible(false);
+    }
+  }, [state.moves, undoStack.length]);
+
+  useEffect(() => {
     return () => {
       if (themeToastTimerRef.current !== null) {
         window.clearTimeout(themeToastTimerRef.current);
       }
       if (audioToastTimerRef.current !== null) {
         window.clearTimeout(audioToastTimerRef.current);
+      }
+      if (resetToastTimerRef.current !== null) {
+        window.clearTimeout(resetToastTimerRef.current);
       }
     };
   }, []);
@@ -139,42 +172,9 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
     return () => window.clearTimeout(timer);
   }, [rejectToast, dismissToast]);
 
-  // Desktop keyboard shortcuts: Z (Undo), R (Reset), Q / E (Rotate -/+ 90deg)
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (showCover) return;
-      if (finalePhase !== 'idle') {
-        if (e.key === 'Escape' && finalePhase === 'hidden') {
-          useGameStore.getState().toggleFinaleUiHidden();
-        }
-        return;
-      }
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
-        return;
-      }
-      const key = e.key.toLowerCase();
-      if (key === 'z' && !e.altKey && !e.shiftKey) {
-        e.preventDefault();
-        undo();
-      } else if (key === 'r' && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        e.preventDefault();
-        resetLevel();
-      } else if (key === 'q' && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        e.preventDefault();
-        rotateCameraStep(-1);
-      } else if (key === 'e' && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        e.preventDefault();
-        rotateCameraStep(1);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showCover, finalePhase, undo, resetLevel, rotateCameraStep]);
+  // Desktop keyboard shortcuts (Z/Backspace, R, Q/E, H, Esc, Enter/Space)
+  useGameHotkeys(nextLevelId);
 
-  const currentIdx = LEVELS.findIndex((l) => l.id === level.id);
-  const hasNextLevel = currentIdx >= 0 && currentIdx < LEVELS.length - 1;
-  const nextLevel = hasNextLevel ? LEVELS[currentIdx + 1]! : null;
-  const nextLevelId = nextLevel?.id ?? null;
   const totalEarnedStars = LEVELS.reduce((sum, lvl) => sum + (completedStars[lvl.id] ?? 0), 0);
   const clearedCount = LEVELS.filter(
     (lvl) => (completedStars[lvl.id] ?? 0) > 0 || bestMoves[lvl.id] !== undefined,
@@ -422,6 +422,7 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
             <div
               role="status"
               data-testid="hud-unsolvable-banner"
+              onPointerDown={(e) => e.stopPropagation()}
               className="pointer-events-auto flex items-center gap-2 rounded-full border border-[#D95B43]/50 bg-[#FFF5F2]/95 px-4 py-1.5 text-xs font-medium text-[#A93C27] shadow-sm backdrop-blur-xs"
             >
               <span>当前已无解，建议撤回或重置</span>
@@ -429,7 +430,7 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
                 <button
                   type="button"
                   onClick={() => undo()}
-                  className="rounded-full bg-[#C86D51] px-2.5 py-0.5 text-[11px] font-medium text-white active:scale-95"
+                  className="cursor-pointer touch-manipulation rounded-full bg-[#C86D51] px-2.5 py-0.5 text-[11px] font-medium text-white active:scale-95"
                 >
                   撤回一步
                 </button>
@@ -439,12 +440,15 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
 
           {/* Disambiguation prompts */}
           {(pendingPrismSelection || pendingSplitterSelection || pendingVerticalPrismSelection) && (
-            <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-[#189E8E]/40 bg-[#F3FBF9]/95 px-3.5 py-1.5 text-xs font-medium text-[#116E63] shadow-sm">
+            <div
+              onPointerDown={(e) => e.stopPropagation()}
+              className="pointer-events-auto flex items-center gap-2 rounded-full border border-[#189E8E]/40 bg-[#F3FBF9]/95 px-3.5 py-1.5 text-xs font-medium text-[#116E63] shadow-sm"
+            >
               <span>请点选地面绿环确定转镜站位</span>
               <button
                 type="button"
                 onClick={clearSelections}
-                className="rounded-full bg-[#189E8E]/15 px-2 py-0.5 text-[11px] active:scale-95"
+                className="cursor-pointer touch-manipulation rounded-full bg-[#189E8E]/15 px-2 py-0.5 text-[11px] active:scale-95"
               >
                 取消
               </button>
@@ -452,12 +456,15 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
           )}
 
           {pendingBlockPush && (
-            <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-[#C86D51]/40 bg-[#FFF8F5]/95 px-3.5 py-1.5 text-xs font-medium text-[#9A4730] shadow-sm">
+            <div
+              onPointerDown={(e) => e.stopPropagation()}
+              className="pointer-events-auto flex items-center gap-2 rounded-full border border-[#C86D51]/40 bg-[#FFF8F5]/95 px-3.5 py-1.5 text-xs font-medium text-[#9A4730] shadow-sm"
+            >
               <span>请点选箭标或目标格推动石块</span>
               <button
                 type="button"
                 onClick={clearSelections}
-                className="rounded-full bg-[#C86D51]/15 px-2 py-0.5 text-[11px] active:scale-95"
+                className="cursor-pointer touch-manipulation rounded-full bg-[#C86D51]/15 px-2 py-0.5 text-[11px] active:scale-95"
               >
                 取消
               </button>
@@ -486,6 +493,25 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
             </div>
           )}
 
+          {/* Undoable reset recovery hint */}
+          {resetToastVisible && !rejectToast && undoStack.length > 0 && (
+            <div
+              role="status"
+              data-testid="hud-reset-recovery-toast"
+              onPointerDown={(e) => e.stopPropagation()}
+              className={`pointer-events-auto flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium shadow-sm backdrop-blur-xs ${theme.ui.surface} ${theme.ui.textPrimary}`}
+            >
+              <span>已重置本关</span>
+              <button
+                type="button"
+                onClick={() => undo()}
+                className="cursor-pointer touch-manipulation rounded-full bg-[#C86D51] px-2.5 py-0.5 text-[11px] font-medium text-white active:scale-95"
+              >
+                撤回恢复
+              </button>
+            </div>
+          )}
+
           {/* First-appearance new mechanic tip card (L04 / L05 / L11, lazy-loaded) */}
           {mechanicTipLevelId && (
             <Suspense fallback={null}>
@@ -500,6 +526,7 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
           {/* iOS One-Hand Bottom Thumb Toolbar */}
           <nav
             aria-label="操作栏"
+            onPointerDown={(e) => e.stopPropagation()}
             className={`pointer-events-auto flex w-full max-w-md items-center justify-between gap-1.5 rounded-2xl border p-1.5 shadow-md backdrop-blur-md transition-colors duration-300 ${theme.ui.surface}`}
           >
             <button
@@ -507,7 +534,7 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
               onClick={() => undo()}
               disabled={undoStack.length === 0}
               aria-label="撤回 (Z)"
-              className={`flex flex-1 flex-col items-center justify-center rounded-xl py-2 text-xs font-medium transition active:scale-95 disabled:opacity-35 ${theme.ui.textPrimary}`}
+              className={`flex flex-1 cursor-pointer touch-manipulation flex-col items-center justify-center rounded-xl py-2 text-xs font-medium transition active:scale-95 disabled:cursor-default disabled:opacity-35 ${theme.ui.textPrimary}`}
             >
               <span className="text-base leading-none">↶</span>
               <span className="mt-0.5 text-[10px]">撤回</span>
@@ -517,7 +544,7 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
               type="button"
               onClick={() => resetLevel()}
               aria-label="重置 (R)"
-              className={`flex flex-1 flex-col items-center justify-center rounded-xl py-2 text-xs font-medium transition active:scale-95 ${theme.ui.textPrimary}`}
+              className={`flex flex-1 cursor-pointer touch-manipulation flex-col items-center justify-center rounded-xl py-2 text-xs font-medium transition active:scale-95 ${theme.ui.textPrimary}`}
             >
               <span className="text-base leading-none">↺</span>
               <span className="mt-0.5 text-[10px]">重置</span>
@@ -532,9 +559,9 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
                   ? '当前已无解'
                   : hintTier === 1
                     ? '查看明细提示（封顶 2 星）'
-                    : '提示'
+                    : '提示 (H)'
               }
-              className={`flex flex-1 flex-col items-center justify-center rounded-xl py-2 text-xs font-medium transition active:scale-95 ${
+              className={`flex flex-1 cursor-pointer touch-manipulation flex-col items-center justify-center rounded-xl py-2 text-xs font-medium transition active:scale-95 ${
                 isUnsolvable
                   ? 'bg-[#D95B43]/15 text-[#E87158]'
                   : hintTier === 1
@@ -556,7 +583,7 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
               type="button"
               onClick={() => rotateCameraStep(-1)}
               aria-label="向左旋转 90° (Q)"
-              className={`flex flex-1 flex-col items-center justify-center rounded-xl py-2 text-xs font-medium transition active:scale-95 ${theme.ui.textPrimary}`}
+              className={`flex flex-1 cursor-pointer touch-manipulation flex-col items-center justify-center rounded-xl py-2 text-xs font-medium transition active:scale-95 ${theme.ui.textPrimary}`}
             >
               <span className="text-base leading-none">⟲</span>
               <span className="mt-0.5 text-[10px]">左转</span>
@@ -566,7 +593,7 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
               type="button"
               onClick={() => rotateCameraStep(1)}
               aria-label="向右旋转 90° (E)"
-              className={`flex flex-1 flex-col items-center justify-center rounded-xl py-2 text-xs font-medium transition active:scale-95 ${theme.ui.textPrimary}`}
+              className={`flex flex-1 cursor-pointer touch-manipulation flex-col items-center justify-center rounded-xl py-2 text-xs font-medium transition active:scale-95 ${theme.ui.textPrimary}`}
             >
               <span className="text-base leading-none">⟳</span>
               <span className="mt-0.5 text-[10px]">右转</span>
@@ -576,7 +603,7 @@ export function HUD({ showDebug2DEntry = canShowDebug2DEntry() }: HUDProps) {
               type="button"
               onClick={() => setLevelDrawerOpen(!levelDrawerOpen)}
               aria-label="选关"
-              className={`flex flex-1 flex-col items-center justify-center rounded-xl py-2 text-xs font-medium transition active:scale-95 ${theme.ui.surfaceMuted} ${theme.ui.textPrimary}`}
+              className={`flex flex-1 cursor-pointer touch-manipulation flex-col items-center justify-center rounded-xl py-2 text-xs font-medium transition active:scale-95 ${theme.ui.surfaceMuted} ${theme.ui.textPrimary}`}
             >
               <span className="text-base leading-none">☷</span>
               <span className="mt-0.5 text-[10px]">选关</span>

@@ -1,7 +1,15 @@
 import * as THREE from 'three';
-import type { ThreeEvent } from '@react-three/fiber';
 import type { BeamSegment, Coord3D, Dir, LevelDefinition } from '../core/types';
 import { BEAM_DIR_VECTORS, coordKey } from '../core/grid';
+export {
+  getDragDeadzoneForPointer,
+  getTapSlopForPointer,
+  MOUSE_DRAG_DEADZONE_PX,
+  MOUSE_TAP_SLOP_PX,
+  pointerGesture,
+  TOUCH_DRAG_DEADZONE_PX,
+  TOUCH_TAP_SLOP_PX,
+} from './pointerGesture';
 
 /**
  * Explicit no-op raycast handler for non-interactive visuals
@@ -10,80 +18,28 @@ import { BEAM_DIR_VECTORS, coordKey } from '../core/grid';
 export const NOOP_RAYCAST = () => null;
 
 /**
- * Tracks touch/mouse pointer gestures on the 3D canvas container to cleanly
- * separate single-finger taps (< 8px) from orbit drags (>= 8px) and pinch-zoom.
+ * Computes the next canonical isometric quarter-turn azimuth (pi/4 + k * pi/2)
+ * in the requested step direction, ensuring off-axis dragged cameras snap cleanly
+ * onto a crisp 4-way isometric angle with at least ~18deg of visible rotation.
  */
-class PointerGestureTracker {
-  private activePointers = new Map<number, { x: number; y: number }>();
-  private downPos: { x: number; y: number } | null = null;
-  private maxDragDist = 0;
-  private maxPointers = 0;
-  private lastReleaseWasCleanTap = true;
-
-  handlePointerDown = (e: PointerEvent) => {
-    this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (this.activePointers.size === 1) {
-      this.downPos = { x: e.clientX, y: e.clientY };
-      this.maxDragDist = 0;
-      this.maxPointers = 1;
-      this.lastReleaseWasCleanTap = true;
-    } else {
-      this.maxPointers = Math.max(this.maxPointers, this.activePointers.size);
-      this.lastReleaseWasCleanTap = false;
+export function computeNextQuarterTurnAzimuth(currentAzimuth: number, delta: 1 | -1): number {
+  const quarter = Math.PI / 2;
+  const offset = Math.PI / 4;
+  const minVisibleStep = 0.31; // ~17.8 deg
+  const exactIndex = (currentAzimuth - offset) / quarter;
+  if (delta > 0) {
+    let targetIdx = Math.ceil(exactIndex - 1e-4);
+    if (targetIdx * quarter + offset - currentAzimuth < minVisibleStep) {
+      targetIdx += 1;
     }
-  };
-
-  handlePointerMove = (e: PointerEvent) => {
-    if (!this.activePointers.has(e.pointerId)) return;
-    this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (this.activePointers.size > 1) {
-      this.maxPointers = Math.max(this.maxPointers, this.activePointers.size);
-      this.lastReleaseWasCleanTap = false;
-      return;
-    }
-    if (this.downPos) {
-      const dist = Math.hypot(e.clientX - this.downPos.x, e.clientY - this.downPos.y);
-      if (dist > this.maxDragDist) {
-        this.maxDragDist = dist;
-      }
-      if (this.maxDragDist >= 8) {
-        this.lastReleaseWasCleanTap = false;
-      }
-    }
-  };
-
-  handlePointerUp = (e: PointerEvent) => {
-    if (this.downPos && this.activePointers.size === 1) {
-      const dist = Math.hypot(e.clientX - this.downPos.x, e.clientY - this.downPos.y);
-      const totalDist = Math.max(this.maxDragDist, dist);
-      this.lastReleaseWasCleanTap = this.maxPointers === 1 && totalDist < 8;
-    } else if (this.maxPointers > 1) {
-      this.lastReleaseWasCleanTap = false;
-    }
-    this.activePointers.delete(e.pointerId);
-    if (this.activePointers.size === 0) {
-      this.downPos = null;
-    }
-  };
-
-  handlePointerCancel = (e: PointerEvent) => {
-    this.activePointers.delete(e.pointerId);
-    this.lastReleaseWasCleanTap = false;
-    if (this.activePointers.size === 0) {
-      this.downPos = null;
-    }
-  };
-
-  isCleanTap(event: ThreeEvent<MouseEvent>): boolean {
-    return event.delta < 8 && this.lastReleaseWasCleanTap;
+    return targetIdx * quarter + offset;
   }
-
-  getActivePointerCount(): number {
-    return this.activePointers.size;
+  let targetIdx = Math.floor(exactIndex + 1e-4);
+  if (currentAzimuth - (targetIdx * quarter + offset) < minVisibleStep) {
+    targetIdx -= 1;
   }
+  return targetIdx * quarter + offset;
 }
-
-export const pointerGesture = new PointerGestureTracker();
 
 export function dirToRotationY(dir: Dir): number {
   switch (dir) {

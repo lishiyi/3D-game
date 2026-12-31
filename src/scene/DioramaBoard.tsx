@@ -1,10 +1,12 @@
-import { lazy, Suspense, useEffect, useMemo } from 'react';
-import type { ThreeEvent } from '@react-three/fiber';
+import { lazy, Suspense, useEffect, useMemo, useRef } from 'react';
+import { useFrame, type ThreeEvent } from '@react-three/fiber';
+import * as THREE from 'three';
 import { coordKey } from '../core/grid';
 import type { Coord3D, LevelTile } from '../core/types';
 import { isTestModeUrl } from '../store/persistence';
 import { useGameStore } from '../store/useGameStore';
 import { getOnboardingGuide } from '../ui/onboarding';
+import { tapRippleState } from './interactionFeedback';
 import { requestShadowUpdate } from './renderScheduler';
 import {
   dirToRotationY,
@@ -36,6 +38,82 @@ function ShadowSync() {
     requestShadowUpdate(2);
   }, []);
   return null;
+}
+
+function TapRippleOverlay({
+  deterministicMode,
+  theme,
+}: {
+  deterministicMode: boolean;
+  theme: SceneTheme;
+}) {
+  const groupRef = useRef<THREE.Group>(null);
+  const ringMatRef = useRef<THREE.MeshBasicMaterial>(null);
+  const innerMatRef = useRef<THREE.MeshBasicMaterial>(null);
+
+  useFrame(() => {
+    const group = groupRef.current;
+    const ringMat = ringMatRef.current;
+    const innerMat = innerMatRef.current;
+    if (!group || !ringMat || !innerMat) return;
+    if (deterministicMode || tapRippleState.id === 0) {
+      group.visible = false;
+      return;
+    }
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const durationMs = tapRippleState.kind === 'reject' ? 320 : 420;
+    const p = (nowMs - tapRippleState.startPerfMs) / durationMs;
+    if (p < 0 || p >= 1) {
+      group.visible = false;
+      return;
+    }
+    group.visible = true;
+    const [rx, ry, rz] = tapRippleState.pos;
+    group.position.set(rx, ry + 0.032, rz);
+    const eased = 1 - Math.pow(1 - p, 3);
+    const scale = tapRippleState.kind === 'reject' ? 0.55 + eased * 0.55 : 0.45 + eased * 0.82;
+    group.scale.set(scale, 1, scale);
+    const color =
+      tapRippleState.kind === 'reject'
+        ? '#E8654A'
+        : theme.isDark
+          ? '#FFE69C'
+          : '#D98E2B';
+    ringMat.color.set(color);
+    innerMat.color.set(color);
+    const fade = (1 - p) * (1 - p);
+    ringMat.opacity = fade * 0.9;
+    innerMat.opacity = fade * 0.28;
+  });
+
+  return (
+    <group ref={groupRef} visible={false}>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST} renderOrder={7}>
+        <ringGeometry args={[0.32, 0.43, 28]} />
+        <meshBasicMaterial
+          ref={ringMatRef}
+          color="#D98E2B"
+          transparent
+          opacity={0}
+          depthWrite={false}
+          side={THREE.DoubleSide}
+          toneMapped={false}
+        />
+      </mesh>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST} renderOrder={7}>
+        <circleGeometry args={[0.32, 24]} />
+        <meshBasicMaterial
+          ref={innerMatRef}
+          color="#D98E2B"
+          transparent
+          opacity={0}
+          depthWrite={false}
+          side={THREE.DoubleSide}
+          toneMapped={false}
+        />
+      </mesh>
+    </group>
+  );
 }
 
 function LitFloorDecal({
@@ -549,6 +627,9 @@ export function DioramaBoard() {
           <meshBasicMaterial color="#C86D51" transparent opacity={0.85} depthWrite={false} />
         </mesh>
       )}
+
+      {/* Instant tactile tap confirmation ripple on walkable tiles */}
+      <TapRippleOverlay deterministicMode={deterministicMode} theme={theme} />
 
       {/* Lazy-loaded 3D onboarding & two-tier hint highlight overlay (all NOOP_RAYCAST) */}
       {(hintStep || guideTarget) && (
