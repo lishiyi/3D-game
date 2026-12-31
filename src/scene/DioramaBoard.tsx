@@ -16,12 +16,27 @@ import {
 } from './sceneUtils';
 import {
   createTriFaceGypsumMaterial,
+  getLitFloorFillTexture,
+  getLitFloorFrameTexture,
   getMicroTintedColor,
   getTerracottaTextureSet,
   SHARED_STAIR_STRINGER_GEOM,
   syncTriFaceGypsumUniforms,
 } from './proceduralMaterials';
+import { getRoundedBoxGeometry } from './roundedGeometries';
 import { getSceneTheme, type SceneTheme } from './themes';
+
+const SOLID_SAND_COLLAR_GEOM = getRoundedBoxGeometry(1.05, 0.024, 1.05, 0.14, 1, 0.01);
+const SOLID_BODY_GEOM = getRoundedBoxGeometry(0.94, 0.916, 0.94, 0.095, 1, 0.055);
+const SOLID_REVEAL_GEOM = new THREE.BoxGeometry(0.91, 0.022, 0.91);
+const SOLID_CAP_GEOM = getRoundedBoxGeometry(0.978, 0.084, 0.978, 0.095, 2, 0.036);
+
+const STAIR_SAND_COLLAR_GEOM = getRoundedBoxGeometry(1.04, 0.022, 1.04, 0.13, 1, 0.01);
+const STAIR_STEP1_GEOM = getRoundedBoxGeometry(1 / 3 + 0.012, 1 / 3, 0.88, 0.055, 1, 0.034);
+const STAIR_STEP2_GEOM = getRoundedBoxGeometry(1 / 3 + 0.012, 2 / 3, 0.88, 0.055, 1, 0.034);
+const STAIR_STEP3_GEOM = getRoundedBoxGeometry(1 / 3, 1.0, 0.88, 0.055, 1, 0.034);
+const STAIR_NOSING_GEOM = getRoundedBoxGeometry(0.044, 0.014, 0.83, 0.012, 1, 0.006);
+const STAIR_RISER_GEOM = getRoundedBoxGeometry(0.012, 1 / 3 - 0.026, 0.82, 0.005, 1);
 
 const LazyFloatingBasaltPedestal = lazy(() =>
   import('./BonsaiGarden').then((m) => ({ default: m.FloatingBasaltPedestal })),
@@ -123,13 +138,16 @@ function LitFloorDecal({
   pos: [number, number, number];
   theme: SceneTheme;
 }) {
+  const fillTex = getLitFloorFillTexture();
+  const frameTex = getLitFloorFrameTexture();
   return (
     <group position={pos}>
-      {/* Warm gold glowing fill */}
+      {/* Warm gold soft-cornered glowing cushion fill */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST} renderOrder={2}>
-        <planeGeometry args={[0.76, 0.76]} />
+        <planeGeometry args={[0.82, 0.82]} />
         <meshBasicMaterial
           color={theme.litFloorFill}
+          map={fillTex ?? undefined}
           transparent
           opacity={theme.litFloorOpacity}
           depthWrite={false}
@@ -137,23 +155,19 @@ function LitFloorDecal({
           polygonOffsetFactor={-1}
         />
       </mesh>
-      {/* High-contrast deep amber inner frame */}
-      <mesh position={[0, 0.004, -0.35]} rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST} renderOrder={3}>
-        <planeGeometry args={[0.76, 0.06]} />
-        <meshBasicMaterial color={theme.litFloorBorder} depthWrite={false} />
-      </mesh>
-      <mesh position={[0, 0.004, 0.35]} rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST} renderOrder={3}>
-        <planeGeometry args={[0.76, 0.06]} />
-        <meshBasicMaterial color={theme.litFloorBorder} depthWrite={false} />
-      </mesh>
-      <mesh position={[-0.35, 0.004, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST} renderOrder={3}>
-        <planeGeometry args={[0.06, 0.64]} />
-        <meshBasicMaterial color={theme.litFloorBorder} depthWrite={false} />
-      </mesh>
-      <mesh position={[0.35, 0.004, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST} renderOrder={3}>
-        <planeGeometry args={[0.06, 0.64]} />
-        <meshBasicMaterial color={theme.litFloorBorder} depthWrite={false} />
-      </mesh>
+      {/* High-contrast deep amber rounded inner frame */}
+      {frameTex && (
+        <mesh position={[0, 0.004, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST} renderOrder={3}>
+          <planeGeometry args={[0.82, 0.82]} />
+          <meshBasicMaterial
+            color={theme.litFloorBorder}
+            map={frameTex}
+            transparent
+            opacity={0.94}
+            depthWrite={false}
+          />
+        </mesh>
+      )}
     </group>
   );
 }
@@ -208,38 +222,39 @@ function SolidBlockTile({
 
   return (
     <group position={[x, y, z]}>
-      {/* Ground sand-ridge collar nestling y=0 architecture into the karesansui sand bed */}
+      {/* Soft rounded sand-ridge collar nestling y=0 architecture into the karesansui sand bed */}
       {y === 0 && (
-        <mesh position={[0, 0.036, 0]} rotation={[0, Math.PI / 4, 0]} receiveShadow raycast={NOOP_RAYCAST}>
-          <cylinderGeometry args={[0.72, 0.785, 0.024, 4]} />
+        <mesh
+          geometry={SOLID_SAND_COLLAR_GEOM}
+          position={[0, 0.036, 0]}
+          receiveShadow
+          raycast={NOOP_RAYCAST}
+        >
           <meshStandardMaterial color={theme.sandTint} roughness={0.96} metalness={0.01} />
         </mesh>
       )}
-      {/* Main architectural gypsum body slightly inset beneath the overhanging coping slab */}
+      {/* Main architectural gypsum body with smoothly rounded vertical & horizontal edges */}
       <mesh
+        geometry={SOLID_BODY_GEOM}
         position={[0, 0.458, 0]}
         castShadow
         receiveShadow
         onClick={handleSideClick}
         material={bodyMat}
-      >
-        <boxGeometry args={[0.94, 0.916, 0.94]} />
-      </mesh>
+      />
       {/* Subtle architectural shadow reveal tucked under the coping overhang */}
-      <mesh position={[0, 0.908, 0]} raycast={NOOP_RAYCAST}>
-        <boxGeometry args={[0.955, 0.022, 0.955]} />
+      <mesh geometry={SOLID_REVEAL_GEOM} position={[0, 0.908, 0]} raycast={NOOP_RAYCAST}>
         <meshStandardMaterial color={theme.contactShadowColor} transparent opacity={0.14} roughness={1} />
       </mesh>
-      {/* Overhanging thin coping slab (~0.025 per side): sole top-surface pick target (flush at y=1.0) */}
+      {/* Softly beveled overhanging coping slab: sole top-surface pick target (flat top flush at y=1.0) */}
       <mesh
+        geometry={SOLID_CAP_GEOM}
         position={[0, 0.96, 0]}
         castShadow
         receiveShadow
         onClick={handleTopClick}
         material={capMat}
-      >
-        <boxGeometry args={[0.99, 0.08, 0.99]} />
-      </mesh>
+      />
     </group>
   );
 }
@@ -264,6 +279,7 @@ function TerracottaStairTile({
   const [x, y, z] = tile.pos;
   const rotY = dirToRotationY(tile.climbDir ?? 'E');
   const clayTex = getTerracottaTextureSet();
+  const litFillTex = getLitFloorFillTexture();
   const stairAColor = useMemo(
     () => getMicroTintedColor(theme.stairA, tile.pos, 0.02),
     [theme.stairA, tile.pos],
@@ -281,16 +297,19 @@ function TerracottaStairTile({
 
   return (
     <group position={[x, y, z]} rotation={[0, rotY, 0]}>
-      {/* Ground sand-ridge nestling y=0 stairs into karesansui sand */}
+      {/* Soft sand-ridge collar nestling y=0 stairs into karesansui sand */}
       {y === 0 && (
-        <mesh position={[0, 0.036, 0]} rotation={[0, Math.PI / 4, 0]} receiveShadow raycast={NOOP_RAYCAST}>
-          <cylinderGeometry args={[0.71, 0.77, 0.022, 4]} />
+        <mesh
+          geometry={STAIR_SAND_COLLAR_GEOM}
+          position={[0, 0.036, 0]}
+          receiveShadow
+          raycast={NOOP_RAYCAST}
+        >
           <meshStandardMaterial color={theme.sandTint} roughness={0.96} metalness={0.01} />
         </mesh>
       )}
       {/* Step 1 (low) */}
-      <mesh position={[-1 / 3, 1 / 6, 0]} castShadow receiveShadow onClick={handleClick}>
-        <boxGeometry args={[1 / 3 + 0.01, 1 / 3, 0.88]} />
+      <mesh geometry={STAIR_STEP1_GEOM} position={[-1 / 3, 1 / 6, 0]} castShadow receiveShadow onClick={handleClick}>
         <meshStandardMaterial
           color={stairAColor}
           map={clayTex?.map}
@@ -302,8 +321,7 @@ function TerracottaStairTile({
         />
       </mesh>
       {/* Step 2 (mid) */}
-      <mesh position={[0, 1 / 3, 0]} castShadow receiveShadow onClick={handleClick}>
-        <boxGeometry args={[1 / 3 + 0.01, 2 / 3, 0.88]} />
+      <mesh geometry={STAIR_STEP2_GEOM} position={[0, 1 / 3, 0]} castShadow receiveShadow onClick={handleClick}>
         <meshStandardMaterial
           color={stairBColor}
           map={clayTex?.map}
@@ -315,8 +333,7 @@ function TerracottaStairTile({
         />
       </mesh>
       {/* Step 3 (high) */}
-      <mesh position={[1 / 3, 0.5, 0]} castShadow receiveShadow onClick={handleClick}>
-        <boxGeometry args={[1 / 3, 1.0, 0.88]} />
+      <mesh geometry={STAIR_STEP3_GEOM} position={[1 / 3, 0.5, 0]} castShadow receiveShadow onClick={handleClick}>
         <meshStandardMaterial
           color={stairAColor}
           map={clayTex?.map}
@@ -328,15 +345,21 @@ function TerracottaStairTile({
         />
       </mesh>
 
-      {/* Pale warm-beige tread leading-edge nosing highlights & shaded risers for crisp small-screen readability */}
+      {/* Pale warm-beige rounded tread leading-edge nosing highlights & shaded risers */}
       {STAIR_STEPS.map((st, idx) => (
         <group key={idx}>
-          <mesh position={[st.x - 1 / 6 + 0.024, st.topY + 0.004, 0]} raycast={NOOP_RAYCAST}>
-            <boxGeometry args={[0.042, 0.012, 0.884]} />
+          <mesh
+            geometry={STAIR_NOSING_GEOM}
+            position={[st.x - 1 / 6 + 0.028, st.topY + 0.003, 0]}
+            raycast={NOOP_RAYCAST}
+          >
             <meshStandardMaterial color={theme.stairHighlight} roughness={0.68} metalness={0.04} />
           </mesh>
-          <mesh position={[st.x - 1 / 6 - 0.004, st.riserY, 0]} raycast={NOOP_RAYCAST}>
-            <boxGeometry args={[0.01, st.riserH - 0.016, 0.876]} />
+          <mesh
+            geometry={STAIR_RISER_GEOM}
+            position={[st.x - 1 / 6 - 0.004, st.riserY, 0]}
+            raycast={NOOP_RAYCAST}
+          >
             <meshStandardMaterial color={theme.stairRiser} roughness={0.95} metalness={0.03} />
           </mesh>
         </group>
@@ -378,20 +401,38 @@ function TerracottaStairTile({
         />
       </mesh>
 
-      {/* Subtle golden lit tread strips when stair cell is lit */}
+      {/* Subtle golden rounded lit tread strips when stair cell is lit */}
       {isLit && (
         <>
           <mesh position={[-1 / 3, 1 / 3 + 0.012, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST}>
-            <planeGeometry args={[0.24, 0.72]} />
-            <meshBasicMaterial color={theme.litFloorFill} transparent opacity={theme.litFloorOpacity} depthWrite={false} />
+            <planeGeometry args={[0.25, 0.74]} />
+            <meshBasicMaterial
+              color={theme.litFloorFill}
+              map={litFillTex ?? undefined}
+              transparent
+              opacity={theme.litFloorOpacity}
+              depthWrite={false}
+            />
           </mesh>
           <mesh position={[0, 2 / 3 + 0.012, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST}>
-            <planeGeometry args={[0.24, 0.72]} />
-            <meshBasicMaterial color={theme.litFloorFill} transparent opacity={theme.litFloorOpacity} depthWrite={false} />
+            <planeGeometry args={[0.25, 0.74]} />
+            <meshBasicMaterial
+              color={theme.litFloorFill}
+              map={litFillTex ?? undefined}
+              transparent
+              opacity={theme.litFloorOpacity}
+              depthWrite={false}
+            />
           </mesh>
           <mesh position={[1 / 3, 1.012, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST}>
-            <planeGeometry args={[0.24, 0.72]} />
-            <meshBasicMaterial color={theme.litFloorFill} transparent opacity={theme.litFloorOpacity} depthWrite={false} />
+            <planeGeometry args={[0.25, 0.74]} />
+            <meshBasicMaterial
+              color={theme.litFloorFill}
+              map={litFillTex ?? undefined}
+              transparent
+              opacity={theme.litFloorOpacity}
+              depthWrite={false}
+            />
           </mesh>
         </>
       )}

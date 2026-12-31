@@ -21,7 +21,35 @@ import {
   adjustCanvasInteractiveHover,
   getLongPressChargeProgress,
 } from './interactionFeedback';
+import {
+  getChamferedCylinderGeometry,
+  getRoundedBoxGeometry,
+} from './roundedGeometries';
 import { useLongPressPreview } from './useLongPressPreview';
+
+const SPLITTER_BASE_GEOM = getChamferedCylinderGeometry(0.42, 0.45, 0.12, 6, 0.018);
+const SPLITTER_INNER_BASE_GEOM = getChamferedCylinderGeometry(0.35, 0.38, 0.04, 6, 0.008);
+const SPLITTER_BACKPLATE_GEOM = getRoundedBoxGeometry(0.72, 0.66, 0.12, 0.04, 2);
+const SPLITTER_CROWN_BAR_GEOM = getRoundedBoxGeometry(0.78, 0.068, 0.17, 0.024, 1);
+const SPLITTER_CROWN_STEM_GEOM = getRoundedBoxGeometry(0.17, 0.068, 0.4, 0.024, 1);
+const SPLITTER_INLAY_BAR_GEOM = getRoundedBoxGeometry(0.68, 0.022, 0.082, 0.009, 1);
+const SPLITTER_INLAY_STEM_GEOM = getRoundedBoxGeometry(0.082, 0.022, 0.34, 0.009, 1);
+const SPLITTER_POST_GEOM = getChamferedCylinderGeometry(0.018, 0.018, 0.68, 10, 0.004);
+const SPLITTER_LOWER_MOLD_GEOM = getRoundedBoxGeometry(0.66, 0.032, 0.12, 0.012, 1);
+const SPLITTER_WING_CORE_GEOM = getRoundedBoxGeometry(0.38, 0.56, 0.058, 0.018, 1);
+const SPLITTER_WING_SHELL_GEOM = getRoundedBoxGeometry(0.48, 0.64, 0.105, 0.028, 2);
+const SPLITTER_TICK_N_GEOM = getRoundedBoxGeometry(0.22, 0.055, 0.11, 0.018, 1);
+const SPLITTER_TICK_EW_GEOM = getRoundedBoxGeometry(0.1, 0.05, 0.16, 0.016, 1);
+
+const LIFT_BASE_GEOM = getRoundedBoxGeometry(0.94, 0.86, 0.94, 0.1, 1, 0.06);
+const LIFT_SKIRT_GEOM = getChamferedCylinderGeometry(0.525, 0.545, 0.12, 8, 0.02);
+const LIFT_GOLD_BAND1_GEOM = getRoundedBoxGeometry(0.96, 0.034, 0.96, 0.1, 1, 0.014);
+const LIFT_GOLD_BAND2_GEOM = getRoundedBoxGeometry(0.965, 0.028, 0.965, 0.1, 1, 0.012);
+const LIFT_COLLAR_GEOM = getRoundedBoxGeometry(0.96, 0.058, 0.96, 0.1, 1, 0.022);
+const LIFT_SENSOR_GEOM = getRoundedBoxGeometry(0.14, 0.044, 0.14, 0.04, 1, 0.018);
+const LIFT_DAIS_SKIRT_GEOM = getRoundedBoxGeometry(0.95, 0.11, 0.95, 0.105, 2, 0.042);
+const LIFT_DAIS_FRAME_GEOM = getRoundedBoxGeometry(0.88, 0.06, 0.88, 0.095, 2, 0.024);
+const LIFT_DAIS_TOP_GEOM = getRoundedBoxGeometry(0.74, 0.04, 0.74, 0.085, 2, 0.018);
 
 let cachedFlutedPillarTex: PbrTextureSet | null = null;
 function getFlutedPillarTextureSet(): PbrTextureSet | null {
@@ -185,12 +213,9 @@ export function SplitterMesh({
       </mesh>
       <ContactShadow theme={theme} size={1.08} />
 
-      {/* Brass hexagonal turntable base (#C5A059) — distinct silhouette from L-prism circular base */}
-      <mesh position={[0, 0.06, 0]} castShadow receiveShadow material={brassMat}>
-        <cylinderGeometry args={[0.42, 0.45, 0.12, 6]} />
-      </mesh>
-      <mesh position={[0, 0.13, 0]} raycast={NOOP_RAYCAST}>
-        <cylinderGeometry args={[0.35, 0.38, 0.04, 6]} />
+      {/* Brass hexagonal chamfered turntable base (#C5A059) */}
+      <mesh geometry={SPLITTER_BASE_GEOM} position={[0, 0.06, 0]} castShadow receiveShadow material={brassMat} />
+      <mesh geometry={SPLITTER_INNER_BASE_GEOM} position={[0, 0.13, 0]} raycast={NOOP_RAYCAST}>
         <meshStandardMaterial color="#4D3373" roughness={0.44} metalness={0.42} />
       </mesh>
       {/* Precision compass graduation dial ring on turntable rim */}
@@ -201,44 +226,34 @@ export function SplitterMesh({
         </mesh>
       )}
 
-      {/* Rotating dual-45° amethyst wedge crystal & backplate (local -Z = main N, ±X = wings E/W, +Z = back S) */}
+      {/* Rotating dual-45° amethyst wedge crystal & beveled backplate */}
       <group ref={rotorRef} rotation={[0, -facing * (Math.PI / 2), 0]}>
-        {/* Dark plum-slate backplate blocking rear (+Z) */}
-        <mesh position={[0, 0.48, 0.25]} castShadow receiveShadow>
-          <boxGeometry args={[0.72, 0.66, 0.12]} />
+        <mesh geometry={SPLITTER_BACKPLATE_GEOM} position={[0, 0.48, 0.25]} castShadow receiveShadow>
           <meshStandardMaterial color="#3B2E47" roughness={0.7} metalness={0.32} />
         </mesh>
-        {/* High-contrast T-shaped crown cap + glowing inlaid T-channel reading instantly from above */}
-        <mesh position={[0, 0.845, 0.06]} raycast={NOOP_RAYCAST}>
-          <boxGeometry args={[0.78, 0.065, 0.17]} />
+        <mesh geometry={SPLITTER_CROWN_BAR_GEOM} position={[0, 0.845, 0.06]} raycast={NOOP_RAYCAST}>
           <meshStandardMaterial color="#3E2B52" roughness={0.5} metalness={0.4} />
         </mesh>
-        <mesh position={[0, 0.845, -0.14]} raycast={NOOP_RAYCAST}>
-          <boxGeometry args={[0.17, 0.065, 0.4]} />
+        <mesh geometry={SPLITTER_CROWN_STEM_GEOM} position={[0, 0.845, -0.14]} raycast={NOOP_RAYCAST}>
           <meshStandardMaterial color="#3E2B52" roughness={0.5} metalness={0.4} />
         </mesh>
-        <mesh position={[0, 0.884, 0.06]} raycast={NOOP_RAYCAST}>
-          <boxGeometry args={[0.68, 0.022, 0.082]} />
+        <mesh geometry={SPLITTER_INLAY_BAR_GEOM} position={[0, 0.884, 0.06]} raycast={NOOP_RAYCAST}>
           <meshBasicMaterial color="#F2DCFF" toneMapped={false} />
         </mesh>
-        <mesh position={[0, 0.884, -0.14]} raycast={NOOP_RAYCAST}>
-          <boxGeometry args={[0.082, 0.022, 0.34]} />
+        <mesh geometry={SPLITTER_INLAY_STEM_GEOM} position={[0, 0.884, -0.14]} raycast={NOOP_RAYCAST}>
           <meshBasicMaterial color="#F2DCFF" toneMapped={false} />
         </mesh>
-        {/* Ultra-fine brass wing edge posts & lower molding */}
-        <mesh position={[-0.33, 0.48, 0.15]} raycast={NOOP_RAYCAST} material={brassMat}>
-          <boxGeometry args={[0.032, 0.68, 0.032]} />
-        </mesh>
-        <mesh position={[0.33, 0.48, 0.15]} raycast={NOOP_RAYCAST} material={brassMat}>
-          <boxGeometry args={[0.032, 0.68, 0.032]} />
-        </mesh>
-        <mesh position={[0, 0.175, -0.02]} raycast={NOOP_RAYCAST} material={brassMat}>
-          <boxGeometry args={[0.66, 0.03, 0.12]} />
-        </mesh>
+        <mesh geometry={SPLITTER_POST_GEOM} position={[-0.33, 0.48, 0.15]} raycast={NOOP_RAYCAST} material={brassMat} />
+        <mesh geometry={SPLITTER_POST_GEOM} position={[0.33, 0.48, 0.15]} raycast={NOOP_RAYCAST} material={brassMat} />
+        <mesh geometry={SPLITTER_LOWER_MOLD_GEOM} position={[0, 0.175, -0.02]} raycast={NOOP_RAYCAST} material={brassMat} />
 
-        {/* Left 45° reflective amethyst crystal wing: glowing inner core + Fresnel glazed outer shell */}
-        <mesh position={[-0.16, 0.48, -0.02]} rotation={[0, Math.PI / 4, 0]} raycast={NOOP_RAYCAST}>
-          <boxGeometry args={[0.38, 0.56, 0.055]} />
+        {/* Left 45° reflective amethyst crystal wing */}
+        <mesh
+          geometry={SPLITTER_WING_CORE_GEOM}
+          position={[-0.16, 0.48, -0.02]}
+          rotation={[0, Math.PI / 4, 0]}
+          raycast={NOOP_RAYCAST}
+        >
           <meshStandardMaterial
             color="#D1B0FF"
             emissive="#8F57F2"
@@ -248,17 +263,20 @@ export function SplitterMesh({
           />
         </mesh>
         <mesh
+          geometry={SPLITTER_WING_SHELL_GEOM}
           position={[-0.16, 0.48, -0.02]}
           rotation={[0, Math.PI / 4, 0]}
           castShadow
           material={fresnelCrystalMat}
-        >
-          <boxGeometry args={[0.48, 0.64, 0.105]} />
-        </mesh>
+        />
 
-        {/* Right 45° reflective amethyst crystal wing: glowing inner core + Fresnel glazed outer shell */}
-        <mesh position={[0.16, 0.48, -0.02]} rotation={[0, -Math.PI / 4, 0]} raycast={NOOP_RAYCAST}>
-          <boxGeometry args={[0.38, 0.56, 0.055]} />
+        {/* Right 45° reflective amethyst crystal wing */}
+        <mesh
+          geometry={SPLITTER_WING_CORE_GEOM}
+          position={[0.16, 0.48, -0.02]}
+          rotation={[0, -Math.PI / 4, 0]}
+          raycast={NOOP_RAYCAST}
+        >
           <meshStandardMaterial
             color="#D1B0FF"
             emissive="#8F57F2"
@@ -268,13 +286,12 @@ export function SplitterMesh({
           />
         </mesh>
         <mesh
+          geometry={SPLITTER_WING_SHELL_GEOM}
           position={[0.16, 0.48, -0.02]}
           rotation={[0, -Math.PI / 4, 0]}
           castShadow
           material={fresnelCrystalMat}
-        >
-          <boxGeometry args={[0.48, 0.64, 0.105]} />
-        </mesh>
+        />
 
         {/* Sharp central amethyst crystal apex spire facing main opening (-Z) */}
         <mesh position={[0, 0.5, -0.2]} rotation={[0, Math.PI / 4, 0]}>
@@ -297,17 +314,14 @@ export function SplitterMesh({
           <cylinderGeometry args={[0.095, 0.145, 0.72, 4]} />
         </mesh>
 
-        {/* Three glowing amethyst aperture ticks: prominent main N (-Z) + E (+X) + W (-X) */}
-        <mesh position={[0, 0.17, -0.37]} raycast={NOOP_RAYCAST}>
-          <boxGeometry args={[0.22, 0.055, 0.11]} />
+        {/* Three glowing rounded amethyst aperture ticks */}
+        <mesh geometry={SPLITTER_TICK_N_GEOM} position={[0, 0.17, -0.37]} raycast={NOOP_RAYCAST}>
           <meshStandardMaterial color="#EBD6FF" emissive="#A66EFF" emissiveIntensity={0.95} />
         </mesh>
-        <mesh position={[0.37, 0.17, 0]} raycast={NOOP_RAYCAST}>
-          <boxGeometry args={[0.1, 0.05, 0.16]} />
+        <mesh geometry={SPLITTER_TICK_EW_GEOM} position={[0.37, 0.17, 0]} raycast={NOOP_RAYCAST}>
           <meshStandardMaterial color="#C8A2FF" emissive="#8B52F0" emissiveIntensity={0.82} />
         </mesh>
-        <mesh position={[-0.37, 0.17, 0]} raycast={NOOP_RAYCAST}>
-          <boxGeometry args={[0.1, 0.05, 0.16]} />
+        <mesh geometry={SPLITTER_TICK_EW_GEOM} position={[-0.37, 0.17, 0]} raycast={NOOP_RAYCAST}>
           <meshStandardMaterial color="#C8A2FF" emissive="#8B52F0" emissiveIntensity={0.82} />
         </mesh>
       </group>
@@ -405,32 +419,30 @@ export function LightLiftMesh({
 
   return (
     <group position={[x, y, z]}>
-      {/* Recessed bronze-stone base (#4D5C59) */}
-      <mesh position={[0, 0.43, 0]} castShadow receiveShadow onClick={stopProp}>
-        <boxGeometry args={[0.94, 0.86, 0.94]} />
+      {/* Recessed softly rounded bronze-stone base (#4D5C59) */}
+      <mesh geometry={LIFT_BASE_GEOM} position={[0, 0.43, 0]} castShadow receiveShadow onClick={stopProp}>
         <meshStandardMaterial color="#4D5C59" roughness={0.74} metalness={0.28} />
       </mesh>
       {/* Chamfered octagonal bronze base skirt */}
-      <mesh position={[0, 0.06, 0]} rotation={[0, Math.PI / 8, 0]} receiveShadow raycast={NOOP_RAYCAST}>
-        <cylinderGeometry args={[0.525, 0.545, 0.12, 8]} />
-        <meshStandardMaterial color="#3A4744" roughness={0.62} metalness={0.38} flatShading />
+      <mesh
+        geometry={LIFT_SKIRT_GEOM}
+        position={[0, 0.06, 0]}
+        rotation={[0, Math.PI / 8, 0]}
+        receiveShadow
+        raycast={NOOP_RAYCAST}
+      >
+        <meshStandardMaterial color="#3A4744" roughness={0.62} metalness={0.38} />
       </mesh>
-      {/* Fine gold decorative edge channels wrapping the bronze housing */}
-      <mesh position={[0, 0.44, 0]} raycast={NOOP_RAYCAST} material={brassMat}>
-        <boxGeometry args={[0.96, 0.032, 0.96]} />
-      </mesh>
-      <mesh position={[0, 0.78, 0]} raycast={NOOP_RAYCAST} material={brassMat}>
-        <boxGeometry args={[0.965, 0.026, 0.965]} />
-      </mesh>
-      {/* Bronze upper collar trim */}
-      <mesh position={[0, 0.85, 0]} raycast={NOOP_RAYCAST}>
-        <boxGeometry args={[0.96, 0.055, 0.96]} />
+      {/* Fine beveled gold decorative edge channels wrapping the bronze housing */}
+      <mesh geometry={LIFT_GOLD_BAND1_GEOM} position={[0, 0.44, 0]} raycast={NOOP_RAYCAST} material={brassMat} />
+      <mesh geometry={LIFT_GOLD_BAND2_GEOM} position={[0, 0.78, 0]} raycast={NOOP_RAYCAST} material={brassMat} />
+      {/* Bronze beveled upper collar trim */}
+      <mesh geometry={LIFT_COLLAR_GEOM} position={[0, 0.85, 0]} raycast={NOOP_RAYCAST}>
         <meshStandardMaterial color="#3A4744" roughness={0.65} metalness={0.35} />
       </mesh>
-      {/* Four corner light-sensor inlays */}
+      {/* Four rounded corner light-sensor inlays */}
       {cornerSlots.map(([cx, cz], idx) => (
-        <mesh key={idx} position={[cx, 0.89, cz]} raycast={NOOP_RAYCAST}>
-          <boxGeometry args={[0.14, 0.04, 0.14]} />
+        <mesh key={idx} geometry={LIFT_SENSOR_GEOM} position={[cx, 0.89, cz]} raycast={NOOP_RAYCAST}>
           <meshStandardMaterial
             color="#F6C667"
             emissive="#D8A84E"
@@ -449,7 +461,7 @@ export function LightLiftMesh({
           receiveShadow
           onClick={stopProp}
         >
-          <cylinderGeometry args={[0.3, 0.33, 1.0, 8]} />
+          <cylinderGeometry args={[0.3, 0.33, 1.0, 12]} />
           <meshStandardMaterial
             color="#F6C667"
             map={flutedTex?.map}
@@ -464,20 +476,20 @@ export function LightLiftMesh({
         </mesh>
       </group>
 
-      {/* Ivory & gold-rimmed carrying dais (local y=0 at low -> top=1.0; local y=1 at high -> top=2.0) */}
+      {/* Ivory & gold-rimmed softly beveled carrying dais (flat top flush at y+1 / y+2) */}
       <group ref={daisGroupRef} position={[0, isRaised ? 1 : 0, 0]}>
-        {/* Dark bronze outer bevel skirt for clear separation from neighboring gypsum tiles */}
-        <mesh position={[0, 0.91, 0]} castShadow receiveShadow onClick={handleTopClick}>
-          <boxGeometry args={[0.95, 0.11, 0.95]} />
+        <mesh geometry={LIFT_DAIS_SKIRT_GEOM} position={[0, 0.91, 0]} castShadow receiveShadow onClick={handleTopClick}>
           <meshStandardMaterial color="#4D5C59" roughness={0.55} metalness={0.4} />
         </mesh>
-        {/* Gold inner frame (#D8A84E) */}
-        <mesh position={[0, 0.955, 0]} castShadow receiveShadow onClick={handleTopClick} material={brassMat}>
-          <boxGeometry args={[0.88, 0.06, 0.88]} />
-        </mesh>
-        {/* Ivory walkable top slab (#EFE8D8, top surface flush at y+1 / y+2) */}
-        <mesh position={[0, 0.98, 0]} castShadow receiveShadow onClick={handleTopClick}>
-          <boxGeometry args={[0.74, 0.04, 0.74]} />
+        <mesh
+          geometry={LIFT_DAIS_FRAME_GEOM}
+          position={[0, 0.955, 0]}
+          castShadow
+          receiveShadow
+          onClick={handleTopClick}
+          material={brassMat}
+        />
+        <mesh geometry={LIFT_DAIS_TOP_GEOM} position={[0, 0.98, 0]} castShadow receiveShadow onClick={handleTopClick}>
           <meshStandardMaterial
             color="#EFE8D8"
             map={gypsumTex?.map}
@@ -490,7 +502,7 @@ export function LightLiftMesh({
         </mesh>
         {/* Center inlaid golden sun ring + inner octagon cue */}
         <mesh position={[0, 1.005, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST}>
-          <ringGeometry args={[0.17, 0.25, 8]} />
+          <ringGeometry args={[0.17, 0.25, 16]} />
           <meshBasicMaterial
             color={isRaised ? '#E6A938' : '#B87A28'}
             transparent
@@ -499,7 +511,7 @@ export function LightLiftMesh({
           />
         </mesh>
         <mesh position={[0, 1.006, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST}>
-          <circleGeometry args={[0.09, 8]} />
+          <circleGeometry args={[0.09, 16]} />
           <meshBasicMaterial
             color={isRaised ? '#FFE49E' : '#D8A84E'}
             transparent

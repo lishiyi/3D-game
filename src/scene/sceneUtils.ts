@@ -269,60 +269,6 @@ export function easeLift(t: number): number {
   return 1 - Math.pow(1 - t, 3);
 }
 
-/**
- * Builds an edge-only LineSegments geometry for a unit tile frame with computed line distances
- * so THREE.LineDashedMaterial renders crisp dashes.
- */
-export function createDashedBridgeGeometry(
-  width = 0.92,
-  height = 0.24,
-  depth = 0.92,
-): THREE.BufferGeometry {
-  const hw = width / 2;
-  const hh = height / 2;
-  const hd = depth / 2;
-
-  const pts: number[] = [];
-  const addEdge = (x1: number, y1: number, z1: number, x2: number, y2: number, z2: number) => {
-    pts.push(x1, y1, z1, x2, y2, z2);
-  };
-
-  // Top rectangle
-  addEdge(-hw, hh, -hd, hw, hh, -hd);
-  addEdge(hw, hh, -hd, hw, hh, hd);
-  addEdge(hw, hh, hd, -hw, hh, hd);
-  addEdge(-hw, hh, hd, -hw, hh, -hd);
-
-  // Bottom rectangle
-  addEdge(-hw, -hh, -hd, hw, -hh, -hd);
-  addEdge(hw, -hh, -hd, hw, -hh, hd);
-  addEdge(hw, -hh, hd, -hw, -hh, hd);
-  addEdge(-hw, -hh, hd, -hw, -hh, -hd);
-
-  // Vertical corners
-  addEdge(-hw, -hh, -hd, -hw, hh, -hd);
-  addEdge(hw, -hh, -hd, hw, hh, -hd);
-  addEdge(hw, -hh, hd, hw, hh, hd);
-  addEdge(-hw, -hh, hd, -hw, hh, hd);
-
-  const geom = new THREE.BufferGeometry();
-  geom.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-
-  // Manually compute line distances for LineSegments (pairs of vertices)
-  const distances = new Float32Array(pts.length / 3);
-  for (let i = 0; i < pts.length; i += 6) {
-    const dx = pts[i + 3]! - pts[i]!;
-    const dy = pts[i + 4]! - pts[i + 1]!;
-    const dz = pts[i + 5]! - pts[i + 2]!;
-    const len = Math.hypot(dx, dy, dz);
-    const vIdx = i / 3;
-    distances[vIdx] = 0;
-    distances[vIdx + 1] = len;
-  }
-  geom.setAttribute('lineDistance', new THREE.BufferAttribute(distances, 1));
-  return geom;
-}
-
 export interface ComputedBeamVisual {
   key: string;
   start: THREE.Vector3;

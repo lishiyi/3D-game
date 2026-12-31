@@ -2,11 +2,11 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import { coordKey } from '../core/grid';
-import type { Coord3D, EmitterDef, LevelTile, PrismDef, PrismFacing } from '../core/types';
+import type { EmitterDef, PrismDef, PrismFacing } from '../core/types';
 import { animationClock, useGameStore } from '../store/useGameStore';
+import { BridgeTile } from './BridgeTile';
 import { requestShadowUpdate } from './renderScheduler';
 import {
-  createDashedBridgeGeometry,
   dirToRotationY,
   NOOP_RAYCAST,
   pointerGesture,
@@ -17,6 +17,10 @@ import {
   getSharedBrassMaterial,
   getSharedFresnelCrystalMaterial,
 } from './proceduralMaterials';
+import {
+  getChamferedCylinderGeometry,
+  getRoundedBoxGeometry,
+} from './roundedGeometries';
 import { getSceneTheme, type SceneTheme } from './themes';
 import {
   adjustCanvasInteractiveHover,
@@ -40,267 +44,29 @@ const LazyInkstoneBlockMesh = lazy(() =>
   import('./InkstoneBlock').then((m) => ({ default: m.InkstoneBlockMesh })),
 );
 
-const BRIDGE_DASHED_GEOM = createDashedBridgeGeometry(0.92, 0.24, 0.92);
+const EMITTER_BASE_GEOM = getChamferedCylinderGeometry(0.37, 0.43, 0.26, 12, 0.022);
+const EMITTER_COLLAR_GEOM = getChamferedCylinderGeometry(0.35, 0.37, 0.05, 12, 0.01);
+const EMITTER_BODY_GEOM = getRoundedBoxGeometry(0.56, 0.46, 0.56, 0.095, 2, 0.075);
+const EMITTER_EAVES_GEOM = getChamferedCylinderGeometry(0.34, 0.44, 0.095, 8, 0.016);
+const EMITTER_BEZEL_GEOM = getRoundedBoxGeometry(0.068, 0.4, 0.4, 0.032, 2);
+
+const PRISM_BASE_GEOM = getChamferedCylinderGeometry(0.41, 0.44, 0.12, 24, 0.018);
+const PRISM_INNER_BASE_GEOM = getChamferedCylinderGeometry(0.34, 0.37, 0.04, 24, 0.008);
+const PRISM_BACKPLATE_GEOM = getRoundedBoxGeometry(0.76, 0.64, 0.14, 0.042, 2);
+const PRISM_TOP_MOLD_GEOM = getRoundedBoxGeometry(0.79, 0.054, 0.3, 0.018, 1);
+const PRISM_BOT_MOLD_GEOM = getRoundedBoxGeometry(0.77, 0.038, 0.27, 0.014, 1);
+const PRISM_SPINE_GEOM = getRoundedBoxGeometry(0.12, 0.56, 0.044, 0.014, 1);
+const PRISM_POST_GEOM = getChamferedCylinderGeometry(0.019, 0.019, 0.64, 10, 0.004);
+const PRISM_CORE_SLAB_GEOM = getRoundedBoxGeometry(0.62, 0.52, 0.062, 0.02, 1);
+const PRISM_SHELL_SLAB_GEOM = getRoundedBoxGeometry(0.72, 0.6, 0.125, 0.032, 2);
+const PRISM_TICK_N_GEOM = getRoundedBoxGeometry(0.12, 0.042, 0.082, 0.014, 1);
+const PRISM_TICK_E_GEOM = getRoundedBoxGeometry(0.082, 0.042, 0.12, 0.014, 1);
 
 function ShadowSync() {
   useEffect(() => {
     requestShadowUpdate(2);
   }, []);
   return null;
-}
-
-function BridgeTile({
-  tile,
-  isReal,
-  theme,
-  onSelectTop,
-}: {
-  tile: LevelTile;
-  isReal: boolean;
-  theme: SceneTheme;
-  onSelectTop: (target: Coord3D) => void;
-}) {
-  const [x, y, z] = tile.pos;
-  const isLight = tile.type === 'lightBridge';
-  const deterministicMode = useGameStore((s) => s.deterministicMode);
-
-  const solidDeckRef = useRef<THREE.Group>(null);
-  const rippleMeshRef = useRef<THREE.Mesh>(null);
-  const rippleMatRef = useRef<THREE.MeshBasicMaterial>(null);
-  const dissolveGhostRef = useRef<THREE.Mesh>(null);
-  const dissolveMatRef = useRef<THREE.MeshBasicMaterial>(null);
-
-  const prevRealRef = useRef(isReal);
-  const transitionRef = useRef<{ mode: 'none' | 'materialize' | 'dissolve'; startTime: number }>({
-    mode: 'none',
-    startTime: -1,
-  });
-
-  useEffect(() => {
-    if (prevRealRef.current === isReal) return;
-    prevRealRef.current = isReal;
-    if (deterministicMode) {
-      transitionRef.current = { mode: 'none', startTime: -1 };
-      return;
-    }
-    transitionRef.current = { mode: isReal ? 'materialize' : 'dissolve', startTime: -1 };
-    requestShadowUpdate(14);
-  }, [isReal, deterministicMode]);
-
-  useFrame(({ clock }) => {
-    const tr = transitionRef.current;
-
-    if (deterministicMode || tr.mode === 'none') {
-      if (solidDeckRef.current) {
-        solidDeckRef.current.scale.set(1, 1, 1);
-        solidDeckRef.current.position.set(0, 0, 0);
-      }
-      if (rippleMeshRef.current) rippleMeshRef.current.visible = false;
-      if (dissolveGhostRef.current) dissolveGhostRef.current.visible = false;
-      return;
-    }
-
-    const now = clock.getElapsedTime();
-    if (tr.startTime < 0) {
-      tr.startTime = now;
-    }
-    const elapsed = Math.max(0, now - tr.startTime);
-
-    if (tr.mode === 'materialize') {
-      const duration = 0.38;
-      const p = Math.min(1, elapsed / duration);
-      // Damped spring overshoot emergence
-      const spring =
-        p >= 1 ? 1 : 1 - Math.exp(-8.8 * p) * Math.cos(p * Math.PI * 2.5) * 0.36;
-
-      if (solidDeckRef.current) {
-        const xz = 0.86 + 0.14 * spring;
-        solidDeckRef.current.scale.set(xz, Math.max(0.2, spring), xz);
-        solidDeckRef.current.position.y = (1 - spring) * -0.055;
-      }
-
-      if (rippleMeshRef.current && rippleMatRef.current) {
-        rippleMeshRef.current.visible = p < 1;
-        const rScale = 0.65 + (1 - Math.pow(1 - p, 3)) * 0.86;
-        rippleMeshRef.current.scale.set(rScale, rScale, 1);
-        rippleMatRef.current.opacity = (1 - p) * (1 - p) * 0.78;
-      }
-      if (dissolveGhostRef.current) dissolveGhostRef.current.visible = false;
-
-      if (p >= 1) {
-        tr.mode = 'none';
-      }
-      return;
-    }
-
-    // Dissolve transition: gentle contraction & soft halo fade-out
-    const duration = 0.24;
-    const p = Math.min(1, elapsed / duration);
-    if (dissolveGhostRef.current && dissolveMatRef.current) {
-      dissolveGhostRef.current.visible = p < 1;
-      const shrink = 1 - p * 0.28;
-      dissolveGhostRef.current.scale.set(shrink, Math.max(0.15, 1 - p * 0.72), shrink);
-      dissolveMatRef.current.opacity = (1 - p) * 0.5;
-    }
-    if (rippleMeshRef.current && rippleMatRef.current) {
-      rippleMeshRef.current.visible = p < 1;
-      const rScale = 1.08 - p * 0.45;
-      rippleMeshRef.current.scale.set(rScale, rScale, 1);
-      rippleMatRef.current.opacity = (1 - p) * 0.42;
-    }
-    if (p >= 1) {
-      tr.mode = 'none';
-    }
-  });
-
-  const handleClick = (e: ThreeEvent<MouseEvent>) => {
-    if (!isReal) return;
-    e.stopPropagation();
-    if (!pointerGesture.isCleanTap(e)) return;
-    if (!e.face || e.face.normal.y <= 0.9) return;
-    onSelectTop([x, y + 1, z]);
-  };
-
-  const cornerOffsets: Array<[number, number]> = [
-    [-0.41, -0.41],
-    [0.41, -0.41],
-    [0.41, 0.41],
-    [-0.41, 0.41],
-  ];
-
-  const slabColor = isLight ? theme.lightBridgeSlab : theme.shadowBridgeSlab;
-  const emissiveColor = isLight ? theme.lightBridgeEmissive : theme.shadowBridgeEmissive;
-  const emissiveInt = isLight ? theme.lightBridgeEmissiveInt : theme.shadowBridgeEmissiveInt;
-  const frameColor = isLight ? theme.lightBridgeFrame : theme.shadowBridgeFrame;
-  const rippleColor = isLight ? '#FFE49E' : '#8FA2DB';
-  const dashColor = isLight ? theme.lightBridgeDash : theme.shadowBridgeDash;
-  const fillOpacity = isLight ? theme.lightBridgeFillOpacity : theme.shadowBridgeFillOpacity;
-
-  return (
-    <group position={[x, y, z]}>
-      {isReal ? (
-        <group ref={solidDeckRef}>
-          {/* Main opaque solid bridge deck (top face at y + 1.0) */}
-          <mesh position={[0, 0.87, 0]} castShadow receiveShadow onClick={handleClick}>
-            <boxGeometry args={[0.92, 0.26, 0.92]} />
-            <meshStandardMaterial
-              color={slabColor}
-              emissive={emissiveColor}
-              emissiveIntensity={emissiveInt}
-              roughness={0.55}
-              metalness={0.12}
-            />
-          </mesh>
-          {/* Outer subtle frame */}
-          <mesh position={[0, 0.72, 0]} raycast={NOOP_RAYCAST}>
-            <boxGeometry args={[0.96, 0.05, 0.96]} />
-            <meshStandardMaterial color={frameColor} roughness={0.65} metalness={0.25} />
-          </mesh>
-          {/* Four corner pedestals */}
-          {cornerOffsets.map(([cx, cz], idx) => (
-            <mesh key={idx} position={[cx, 0.44, cz]} raycast={NOOP_RAYCAST}>
-              <boxGeometry args={[0.1, 0.88, 0.1]} />
-              <meshStandardMaterial color={frameColor} roughness={0.65} metalness={0.28} />
-            </mesh>
-          ))}
-        </group>
-      ) : (
-        <>
-          {/* Dashed outline frame */}
-          <lineSegments
-            geometry={BRIDGE_DASHED_GEOM}
-            position={[0, 0.87, 0]}
-            raycast={NOOP_RAYCAST}
-          >
-            <lineDashedMaterial
-              color={dashColor}
-              dashSize={0.13}
-              gapSize={0.07}
-              linewidth={1}
-            />
-          </lineSegments>
-
-          {/* Translucent floor hint plane */}
-          <mesh position={[0, 0.94, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST}>
-            <planeGeometry args={[0.84, 0.84]} />
-            <meshBasicMaterial
-              color={slabColor}
-              transparent
-              opacity={fillOpacity}
-              depthWrite={false}
-              side={THREE.DoubleSide}
-            />
-          </mesh>
-
-          {/* Soft contracting ghost slab during real -> virtual dissolve */}
-          <mesh
-            ref={dissolveGhostRef}
-            visible={false}
-            position={[0, 0.87, 0]}
-            raycast={NOOP_RAYCAST}
-            renderOrder={4}
-          >
-            <boxGeometry args={[0.9, 0.22, 0.9]} />
-            <meshBasicMaterial
-              ref={dissolveMatRef}
-              color={slabColor}
-              transparent
-              opacity={0}
-              depthWrite={false}
-            />
-          </mesh>
-
-          {/* Shadow bridge scorched shimmer rim when dissolved by light */}
-          {!isLight && (
-            <mesh position={[0, 0.955, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST}>
-              <ringGeometry args={[0.26, 0.34, 4]} />
-              <meshBasicMaterial
-                color="#F6C667"
-                transparent
-                opacity={0.28}
-                depthWrite={false}
-                side={THREE.DoubleSide}
-              />
-            </mesh>
-          )}
-
-          {/* Four corner anchor pedestals / rivets */}
-          {cornerOffsets.map(([cx, cz], idx) => (
-            <group key={idx} position={[cx, 0, cz]}>
-              <mesh position={[0, 0.44, 0]} raycast={NOOP_RAYCAST}>
-                <boxGeometry args={[0.08, 0.88, 0.08]} />
-                <meshStandardMaterial color={dashColor} roughness={0.75} metalness={0.2} />
-              </mesh>
-              <mesh position={[0, 0.94, 0]} raycast={NOOP_RAYCAST}>
-                <cylinderGeometry args={[0.065, 0.065, 0.08, 8]} />
-                <meshStandardMaterial color={isLight ? '#C5A059' : '#2C3A63'} roughness={0.5} metalness={0.35} />
-              </mesh>
-            </group>
-          ))}
-        </>
-      )}
-
-      {/* Expanding / contracting phase-transition halo ring */}
-      <mesh
-        ref={rippleMeshRef}
-        visible={false}
-        position={[0, 0.99, 0]}
-        rotation={[-Math.PI / 2, 0, 0]}
-        raycast={NOOP_RAYCAST}
-        renderOrder={6}
-      >
-        <ringGeometry args={[0.38, 0.49, 24]} />
-        <meshBasicMaterial
-          ref={rippleMatRef}
-          color={rippleColor}
-          transparent
-          opacity={0}
-          depthWrite={false}
-          side={THREE.DoubleSide}
-        />
-      </mesh>
-    </group>
-  );
 }
 
 function EmitterMesh({ emitter, theme }: { emitter: EmitterDef; theme: SceneTheme }) {
@@ -317,27 +83,23 @@ function EmitterMesh({ emitter, theme }: { emitter: EmitterDef; theme: SceneThem
       }}
     >
       <ContactShadow theme={theme} size={1.04} />
-      {/* Dark iron-stone octagonal base */}
-      <mesh position={[0, 0.13, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[0.37, 0.43, 0.26, 8]} />
+      {/* Dark iron-stone chamfered polygonal base */}
+      <mesh geometry={EMITTER_BASE_GEOM} position={[0, 0.13, 0]} castShadow receiveShadow>
         <meshStandardMaterial color="#3B332C" roughness={0.76} metalness={0.28} />
       </mesh>
-      {/* Emitter dark-lacquer lantern body with vermilion base collar */}
-      <mesh position={[0, 0.27, 0]} raycast={NOOP_RAYCAST}>
-        <cylinderGeometry args={[0.35, 0.37, 0.05, 8]} />
+      {/* Emitter dark-lacquer softly rounded lantern body with vermilion base collar */}
+      <mesh geometry={EMITTER_COLLAR_GEOM} position={[0, 0.27, 0]} raycast={NOOP_RAYCAST}>
         <meshStandardMaterial color="#B83B26" roughness={0.48} metalness={0.14} />
       </mesh>
-      <mesh position={[0, 0.48, 0]} castShadow>
-        <boxGeometry args={[0.56, 0.46, 0.56]} />
+      <mesh geometry={EMITTER_BODY_GEOM} position={[0, 0.48, 0]} castShadow>
         <meshStandardMaterial color="#362F2A" roughness={0.68} metalness={0.32} />
       </mesh>
-      {/* Vermilion-lacquer eaves collar + glowing warm-gold lantern crown marking light origin */}
-      <mesh position={[0, 0.74, 0]} castShadow raycast={NOOP_RAYCAST}>
-        <cylinderGeometry args={[0.34, 0.44, 0.09, 4]} />
+      {/* Vermilion-lacquer chamfered eaves collar + glowing warm-gold lantern crown marking light origin */}
+      <mesh geometry={EMITTER_EAVES_GEOM} position={[0, 0.74, 0]} castShadow raycast={NOOP_RAYCAST}>
         <meshStandardMaterial color="#C83E26" roughness={0.42} metalness={0.16} />
       </mesh>
       <mesh position={[0, 0.855, 0]} raycast={NOOP_RAYCAST}>
-        <cylinderGeometry args={[0.21, 0.27, 0.16, 8]} />
+        <cylinderGeometry args={[0.21, 0.27, 0.16, 12]} />
         <meshStandardMaterial
           color="#FFF2B0"
           emissive="#FF9E24"
@@ -347,15 +109,14 @@ function EmitterMesh({ emitter, theme }: { emitter: EmitterDef; theme: SceneThem
         />
       </mesh>
       <mesh position={[0, 0.96, 0]} raycast={NOOP_RAYCAST} material={brightGoldMat}>
-        <cylinderGeometry args={[0.06, 0.24, 0.08, 8]} />
+        <cylinderGeometry args={[0.06, 0.24, 0.08, 12]} />
       </mesh>
       <mesh position={[0, 1.015, 0]} raycast={NOOP_RAYCAST}>
         <octahedronGeometry args={[0.068, 0]} />
         <meshBasicMaterial color="#FFF0A8" toneMapped={false} />
       </mesh>
-      {/* Highlighted gold aperture frame + bright glowing emission lens pointing along +X */}
-      <mesh position={[0.285, 0.5, 0]} raycast={NOOP_RAYCAST}>
-        <boxGeometry args={[0.06, 0.4, 0.4]} />
+      {/* Highlighted rounded gold aperture bezel + bright glowing emission lens pointing along +X */}
+      <mesh geometry={EMITTER_BEZEL_GEOM} position={[0.285, 0.5, 0]} raycast={NOOP_RAYCAST}>
         <meshStandardMaterial
           color="#FFD66E"
           emissive="#E69A1E"
@@ -365,7 +126,7 @@ function EmitterMesh({ emitter, theme }: { emitter: EmitterDef; theme: SceneThem
         />
       </mesh>
       <mesh position={[0.31, 0.5, 0]} rotation={[0, 0, Math.PI / 2]}>
-        <cylinderGeometry args={[0.165, 0.185, 0.09, 16]} />
+        <cylinderGeometry args={[0.165, 0.185, 0.09, 18]} />
         <meshStandardMaterial
           color="#FFF7D0"
           emissive="#FFB838"
@@ -521,11 +282,8 @@ function PrismMesh({
       <ContactShadow theme={theme} size={1.06} />
 
       {/* Light elegant brass circular turntable base (#E0C27C) */}
-      <mesh position={[0, 0.06, 0]} castShadow receiveShadow material={brassMat}>
-        <cylinderGeometry args={[0.41, 0.44, 0.12, 24]} />
-      </mesh>
-      <mesh position={[0, 0.13, 0]} raycast={NOOP_RAYCAST}>
-        <cylinderGeometry args={[0.34, 0.37, 0.04, 24]} />
+      <mesh geometry={PRISM_BASE_GEOM} position={[0, 0.06, 0]} castShadow receiveShadow material={brassMat} />
+      <mesh geometry={PRISM_INNER_BASE_GEOM} position={[0, 0.13, 0]} raycast={NOOP_RAYCAST}>
         <meshStandardMaterial color="#3B7F78" roughness={0.48} metalness={0.34} />
       </mesh>
       {/* Precision compass graduation dial ring on turntable bezel */}
@@ -540,31 +298,19 @@ function PrismMesh({
       <group ref={rotorRef} rotation={[0, -facing * (Math.PI / 2), 0]}>
         {/* Local -Z inside this -45deg group points NE (open), +Z points SW (blocked backplate) */}
         <group rotation={[0, -Math.PI / 4, 0]}>
-          {/* Warm slate-bronze backplate blocking non-reflective side */}
-          <mesh position={[0, 0.46, 0.1]} castShadow receiveShadow>
-            <boxGeometry args={[0.76, 0.64, 0.14]} />
+          {/* Warm slate-bronze softly beveled backplate blocking non-reflective side */}
+          <mesh geometry={PRISM_BACKPLATE_GEOM} position={[0, 0.46, 0.1]} castShadow receiveShadow>
             <meshStandardMaterial color="#5B5247" roughness={0.68} metalness={0.32} />
           </mesh>
-          {/* Light elegant brass spine, top/bottom molding rails, and vertical crystal edge posts */}
-          <mesh position={[0, 0.795, 0.03]} raycast={NOOP_RAYCAST} material={brassMat}>
-            <boxGeometry args={[0.79, 0.052, 0.3]} />
-          </mesh>
-          <mesh position={[0, 0.165, 0.03]} raycast={NOOP_RAYCAST} material={brassMat}>
-            <boxGeometry args={[0.77, 0.036, 0.27]} />
-          </mesh>
-          <mesh position={[0, 0.46, 0.18]} raycast={NOOP_RAYCAST} material={brassMat}>
-            <boxGeometry args={[0.12, 0.56, 0.04]} />
-          </mesh>
-          <mesh position={[-0.365, 0.475, -0.09]} raycast={NOOP_RAYCAST} material={brassMat}>
-            <boxGeometry args={[0.034, 0.64, 0.034]} />
-          </mesh>
-          <mesh position={[0.365, 0.475, -0.09]} raycast={NOOP_RAYCAST} material={brassMat}>
-            <boxGeometry args={[0.034, 0.64, 0.034]} />
-          </mesh>
+          {/* Light elegant brass spine, beveled top/bottom molding rails, and cylindrical crystal edge posts */}
+          <mesh geometry={PRISM_TOP_MOLD_GEOM} position={[0, 0.795, 0.03]} raycast={NOOP_RAYCAST} material={brassMat} />
+          <mesh geometry={PRISM_BOT_MOLD_GEOM} position={[0, 0.165, 0.03]} raycast={NOOP_RAYCAST} material={brassMat} />
+          <mesh geometry={PRISM_SPINE_GEOM} position={[0, 0.46, 0.18]} raycast={NOOP_RAYCAST} material={brassMat} />
+          <mesh geometry={PRISM_POST_GEOM} position={[-0.365, 0.475, -0.09]} raycast={NOOP_RAYCAST} material={brassMat} />
+          <mesh geometry={PRISM_POST_GEOM} position={[0.365, 0.475, -0.09]} raycast={NOOP_RAYCAST} material={brassMat} />
 
-          {/* Glowing refractive inner crystal slab + Fresnel glazed celadon outer shell */}
-          <mesh position={[0, 0.46, -0.03]} raycast={NOOP_RAYCAST}>
-            <boxGeometry args={[0.62, 0.52, 0.06]} />
+          {/* Glowing refractive inner crystal slab + Fresnel glazed celadon beveled outer shell */}
+          <mesh geometry={PRISM_CORE_SLAB_GEOM} position={[0, 0.46, -0.03]} raycast={NOOP_RAYCAST}>
             <meshStandardMaterial
               color="#9AF4EC"
               emissive="#3CC7BA"
@@ -573,9 +319,7 @@ function PrismMesh({
               metalness={0.18}
             />
           </mesh>
-          <mesh position={[0, 0.46, -0.04]} castShadow material={fresnelCrystalMat}>
-            <boxGeometry args={[0.72, 0.6, 0.125]} />
-          </mesh>
+          <mesh geometry={PRISM_SHELL_SLAB_GEOM} position={[0, 0.46, -0.04]} castShadow material={fresnelCrystalMat} />
 
           {/* Faceted crystal center core gleaming toward open side with Fresnel outer prism shell */}
           <mesh position={[0, 0.46, -0.14]} rotation={[0, Math.PI / 4, 0]}>
@@ -599,13 +343,11 @@ function PrismMesh({
           </mesh>
         </group>
 
-        {/* Subtle open-aperture brass pointer ticks on N (-Z) and E (+X) */}
-        <mesh position={[0, 0.16, -0.35]} raycast={NOOP_RAYCAST}>
-          <boxGeometry args={[0.12, 0.04, 0.08]} />
+        {/* Subtle rounded open-aperture pointer ticks on N (-Z) and E (+X) */}
+        <mesh geometry={PRISM_TICK_N_GEOM} position={[0, 0.16, -0.35]} raycast={NOOP_RAYCAST}>
           <meshStandardMaterial color="#7FE7DC" emissive="#42C8BC" emissiveIntensity={0.5} />
         </mesh>
-        <mesh position={[0.35, 0.16, 0]} raycast={NOOP_RAYCAST}>
-          <boxGeometry args={[0.08, 0.04, 0.12]} />
+        <mesh geometry={PRISM_TICK_E_GEOM} position={[0.35, 0.16, 0]} raycast={NOOP_RAYCAST}>
           <meshStandardMaterial color="#7FE7DC" emissive="#42C8BC" emissiveIntensity={0.5} />
         </mesh>
       </group>

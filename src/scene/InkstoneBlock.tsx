@@ -17,7 +17,33 @@ import {
   type PbrTextureSet,
 } from './proceduralMaterials';
 import { dirToRotationY, easeLift, NOOP_RAYCAST, pointerGesture } from './sceneUtils';
+import {
+  getChamferedCylinderGeometry,
+  getRoundedBoxGeometry,
+} from './roundedGeometries';
 import type { SceneTheme } from './themes';
+
+const INKSTONE_BODY_GEOM = getRoundedBoxGeometry(0.84, 0.84, 0.84, 0.115, 2, 0.1);
+const MIRROR_BODY_GEOM = getRoundedBoxGeometry(0.84, 0.68, 0.84, 0.115, 2, 0.095);
+const INKSTONE_CROWN_GEOM = getRoundedBoxGeometry(0.72, 0.056, 0.72, 0.105, 2, 0.024);
+const INKSTONE_SEAL_GEOM = getRoundedBoxGeometry(0.32, 0.018, 0.32, 0.045, 1, 0.008);
+const MIRROR_CROWN_GEOM = getRoundedBoxGeometry(0.76, 0.054, 0.76, 0.105, 2, 0.022);
+const MIRROR_CHANNEL_GEOM = getRoundedBoxGeometry(1.06, 0.042, 0.22, 0.032, 1, 0.016);
+const MIRROR_TOP_RAIL_GEOM = getRoundedBoxGeometry(1.04, 0.038, 0.15, 0.024, 1, 0.015);
+const MIRROR_SIDE_RAIL_GEOM = getRoundedBoxGeometry(0.048, 0.82, 0.155, 0.02, 1);
+const MIRROR_CORE_GEOM = getRoundedBoxGeometry(0.98, 0.7, 0.095, 0.032, 2);
+const MIRROR_SHEEN_GEOM = getRoundedBoxGeometry(1.0, 0.73, 0.145, 0.038, 2);
+const MIRROR_SPINE_GEOM = getRoundedBoxGeometry(0.96, 0.024, 0.072, 0.012, 1);
+const CORNER_ROD_INK_GEOM = getChamferedCylinderGeometry(0.028, 0.028, 0.76, 10, 0.008);
+const CORNER_ROD_MIRROR_GEOM = getChamferedCylinderGeometry(0.028, 0.028, 0.6, 10, 0.008);
+const CORNER_CLASP_GEOM = new THREE.SphereGeometry(0.044, 10, 8);
+const GRIP_GROOVE_INK_GEOM = getRoundedBoxGeometry(0.46, 0.38, 0.014, 0.035, 1, 0.006);
+const GRIP_GROOVE_MIRROR_GEOM = getRoundedBoxGeometry(0.46, 0.3, 0.014, 0.035, 1, 0.006);
+const GRIP_HANDLE_GEOM = getChamferedCylinderGeometry(0.028, 0.028, 0.27, 10, 0.008);
+const FRAME_H_GEOM = getRoundedBoxGeometry(0.54, 0.044, 0.024, 0.014, 1, 0.01);
+const FRAME_V_INK_GEOM = getRoundedBoxGeometry(0.044, 0.46, 0.024, 0.014, 1, 0.01);
+const FRAME_V_MIRROR_GEOM = getRoundedBoxGeometry(0.044, 0.37, 0.024, 0.014, 1, 0.01);
+const PUSH_SHAFT_GEOM = getChamferedCylinderGeometry(0.055, 0.055, 0.2, 10, 0.012);
 
 let cachedInkstoneTex: PbrTextureSet | null = null;
 let cachedJadeTex: PbrTextureSet | null = null;
@@ -55,24 +81,24 @@ function getJadeBlockTextureSet(): PbrTextureSet | null {
 }
 
 const CORNERS: Array<[number, number]> = [
-  [-0.405, -0.405],
-  [0.405, -0.405],
-  [0.405, 0.405],
-  [-0.405, 0.405],
+  [-0.37, -0.37],
+  [0.37, -0.37],
+  [0.37, 0.37],
+  [-0.37, 0.37],
 ];
 
 const FACES: Array<{ pos: [number, number, number]; rot: [number, number, number] }> = [
-  { pos: [0, 0.42, 0.424], rot: [0, 0, 0] },
-  { pos: [0, 0.42, -0.424], rot: [0, Math.PI, 0] },
-  { pos: [0.424, 0.42, 0], rot: [0, Math.PI / 2, 0] },
-  { pos: [-0.424, 0.42, 0], rot: [0, -Math.PI / 2, 0] },
+  { pos: [0, 0.42, 0.422], rot: [0, 0, 0] },
+  { pos: [0, 0.42, -0.422], rot: [0, Math.PI, 0] },
+  { pos: [0.422, 0.42, 0], rot: [0, Math.PI / 2, 0] },
+  { pos: [-0.422, 0.42, 0], rot: [0, -Math.PI / 2, 0] },
 ];
 
-const FRAME_BARS: Array<{ pos: [number, number, number]; args: [number, number, number] }> = [
-  { pos: [0, 0.22, 0], args: [0.56, 0.045, 0.024] },
-  { pos: [0, -0.22, 0], args: [0.56, 0.045, 0.024] },
-  { pos: [-0.26, 0, 0], args: [0.045, 0.48, 0.024] },
-  { pos: [0.26, 0, 0], args: [0.045, 0.48, 0.024] },
+const FRAME_BARS: Array<{ pos: [number, number, number]; isVertical: boolean }> = [
+  { pos: [0, 0.22, 0], isVertical: false },
+  { pos: [0, -0.22, 0], isVertical: false },
+  { pos: [-0.26, 0, 0], isVertical: true },
+  { pos: [0.26, 0, 0], isVertical: true },
 ];
 
 /**
@@ -335,14 +361,14 @@ export function InkstoneBlockMesh({
         </mesh>
       )}
 
-      {/* Main pushable stone cube (matte inkstone or pale warm-jade mirror stone) */}
+      {/* Main pushable stone monolith with softly rounded corners & beveled edges */}
       <mesh
+        geometry={isMirror ? MIRROR_BODY_GEOM : INKSTONE_BODY_GEOM}
         position={[0, isMirror ? 0.34 : 0.42, 0]}
         castShadow
         receiveShadow
         onClick={handleClick}
       >
-        <boxGeometry args={[0.84, isMirror ? 0.68 : 0.84, 0.84]} />
         <meshStandardMaterial
           color={isMirror ? theme.mirrorBlockBody : theme.inkstoneBody}
           map={stoneTex?.map}
@@ -359,8 +385,7 @@ export function InkstoneBlockMesh({
       {/* Top bevel crown (plus invisible upper hitbox for Mirror Block so tapping the mirror crest works cleanly) */}
       {isMirror ? (
         <>
-          <mesh position={[0, 0.705, 0]} castShadow receiveShadow onClick={handleClick}>
-            <boxGeometry args={[0.76, 0.05, 0.76]} />
+          <mesh geometry={MIRROR_CROWN_GEOM} position={[0, 0.705, 0]} castShadow receiveShadow onClick={handleClick}>
             <meshStandardMaterial
               color={theme.mirrorBlockCrown}
               map={stoneTex?.map}
@@ -378,23 +403,11 @@ export function InkstoneBlockMesh({
           </mesh>
           {/* Double-sided 45-degree glazed cyan & gilded gold mirror ridge strictly aligned with optics.ts */}
           <group rotation={[0, mirrorRotY, 0]}>
-            {/* Dark teal-bronze mounting channel across the top deck */}
-            <mesh position={[0, 0.735, 0]} raycast={NOOP_RAYCAST} material={grooveMat}>
-              <boxGeometry args={[1.06, 0.04, 0.22]} />
-            </mesh>
-            {/* Gilded top & side trim framing rails */}
-            <mesh position={[0, 0.935, 0]} raycast={NOOP_RAYCAST} material={mirrorGoldMat}>
-              <boxGeometry args={[1.04, 0.036, 0.15]} />
-            </mesh>
-            <mesh position={[-0.51, 0.54, 0]} raycast={NOOP_RAYCAST} material={mirrorGoldMat}>
-              <boxGeometry args={[0.045, 0.82, 0.155]} />
-            </mesh>
-            <mesh position={[0.51, 0.54, 0]} raycast={NOOP_RAYCAST} material={mirrorGoldMat}>
-              <boxGeometry args={[0.045, 0.82, 0.155]} />
-            </mesh>
-            {/* High-contrast luminous clear-cyan double-sided reflective mirror core */}
-            <mesh position={[0, 0.57, 0]} castShadow raycast={NOOP_RAYCAST}>
-              <boxGeometry args={[0.98, 0.7, 0.095]} />
+            <mesh geometry={MIRROR_CHANNEL_GEOM} position={[0, 0.735, 0]} raycast={NOOP_RAYCAST} material={grooveMat} />
+            <mesh geometry={MIRROR_TOP_RAIL_GEOM} position={[0, 0.935, 0]} raycast={NOOP_RAYCAST} material={mirrorGoldMat} />
+            <mesh geometry={MIRROR_SIDE_RAIL_GEOM} position={[-0.51, 0.54, 0]} raycast={NOOP_RAYCAST} material={mirrorGoldMat} />
+            <mesh geometry={MIRROR_SIDE_RAIL_GEOM} position={[0.51, 0.54, 0]} raycast={NOOP_RAYCAST} material={mirrorGoldMat} />
+            <mesh geometry={MIRROR_CORE_GEOM} position={[0, 0.57, 0]} castShadow raycast={NOOP_RAYCAST}>
               <meshStandardMaterial
                 color="#7CF4FA"
                 emissive="#25C6D4"
@@ -403,23 +416,17 @@ export function InkstoneBlockMesh({
                 metalness={0.28}
               />
             </mesh>
-            {/* Glazed Fresnel double-sided crystal sheen envelope */}
             {fresnelMirrorMat && (
-              <mesh position={[0, 0.57, 0]} raycast={NOOP_RAYCAST} material={fresnelMirrorMat}>
-                <boxGeometry args={[1.0, 0.73, 0.145]} />
-              </mesh>
+              <mesh geometry={MIRROR_SHEEN_GEOM} position={[0, 0.57, 0]} raycast={NOOP_RAYCAST} material={fresnelMirrorMat} />
             )}
-            {/* Crisp white-cyan top spine highlight so '/' vs '\' is readable in 0.5s at 390x844 */}
-            <mesh position={[0, 0.96, 0]} raycast={NOOP_RAYCAST}>
-              <boxGeometry args={[0.96, 0.024, 0.072]} />
+            <mesh geometry={MIRROR_SPINE_GEOM} position={[0, 0.96, 0]} raycast={NOOP_RAYCAST}>
               <meshBasicMaterial color="#E6FFFF" toneMapped={false} />
             </mesh>
           </group>
         </>
       ) : (
         <>
-          <mesh position={[0, 0.86, 0]} castShadow receiveShadow onClick={handleClick}>
-            <boxGeometry args={[0.72, 0.05, 0.72]} />
+          <mesh geometry={INKSTONE_CROWN_GEOM} position={[0, 0.86, 0]} castShadow receiveShadow onClick={handleClick}>
             <meshStandardMaterial
               color={theme.inkstoneCrown}
               map={stoneTex?.map}
@@ -432,36 +439,30 @@ export function InkstoneBlockMesh({
               metalness={0.14}
             />
           </mesh>
-          <mesh position={[0, 0.888, 0]} raycast={NOOP_RAYCAST} material={bronzeMat}>
-            <boxGeometry args={[0.32, 0.012, 0.32]} />
-          </mesh>
+          <mesh geometry={INKSTONE_SEAL_GEOM} position={[0, 0.89, 0]} raycast={NOOP_RAYCAST} material={bronzeMat} />
         </>
       )}
 
-      {/* Four dark-gold vertical corner brackets & upper/lower clasps */}
+      {/* Four slender cylindrical dark-gold corner rods & rounded upper/lower clasps */}
       {CORNERS.map(([cx, cz], idx) => (
         <group key={idx} position={[cx, 0, cz]}>
           <mesh
+            geometry={isMirror ? CORNER_ROD_MIRROR_GEOM : CORNER_ROD_INK_GEOM}
             position={[0, isMirror ? 0.34 : 0.42, 0]}
             raycast={NOOP_RAYCAST}
             material={bronzeMat}
-          >
-            <boxGeometry args={[0.058, isMirror ? 0.69 : 0.85, 0.058]} />
-          </mesh>
+          />
           <mesh
-            position={[0, isMirror ? 0.665 : 0.815, 0]}
+            geometry={CORNER_CLASP_GEOM}
+            position={[0, isMirror ? 0.65 : 0.8, 0]}
             raycast={NOOP_RAYCAST}
             material={claspMat}
-          >
-            <boxGeometry args={[0.075, 0.065, 0.075]} />
-          </mesh>
-          <mesh position={[0, 0.04, 0]} raycast={NOOP_RAYCAST} material={claspMat}>
-            <boxGeometry args={[0.075, 0.065, 0.075]} />
-          </mesh>
+          />
+          <mesh geometry={CORNER_CLASP_GEOM} position={[0, 0.055, 0]} raycast={NOOP_RAYCAST} material={claspMat} />
         </group>
       ))}
 
-      {/* Four-sided recessed push-handle grooves & carved grip bars (clear pushable cue) */}
+      {/* Four-sided recessed push-handle grooves & smooth cylindrical bronze grip bars */}
       {FACES.map((face, idx) => (
         <group
           key={idx}
@@ -471,21 +472,31 @@ export function InkstoneBlockMesh({
           {FRAME_BARS.map((bar, bIdx) => (
             <mesh
               key={bIdx}
+              geometry={
+                bar.isVertical
+                  ? isMirror
+                    ? FRAME_V_MIRROR_GEOM
+                    : FRAME_V_INK_GEOM
+                  : FRAME_H_GEOM
+              }
               position={[bar.pos[0], isMirror ? bar.pos[1] * 0.8 : bar.pos[1], bar.pos[2]]}
               raycast={NOOP_RAYCAST}
               material={reliefCrownMat}
-            >
-              <boxGeometry
-                args={[bar.args[0], isMirror ? bar.args[1] * 0.82 : bar.args[1], bar.args[2]]}
-              />
-            </mesh>
+            />
           ))}
-          <mesh position={[0, 0, -0.002]} raycast={NOOP_RAYCAST} material={grooveMat}>
-            <boxGeometry args={[0.46, isMirror ? 0.3 : 0.38, 0.014]} />
-          </mesh>
-          <mesh position={[0, 0, 0.008]} raycast={NOOP_RAYCAST} material={bronzeMat}>
-            <boxGeometry args={[0.26, 0.06, 0.018]} />
-          </mesh>
+          <mesh
+            geometry={isMirror ? GRIP_GROOVE_MIRROR_GEOM : GRIP_GROOVE_INK_GEOM}
+            position={[0, 0, -0.002]}
+            raycast={NOOP_RAYCAST}
+            material={grooveMat}
+          />
+          <mesh
+            geometry={GRIP_HANDLE_GEOM}
+            position={[0, 0, 0.012]}
+            rotation={[0, 0, Math.PI / 2]}
+            raycast={NOOP_RAYCAST}
+            material={bronzeMat}
+          />
         </group>
       ))}
 
@@ -519,11 +530,15 @@ export function InkstoneBlockMesh({
               </mesh>
               <group position={[-0.12, 0.48, 0]}>
                 <mesh position={[0.08, 0, 0]} rotation={[0, 0, -Math.PI / 2]} raycast={NOOP_RAYCAST}>
-                  <coneGeometry args={[0.2, 0.38, 8]} />
+                  <coneGeometry args={[0.2, 0.38, 12]} />
                   <meshStandardMaterial color="#C86D51" emissive="#D95B43" emissiveIntensity={0.5} roughness={0.38} />
                 </mesh>
-                <mesh position={[-0.16, 0, 0]} raycast={NOOP_RAYCAST}>
-                  <boxGeometry args={[0.2, 0.12, 0.12]} />
+                <mesh
+                  geometry={PUSH_SHAFT_GEOM}
+                  position={[-0.16, 0, 0]}
+                  rotation={[0, 0, Math.PI / 2]}
+                  raycast={NOOP_RAYCAST}
+                >
                   <meshStandardMaterial color="#F6C667" emissive="#E6A938" emissiveIntensity={0.45} />
                 </mesh>
               </group>

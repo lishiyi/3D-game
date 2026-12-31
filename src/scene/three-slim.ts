@@ -25,8 +25,6 @@ export {
   HemisphereLight,
   InstancedMesh,
   Layers,
-  LineDashedMaterial,
-  LineSegments,
   LinearSRGBColorSpace,
   MathUtils,
   Mesh,

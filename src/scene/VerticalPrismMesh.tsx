@@ -15,10 +15,36 @@ import {
   getLongPressChargeProgress,
 } from './interactionFeedback';
 import { NOOP_RAYCAST, pointerGesture } from './sceneUtils';
+import {
+  getChamferedCylinderGeometry,
+  getRoundedBoxGeometry,
+} from './roundedGeometries';
 import type { SceneTheme } from './themes';
 import { useLongPressPreview } from './useLongPressPreview';
 
 const OCTAGON_RADIUS = 0.41;
+const OCTAGON_SIDE_LEN = 2 * OCTAGON_RADIUS * Math.sin(Math.PI / 8) + 0.03;
+
+const VP_BASE_GEOM = getChamferedCylinderGeometry(0.42, 0.45, 0.12, 24, 0.018);
+const VP_INNER_BASE_GEOM = getChamferedCylinderGeometry(0.35, 0.38, 0.04, 24, 0.008);
+const VP_REAR_WALL_GEOM = getRoundedBoxGeometry(0.68, 0.72, 0.1, 0.034, 1);
+const VP_SIDE_WALL_GEOM = getRoundedBoxGeometry(0.09, 0.72, 0.6, 0.03, 1);
+const VP_POST_GEOM = getChamferedCylinderGeometry(0.024, 0.024, 0.72, 10, 0.005);
+const VP_FRONT_RAIL_GEOM = getRoundedBoxGeometry(0.7, 0.042, 0.062, 0.016, 1);
+const VP_UP_BACK_GEOM = getRoundedBoxGeometry(0.54, 0.64, 0.062, 0.022, 1);
+const VP_UP_CORE_GEOM = getRoundedBoxGeometry(0.48, 0.56, 0.046, 0.016, 1);
+const VP_UP_SHELL_GEOM = getRoundedBoxGeometry(0.54, 0.62, 0.092, 0.028, 2);
+const VP_UP_BEZEL_GEOM = getRoundedBoxGeometry(0.56, 0.038, 0.096, 0.014, 1);
+const VP_TICK_GEOM = getRoundedBoxGeometry(0.24, 0.06, 0.1, 0.018, 1);
+
+const VP_OCT_SEG_GEOM = getRoundedBoxGeometry(OCTAGON_SIDE_LEN, 0.095, 0.078, 0.024, 1);
+const VP_CANOPY_GEOM = getChamferedCylinderGeometry(0.24, 0.47, 0.14, 12, 0.022);
+const VP_DOWN_REAR_GEOM = getRoundedBoxGeometry(0.58, 0.66, 0.088, 0.03, 1);
+const VP_DOWN_STRUT_GEOM = getChamferedCylinderGeometry(0.024, 0.024, 0.68, 10, 0.005);
+const VP_DOWN_BACK_GEOM = getRoundedBoxGeometry(0.52, 0.6, 0.062, 0.022, 1);
+const VP_DOWN_CORE_GEOM = getRoundedBoxGeometry(0.46, 0.52, 0.046, 0.016, 1);
+const VP_DOWN_SHELL_GEOM = getRoundedBoxGeometry(0.52, 0.58, 0.092, 0.028, 2);
+const VP_DOWN_BEZEL_GEOM = getRoundedBoxGeometry(0.54, 0.038, 0.092, 0.014, 1);
 
 /**
  * 4-facing Vertical Prism ('up' = sky-tilted mirror on brass base; 'down' = suspended
@@ -70,16 +96,14 @@ export function VerticalPrismMesh({
 
   // Precompute 8 perimeter segments for the hollow octagonal bronze light-well ring (tilt === 'down')
   const octagonSegments = useMemo(() => {
-    const segs: Array<{ pos: [number, number, number]; rotY: number; len: number }> = [];
+    const segs: Array<{ pos: [number, number, number]; rotY: number }> = [];
     const sides = 8;
-    const sideLen = 2 * OCTAGON_RADIUS * Math.sin(Math.PI / sides) + 0.03;
     const apothem = OCTAGON_RADIUS * Math.cos(Math.PI / sides);
     for (let i = 0; i < sides; i += 1) {
       const a = (i + 0.5) * ((Math.PI * 2) / sides);
       segs.push({
         pos: [Math.sin(a) * apothem, 0.14, Math.cos(a) * apothem],
         rotY: a,
-        len: sideLen,
       });
     }
     return segs;
@@ -195,12 +219,9 @@ export function VerticalPrismMesh({
         <>
           <ContactShadow theme={theme} size={1.06} />
 
-          {/* Brass circular turntable base (#C5A059) */}
-          <mesh position={[0, 0.06, 0]} castShadow receiveShadow material={brassMat}>
-            <cylinderGeometry args={[0.42, 0.45, 0.12, 24]} />
-          </mesh>
-          <mesh position={[0, 0.13, 0]} raycast={NOOP_RAYCAST}>
-            <cylinderGeometry args={[0.35, 0.38, 0.04, 24]} />
+          {/* Brass circular chamfered turntable base (#C5A059) */}
+          <mesh geometry={VP_BASE_GEOM} position={[0, 0.06, 0]} castShadow receiveShadow material={brassMat} />
+          <mesh geometry={VP_INNER_BASE_GEOM} position={[0, 0.13, 0]} raycast={NOOP_RAYCAST}>
             <meshStandardMaterial color="#384A43" roughness={0.54} metalness={0.38} />
           </mesh>
           {dialTex && (
@@ -212,39 +233,28 @@ export function VerticalPrismMesh({
 
           {/* Rotating 45deg sky-tilted jade mirror housing (local -Z = horizontal open aperture) */}
           <group ref={rotorRef} rotation={[0, -facing * (Math.PI / 2), 0]}>
-            {/* Three dark iron shield walls: rear (+Z) and sides (-X, +X) */}
-            <mesh position={[0, 0.49, 0.31]} castShadow receiveShadow>
-              <boxGeometry args={[0.68, 0.72, 0.1]} />
+            {/* Three softly beveled dark iron shield walls: rear (+Z) and sides (-X, +X) */}
+            <mesh geometry={VP_REAR_WALL_GEOM} position={[0, 0.49, 0.31]} castShadow receiveShadow>
               <meshStandardMaterial color="#35312E" roughness={0.72} metalness={0.34} />
             </mesh>
-            <mesh position={[-0.31, 0.49, 0.04]} castShadow receiveShadow>
-              <boxGeometry args={[0.09, 0.72, 0.6]} />
+            <mesh geometry={VP_SIDE_WALL_GEOM} position={[-0.31, 0.49, 0.04]} castShadow receiveShadow>
               <meshStandardMaterial color="#3E3833" roughness={0.72} metalness={0.32} />
             </mesh>
-            <mesh position={[0.31, 0.49, 0.04]} castShadow receiveShadow>
-              <boxGeometry args={[0.09, 0.72, 0.6]} />
+            <mesh geometry={VP_SIDE_WALL_GEOM} position={[0.31, 0.49, 0.04]} castShadow receiveShadow>
               <meshStandardMaterial color="#3E3833" roughness={0.72} metalness={0.32} />
             </mesh>
 
-            {/* Brass edge rails & corner pillars framing the open front & top apertures */}
-            <mesh position={[-0.33, 0.5, -0.25]} raycast={NOOP_RAYCAST} material={brassMat}>
-              <boxGeometry args={[0.045, 0.72, 0.045]} />
-            </mesh>
-            <mesh position={[0.33, 0.5, -0.25]} raycast={NOOP_RAYCAST} material={brassMat}>
-              <boxGeometry args={[0.045, 0.72, 0.045]} />
-            </mesh>
-            <mesh position={[0, 0.165, -0.24]} raycast={NOOP_RAYCAST} material={brassMat}>
-              <boxGeometry args={[0.7, 0.04, 0.06]} />
-            </mesh>
+            {/* Brass cylindrical corner pillars & beveled front rail */}
+            <mesh geometry={VP_POST_GEOM} position={[-0.33, 0.5, -0.25]} raycast={NOOP_RAYCAST} material={brassMat} />
+            <mesh geometry={VP_POST_GEOM} position={[0.33, 0.5, -0.25]} raycast={NOOP_RAYCAST} material={brassMat} />
+            <mesh geometry={VP_FRONT_RAIL_GEOM} position={[0, 0.165, -0.24]} raycast={NOOP_RAYCAST} material={brassMat} />
 
-            {/* 45deg upward-tilted ice-cyan crystal mirror (+45deg around X: normal points +Y & -Z) */}
+            {/* 45deg upward-tilted beveled ice-cyan crystal mirror */}
             <group position={[0, 0.47, 0.01]} rotation={[Math.PI / 4, 0, 0]}>
-              <mesh position={[0, 0, 0.055]} castShadow>
-                <boxGeometry args={[0.54, 0.64, 0.06]} />
+              <mesh geometry={VP_UP_BACK_GEOM} position={[0, 0, 0.055]} castShadow>
                 <meshStandardMaterial color="#27313B" roughness={0.72} metalness={0.34} />
               </mesh>
-              <mesh position={[0, 0, -0.01]} raycast={NOOP_RAYCAST}>
-                <boxGeometry args={[0.48, 0.56, 0.045]} />
+              <mesh geometry={VP_UP_CORE_GEOM} position={[0, 0, -0.01]} raycast={NOOP_RAYCAST}>
                 <meshStandardMaterial
                   color="#B2F4FF"
                   emissive="#4ACBE8"
@@ -253,21 +263,13 @@ export function VerticalPrismMesh({
                   metalness={0.22}
                 />
               </mesh>
-              <mesh position={[0, 0, -0.02]} castShadow material={fresnelCrystalMat}>
-                <boxGeometry args={[0.54, 0.62, 0.09]} />
-              </mesh>
-              {/* Crisp diagonal mirror specular highlight strip for instant tilt readability */}
+              <mesh geometry={VP_UP_SHELL_GEOM} position={[0, 0, -0.02]} castShadow material={fresnelCrystalMat} />
               <mesh position={[0, 0.02, -0.068]} rotation={[0, 0, -0.45]} raycast={NOOP_RAYCAST}>
                 <planeGeometry args={[0.11, 0.54]} />
                 <meshBasicMaterial color="#F2FEFF" transparent opacity={0.9} depthWrite={false} toneMapped={false} />
               </mesh>
-              {/* Brass bezel around tilted mirror */}
-              <mesh position={[0, 0.31, -0.01]} raycast={NOOP_RAYCAST} material={brassMat}>
-                <boxGeometry args={[0.56, 0.036, 0.095]} />
-              </mesh>
-              <mesh position={[0, -0.31, -0.01]} raycast={NOOP_RAYCAST} material={brassMat}>
-                <boxGeometry args={[0.56, 0.036, 0.095]} />
-              </mesh>
+              <mesh geometry={VP_UP_BEZEL_GEOM} position={[0, 0.31, -0.01]} raycast={NOOP_RAYCAST} material={brassMat} />
+              <mesh geometry={VP_UP_BEZEL_GEOM} position={[0, -0.31, -0.01]} raycast={NOOP_RAYCAST} material={brassMat} />
             </group>
 
             {/* Top open sky aperture: dark slate bezel + bold ice-cyan-white luminous locator ring */}
@@ -300,32 +302,30 @@ export function VerticalPrismMesh({
               />
             </mesh>
 
-            {/* Front horizontal aperture (-Z) glowing ice-cyan pointer tick */}
-            <mesh position={[0, 0.165, -0.38]} raycast={NOOP_RAYCAST}>
-              <boxGeometry args={[0.24, 0.058, 0.1]} />
+            {/* Front horizontal aperture (-Z) glowing rounded ice-cyan pointer tick */}
+            <mesh geometry={VP_TICK_GEOM} position={[0, 0.165, -0.38]} raycast={NOOP_RAYCAST}>
               <meshStandardMaterial color="#D8FBFF" emissive="#5CE0FF" emissiveIntensity={0.95} />
             </mesh>
           </group>
         </>
       ) : (
         <>
-          {/* Suspended hollow octagonal slate-bronze light-well ring frame (open bottom, NO base / NO shadow) */}
+          {/* Suspended hollow octagonal slate-bronze beveled light-well ring frame */}
           <group>
             {octagonSegments.map((seg, idx) => (
               <mesh
                 key={idx}
+                geometry={VP_OCT_SEG_GEOM}
                 position={seg.pos}
                 rotation={[0, seg.rotY, 0]}
                 castShadow
                 receiveShadow
                 material={agedBronzeMat}
-              >
-                <boxGeometry args={[seg.len, 0.095, 0.075]} />
-              </mesh>
+              />
             ))}
             {/* Bottom hollow open aperture high-contrast ice-cyan-white luminous ring */}
             <mesh position={[0, 0.082, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST}>
-              <ringGeometry args={[0.24, 0.345, 16]} />
+              <ringGeometry args={[0.24, 0.345, 20]} />
               <meshBasicMaterial
                 color="#E6FDFF"
                 transparent
@@ -335,7 +335,7 @@ export function VerticalPrismMesh({
               />
             </mesh>
             <mesh position={[0, 0.078, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST}>
-              <ringGeometry args={[0.345, 0.39, 16]} />
+              <ringGeometry args={[0.345, 0.39, 20]} />
               <meshBasicMaterial
                 color="#5FDFFF"
                 transparent
@@ -345,16 +345,15 @@ export function VerticalPrismMesh({
               />
             </mesh>
             <mesh position={[0, 0.194, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST}>
-              <ringGeometry args={[0.32, 0.425, 8]} />
+              <ringGeometry args={[0.32, 0.425, 16]} />
               <meshStandardMaterial color="#253340" roughness={0.5} metalness={0.45} />
             </mesh>
           </group>
 
-          {/* Rotating lacquer umbrella canopy & 45deg downward mirror (local -Z = horizontal open aperture) */}
+          {/* Rotating lacquer umbrella canopy & 45deg downward mirror */}
           <group ref={rotorRef} rotation={[0, -facing * (Math.PI / 2), 0]}>
-            {/* Top deep lacquer wood umbrella canopy blocking upward/overhead stray light */}
-            <mesh position={[0, 0.87, 0]} rotation={[0, Math.PI / 8, 0]} castShadow receiveShadow>
-              <cylinderGeometry args={[0.24, 0.47, 0.14, 8]} />
+            {/* Top deep lacquer wood chamfered umbrella canopy */}
+            <mesh geometry={VP_CANOPY_GEOM} position={[0, 0.87, 0]} rotation={[0, Math.PI / 12, 0]} castShadow receiveShadow>
               <meshStandardMaterial
                 color="#261E22"
                 map={woodTex?.map}
@@ -365,44 +364,35 @@ export function VerticalPrismMesh({
                 metalness={0.26}
               />
             </mesh>
-            {/* Ice-cyan eaves trim & canopy micro-emblem (luminous hollow ring + chevron) */}
-            <mesh position={[0, 0.802, 0]} rotation={[0, Math.PI / 8, 0]} raycast={NOOP_RAYCAST} material={brassMat}>
-              <cylinderGeometry args={[0.475, 0.485, 0.032, 8, 1, true]} />
+            <mesh position={[0, 0.802, 0]} rotation={[0, Math.PI / 12, 0]} raycast={NOOP_RAYCAST} material={brassMat}>
+              <cylinderGeometry args={[0.475, 0.485, 0.032, 12, 1, true]} />
             </mesh>
             <mesh position={[0, 0.946, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST}>
-              <ringGeometry args={[0.115, 0.18, 16]} />
+              <ringGeometry args={[0.115, 0.18, 20]} />
               <meshBasicMaterial color="#E6FDFF" side={THREE.DoubleSide} toneMapped={false} />
             </mesh>
             <mesh position={[0, 0.96, 0]} castShadow raycast={NOOP_RAYCAST}>
-              <cylinderGeometry args={[0.036, 0.075, 0.06, 8]} />
+              <cylinderGeometry args={[0.036, 0.075, 0.06, 12]} />
               <meshStandardMaterial color="#253340" roughness={0.45} metalness={0.5} />
             </mesh>
-            {/* Top canopy aperture direction chevron cue pointing toward -Z so facing reads from high iso angle */}
             <mesh position={[0, 0.952, -0.25]} rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST}>
               <coneGeometry args={[0.095, 0.18, 3]} />
               <meshBasicMaterial color="#78ECFF" toneMapped={false} />
             </mesh>
 
-            {/* Dark rear shield (+Z) + two slender bronze suspension struts connecting canopy to ring */}
-            <mesh position={[0, 0.5, 0.33]} castShadow>
-              <boxGeometry args={[0.58, 0.66, 0.085]} />
+            {/* Beveled dark rear shield (+Z) + slender cylindrical bronze suspension struts */}
+            <mesh geometry={VP_DOWN_REAR_GEOM} position={[0, 0.5, 0.33]} castShadow>
               <meshStandardMaterial color="#2B323A" roughness={0.72} metalness={0.34} />
             </mesh>
-            <mesh position={[-0.31, 0.49, 0.14]} raycast={NOOP_RAYCAST} material={brassMat}>
-              <boxGeometry args={[0.045, 0.68, 0.045]} />
-            </mesh>
-            <mesh position={[0.31, 0.49, 0.14]} raycast={NOOP_RAYCAST} material={brassMat}>
-              <boxGeometry args={[0.045, 0.68, 0.045]} />
-            </mesh>
+            <mesh geometry={VP_DOWN_STRUT_GEOM} position={[-0.31, 0.49, 0.14]} raycast={NOOP_RAYCAST} material={brassMat} />
+            <mesh geometry={VP_DOWN_STRUT_GEOM} position={[0.31, 0.49, 0.14]} raycast={NOOP_RAYCAST} material={brassMat} />
 
-            {/* 45deg downward-tilted ice-cyan crystal mirror (-45deg around X: normal points -Y & -Z) */}
+            {/* 45deg downward-tilted beveled ice-cyan crystal mirror */}
             <group position={[0, 0.5, 0.01]} rotation={[-Math.PI / 4, 0, 0]}>
-              <mesh position={[0, 0, 0.055]} castShadow>
-                <boxGeometry args={[0.52, 0.6, 0.06]} />
+              <mesh geometry={VP_DOWN_BACK_GEOM} position={[0, 0, 0.055]} castShadow>
                 <meshStandardMaterial color="#27313B" roughness={0.72} metalness={0.32} />
               </mesh>
-              <mesh position={[0, 0, -0.01]} raycast={NOOP_RAYCAST}>
-                <boxGeometry args={[0.46, 0.52, 0.045]} />
+              <mesh geometry={VP_DOWN_CORE_GEOM} position={[0, 0, -0.01]} raycast={NOOP_RAYCAST}>
                 <meshStandardMaterial
                   color="#B8F6FF"
                   emissive="#4ACBE8"
@@ -411,25 +401,17 @@ export function VerticalPrismMesh({
                   metalness={0.22}
                 />
               </mesh>
-              <mesh position={[0, 0, -0.02]} castShadow material={fresnelCrystalMat}>
-                <boxGeometry args={[0.52, 0.58, 0.09]} />
-              </mesh>
-              {/* Crisp diagonal mirror specular highlight strip */}
+              <mesh geometry={VP_DOWN_SHELL_GEOM} position={[0, 0, -0.02]} castShadow material={fresnelCrystalMat} />
               <mesh position={[0, 0.02, -0.068]} rotation={[0, 0, 0.45]} raycast={NOOP_RAYCAST}>
                 <planeGeometry args={[0.11, 0.5]} />
                 <meshBasicMaterial color="#F2FEFF" transparent opacity={0.9} depthWrite={false} toneMapped={false} />
               </mesh>
-              <mesh position={[0, 0.29, -0.01]} raycast={NOOP_RAYCAST} material={brassMat}>
-                <boxGeometry args={[0.54, 0.036, 0.09]} />
-              </mesh>
-              <mesh position={[0, -0.29, -0.01]} raycast={NOOP_RAYCAST} material={brassMat}>
-                <boxGeometry args={[0.54, 0.036, 0.09]} />
-              </mesh>
+              <mesh geometry={VP_DOWN_BEZEL_GEOM} position={[0, 0.29, -0.01]} raycast={NOOP_RAYCAST} material={brassMat} />
+              <mesh geometry={VP_DOWN_BEZEL_GEOM} position={[0, -0.29, -0.01]} raycast={NOOP_RAYCAST} material={brassMat} />
             </group>
 
-            {/* Front horizontal aperture (-Z) glowing ice-cyan pointer bar on the bronze ring */}
-            <mesh position={[0, 0.17, -0.4]} raycast={NOOP_RAYCAST}>
-              <boxGeometry args={[0.24, 0.062, 0.095]} />
+            {/* Front horizontal aperture (-Z) glowing rounded ice-cyan pointer bar */}
+            <mesh geometry={VP_TICK_GEOM} position={[0, 0.17, -0.4]} raycast={NOOP_RAYCAST}>
               <meshStandardMaterial color="#DFFBFF" emissive="#64E4FF" emissiveIntensity={0.95} />
             </mesh>
           </group>

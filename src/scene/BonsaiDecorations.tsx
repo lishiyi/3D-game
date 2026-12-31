@@ -14,7 +14,11 @@ import {
   SHARED_CLOUD_PAD_GEOM,
 } from './gardenAssets';
 import { NOOP_RAYCAST } from './sceneUtils';
+import { getRoundedBoxGeometry } from './roundedGeometries';
 import type { SceneTheme } from './themes';
+
+const POND_CURB_NS_GEOM = getRoundedBoxGeometry(0.97, 0.064, 0.065, 0.018, 1);
+const POND_CURB_EW_GEOM = getRoundedBoxGeometry(0.065, 0.064, 0.85, 0.018, 1);
 
 type Vec3 = [number, number, number];
 type CloudSpec = { pos: Vec3; scale: Vec3; rot?: Vec3; mat: number };
@@ -53,11 +57,11 @@ const YUKIMI_STONES: CloudSpec[] = [
   { pos: [-0.22, 0.058, -0.18], scale: [0.11, 0.045, 0.095], mat: 1 },
 ];
 
-const POND_CURB_BARS: Array<{ pos: Vec3; args: Vec3 }> = [
-  { pos: [0, 0.056, -0.455], args: [0.97, 0.064, 0.065] },
-  { pos: [0, 0.056, 0.455], args: [0.97, 0.064, 0.065] },
-  { pos: [-0.455, 0.056, 0], args: [0.065, 0.064, 0.85] },
-  { pos: [0.455, 0.056, 0], args: [0.065, 0.064, 0.85] },
+const POND_CURB_BARS: Array<{ pos: Vec3; geom: THREE.BufferGeometry }> = [
+  { pos: [0, 0.056, -0.455], geom: POND_CURB_NS_GEOM },
+  { pos: [0, 0.056, 0.455], geom: POND_CURB_NS_GEOM },
+  { pos: [-0.455, 0.056, 0], geom: POND_CURB_EW_GEOM },
+  { pos: [0.455, 0.056, 0], geom: POND_CURB_EW_GEOM },
 ];
 
 const BARK_MAT = new THREE.MeshStandardMaterial({ color: '#38261E', roughness: 0.9, flatShading: true });
@@ -188,11 +192,17 @@ function WaterAccentDecoration({
 
   return (
     <group position={[x, y, z]}>
-      {/* Dark-gray masonry stone curb basin eliminating flat-sticker look */}
+      {/* Dark-gray softly beveled masonry stone curb basin */}
       {POND_CURB_BARS.map((bar, i) => (
-        <mesh key={i} position={bar.pos} castShadow receiveShadow raycast={NOOP_RAYCAST} material={curbMat}>
-          <boxGeometry args={bar.args} />
-        </mesh>
+        <mesh
+          key={i}
+          geometry={bar.geom}
+          position={bar.pos}
+          castShadow
+          receiveShadow
+          raycast={NOOP_RAYCAST}
+          material={curbMat}
+        />
       ))}
 
       {/* Center-deep teal -> edge-shallow celadon depth-gradient pebble bed */}

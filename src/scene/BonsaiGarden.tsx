@@ -13,7 +13,10 @@ import {
   SHARED_HEX_BASALT_GEOM,
 } from './gardenAssets';
 import { NOOP_RAYCAST } from './sceneUtils';
+import { getRoundedBoxGeometry } from './roundedGeometries';
 import type { SceneTheme } from './themes';
+
+const KANAGU_RIVET_GEOM = new THREE.SphereGeometry(0.026, 10, 8);
 
 interface BasaltColumnSpec {
   x: number;
@@ -246,11 +249,23 @@ export function FloatingBasaltPedestal({
   const ewLen = moatD + railW * 2 + 0.15;
   const rzOff = moatD / 2 + railW * 0.45;
   const rxOff = moatW / 2 + railW * 0.45;
-  const rails: Array<{ pos: Vec3; args: Vec3 }> = [
-    { pos: [0, railY, -rzOff], args: [nsLen, railH, railW] },
-    { pos: [0, railY, rzOff], args: [nsLen, railH, railW] },
-    { pos: [-rxOff, railY, 0], args: [railW, railH, ewLen] },
-    { pos: [rxOff, railY, 0], args: [railW, railH, ewLen] },
+  const railGeoms = useMemo(
+    () => ({
+      ns: getRoundedBoxGeometry(nsLen, railH, railW, 0.034, 1, 0.028),
+      ew: getRoundedBoxGeometry(railW, railH, ewLen, 0.034, 1, 0.028),
+      kanaguX: getRoundedBoxGeometry(0.38, railH + 0.014, railW + 0.016, 0.03, 1, 0.024),
+      kanaguZ: getRoundedBoxGeometry(railW + 0.016, railH + 0.014, 0.38, 0.03, 1, 0.024),
+      subSlab: getRoundedBoxGeometry(gx + 0.98, 0.19, gz + 0.98, 0.12, 1, 0.055),
+      wetSand: getRoundedBoxGeometry(gx + 0.69, 0.016, gz + 0.69, 0.14, 1, 0.007),
+      sandBed: getRoundedBoxGeometry(gx + 0.62, 0.032, gz + 0.62, 0.14, 1, 0.014),
+    }),
+    [nsLen, ewLen, railH, railW, gx, gz],
+  );
+  const rails: Array<{ pos: Vec3; geom: THREE.BufferGeometry }> = [
+    { pos: [0, railY, -rzOff], geom: railGeoms.ns },
+    { pos: [0, railY, rzOff], geom: railGeoms.ns },
+    { pos: [-rxOff, railY, 0], geom: railGeoms.ew },
+    { pos: [rxOff, railY, 0], geom: railGeoms.ew },
   ];
   const corners: Array<[number, number]> = [
     [-1, -1],
@@ -289,35 +304,39 @@ export function FloatingBasaltPedestal({
         <planeGeometry args={[gx + 4.4, gz + 4.4]} />
       </mesh>
 
-      <mesh position={[0, -0.155, 0]} receiveShadow raycast={NOOP_RAYCAST}>
-        <boxGeometry args={[gx + 0.98, 0.19, gz + 0.98]} />
+      <mesh geometry={railGeoms.subSlab} position={[0, -0.155, 0]} receiveShadow raycast={NOOP_RAYCAST}>
         <meshStandardMaterial color={theme.basaltUpper} roughness={0.86} metalness={0.1} />
       </mesh>
 
       {rails.map((r, idx) => (
-        <mesh key={idx} position={r.pos} receiveShadow raycast={NOOP_RAYCAST} material={woodMat}>
-          <boxGeometry args={r.args} />
-        </mesh>
+        <mesh key={idx} geometry={r.geom} position={r.pos} receiveShadow raycast={NOOP_RAYCAST} material={woodMat} />
       ))}
 
-      {/* Traditional Japanese brass L-shaped corner fittings (kanagu) wrapping lacquer tray corners */}
+      {/* Traditional Japanese brass L-shaped corner fittings (kanagu) with softened bevels & domed rivets */}
       {corners.map(([sx, sz], idx) => {
         const cx = sx * rxOff;
         const cz = sz * rzOff;
         return (
           <group key={idx} position={[cx, railY, cz]}>
-            {/* Top-and-side brass L-arm along X rail */}
-            <mesh position={[-sx * 0.14, 0, 0]} raycast={NOOP_RAYCAST} material={brassMat}>
-              <boxGeometry args={[0.38, railH + 0.014, railW + 0.016]} />
-            </mesh>
-            {/* Top-and-side brass L-arm along Z rail */}
-            <mesh position={[0, 0, -sz * 0.14]} raycast={NOOP_RAYCAST} material={brassMat}>
-              <boxGeometry args={[railW + 0.016, railH + 0.014, 0.38]} />
-            </mesh>
-            {/* Corner brass rivet stud on top face */}
-            <mesh position={[0, railH * 0.5 + 0.012, 0]} raycast={NOOP_RAYCAST} material={brassMat}>
-              <boxGeometry args={[0.044, 0.014, 0.044]} />
-            </mesh>
+            <mesh
+              geometry={railGeoms.kanaguX}
+              position={[-sx * 0.14, 0, 0]}
+              raycast={NOOP_RAYCAST}
+              material={brassMat}
+            />
+            <mesh
+              geometry={railGeoms.kanaguZ}
+              position={[0, 0, -sz * 0.14]}
+              raycast={NOOP_RAYCAST}
+              material={brassMat}
+            />
+            <mesh
+              geometry={KANAGU_RIVET_GEOM}
+              position={[0, railH * 0.5 + 0.008, 0]}
+              scale={[1, 0.55, 1]}
+              raycast={NOOP_RAYCAST}
+              material={brassMat}
+            />
           </group>
         );
       })}
@@ -342,13 +361,11 @@ export function FloatingBasaltPedestal({
         />
       </mesh>
 
-      {/* Wet sand shoreline + crisp bumped raked karesansui white sand bed */}
-      <mesh position={[0, 0.006, 0]} receiveShadow raycast={NOOP_RAYCAST}>
-        <boxGeometry args={[gx + 0.69, 0.014, gz + 0.69]} />
+      {/* Softly beveled wet sand shoreline + bumped raked karesansui white sand bed */}
+      <mesh geometry={railGeoms.wetSand} position={[0, 0.006, 0]} receiveShadow raycast={NOOP_RAYCAST}>
         <meshStandardMaterial color={theme.wetSand} roughness={0.86} metalness={0.03} />
       </mesh>
-      <mesh position={[0, 0.015, 0]} receiveShadow raycast={NOOP_RAYCAST}>
-        <boxGeometry args={[gx + 0.62, 0.03, gz + 0.62]} />
+      <mesh geometry={railGeoms.sandBed} position={[0, 0.015, 0]} receiveShadow raycast={NOOP_RAYCAST}>
         <meshStandardMaterial
           color={theme.sandTint}
           map={sandSet?.map ?? undefined}

@@ -14,12 +14,13 @@ import {
   getResolvedFinaleTrilogy,
   type FinaleTierResolved,
 } from './finaleSolutions';
+import { getRoundedBoxGeometry } from './roundedGeometries';
 import { NOOP_RAYCAST } from './sceneUtils';
 
-const BRICK_GEOM = new THREE.BoxGeometry(0.94, 0.88, 0.94);
-const ACCENT_BRICK_GEOM = new THREE.BoxGeometry(0.84, 0.34, 0.84);
-const EAVE_PLINTH_GEOM = new THREE.BoxGeometry(8.55, 0.14, 7.55);
-const EAVE_TRIM_GEOM = new THREE.BoxGeometry(8.92, 0.06, 7.92);
+const BRICK_GEOM = getRoundedBoxGeometry(0.94, 0.88, 0.94, 0.055, 1);
+const ACCENT_BRICK_GEOM = getRoundedBoxGeometry(0.84, 0.34, 0.84, 0.045, 1);
+const EAVE_PLINTH_GEOM = getRoundedBoxGeometry(8.55, 0.14, 7.55, 0.055, 1);
+const EAVE_TRIM_GEOM = getRoundedBoxGeometry(8.92, 0.06, 7.92, 0.024, 1);
 const BASALT_PEDESTAL_GEOM = new THREE.ConeGeometry(4.9, 2.55, 8);
 const LOTUS_OUTLINE_GEOM = new THREE.PlaneGeometry(11.6, 11.6);
 

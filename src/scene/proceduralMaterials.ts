@@ -14,6 +14,8 @@ const cache: {
   brassDial?: THREE.CanvasTexture;
   contactShadow?: THREE.CanvasTexture;
   opticalFlare?: THREE.CanvasTexture;
+  litFloorFill?: THREE.CanvasTexture;
+  litFloorFrame?: THREE.CanvasTexture;
   brassMat?: Record<string, THREE.MeshStandardMaterial>;
   fresnelCrystal?: Record<'prism' | 'splitter' | 'verticalPrism', THREE.ShaderMaterial>;
 } = {};
@@ -298,6 +300,60 @@ export function getContactShadowTexture(): THREE.CanvasTexture | null {
   c.ctx.fillRect(0, 0, 128, 128);
   cache.contactShadow = toTex(c.canvas, true);
   return cache.contactShadow;
+}
+
+function traceRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+): void {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+/** 128x128 soft-cornered glowing cushion mask for lit walkable floor tiles. */
+export function getLitFloorFillTexture(): THREE.CanvasTexture | null {
+  if (cache.litFloorFill) return cache.litFloorFill;
+  const c = makeCanvas(128);
+  if (!c) return null;
+  const { ctx } = c;
+  ctx.clearRect(0, 0, 128, 128);
+  const g = ctx.createRadialGradient(64, 64, 8, 64, 64, 60);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.76, 'rgba(255,255,255,0.92)');
+  g.addColorStop(1, 'rgba(255,255,255,0.72)');
+  traceRoundedRect(ctx, 10, 10, 108, 108, 22);
+  ctx.fillStyle = g;
+  ctx.fill();
+  cache.litFloorFill = toTex(c.canvas, true);
+  return cache.litFloorFill;
+}
+
+/** 128x128 refined rounded-corner frame mask for lit walkable floor tiles. */
+export function getLitFloorFrameTexture(): THREE.CanvasTexture | null {
+  if (cache.litFloorFrame) return cache.litFloorFrame;
+  const c = makeCanvas(128);
+  if (!c) return null;
+  const { ctx } = c;
+  ctx.clearRect(0, 0, 128, 128);
+  traceRoundedRect(ctx, 11, 11, 106, 106, 21);
+  ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+  ctx.lineWidth = 6.5;
+  ctx.stroke();
+  cache.litFloorFrame = toTex(c.canvas, true);
+  return cache.litFloorFrame;
 }
 
 /** 128x128 procedural optical refraction cross-starburst + soft glow texture. */
