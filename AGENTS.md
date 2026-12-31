@@ -38,7 +38,7 @@
 2. **Batch fast local checks**: Run in one shell call before committing:
    `npm run typecheck && npm run lint && npm run test -- --reporter=dot && npm run build && npm run check:bundle`
    Then run `npm run test:e2e`.
-3. **Auto-commit, push & verify Pages (Mandatory)**: After local checks pass, automatically commit and push all completed changes to `main` without asking, then run `gh run watch --exit-status` and confirm `.github/workflows/deploy.yml` and the GitHub Pages deployment succeed.
+3. **Auto-commit, push & verify Pages (Mandatory)**: After local checks pass, automatically commit and push all completed changes to `main` without asking. For changes affecting code, assets, build, or workflows, run `gh run watch --exit-status` and confirm `.github/workflows/deploy.yml` and the GitHub Pages deployment succeed; for non-code/docs-only changes (e.g., plain-text edits to `plan.md`, `AGENTS.md`, or `.agents/`), skip monitoring deployment.
 
 ## 5. Self-Maintenance
 - Keep `AGENTS.md <= 100` lines; update only when files cross 30 KB, major modules/phases land, or verification commands change.

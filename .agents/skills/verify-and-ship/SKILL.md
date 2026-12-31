@@ -33,11 +33,17 @@ npm run check:bundle
 
 ## 4. Auto-Commit, Push & GitHub Pages Confirmation (Mandatory)
 
-After local checks and bundle budget pass, automatically commit and push to `main` (do not pause to ask for push permission), then watch `.github/workflows/deploy.yml` until both `build-and-test` and `deploy` succeed:
+After local checks and bundle budget pass, automatically commit and push to `main` (do not pause to ask for push permission):
 
 ```bash
 git pull --rebase && git push origin main
+```
+
+- **Code, asset, build, or workflow changes**: Watch `.github/workflows/deploy.yml` until both `build-and-test` and `deploy` succeed:
+
+```bash
 gh run watch --exit-status
 ```
 
-If CI or Pages deployment fails, inspect logs (`gh run view --log-failed`), fix the root cause, re-verify locally, and push again until deployment is green.
+  If CI or Pages deployment fails, inspect logs (`gh run view --log-failed`), fix the root cause, re-verify locally, and push again until deployment is green.
+- **Non-code / docs-only changes** (e.g., plain-text edits to `plan.md`, `AGENTS.md`, or `.agents/` with no impact on code): Skip `gh run watch` and deployment monitoring.
